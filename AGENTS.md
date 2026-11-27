@@ -9,6 +9,7 @@
 - 振る舞いを確認する: 対象のコードとテスト
 - 外部スクリプトを作る・入出力を変える: [スクリプトの契約](docs/script-interface.md)
 - 変更を検証する: [必須 gate](docs/verification.md)
+- 入力パネルの確定・取消・貼り付けなどの受付や順序を変える: [verify-formal-input-panel](.agents/skills/verify-formal-input-panel/SKILL.md)
 - Xcode・build・test を操作する: [Xcode 操作](docs/xcode.md)
 - 実アプリの入力・メニュー・Settings を検証する: [verify-koecho](.agents/skills/verify-koecho/SKILL.md)
 - 文書・ADR・backlog の配置や内容を変える: [情報管理の原則](docs/information-management.md)
