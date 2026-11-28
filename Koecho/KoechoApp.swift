@@ -71,6 +71,7 @@ struct KoechoApp: App {
     MenuBarExtra("Koecho", image: "MenuBarIcon") {
       MenuBarContent(
         appState: appState,
+        isProcessingConfirmation: { panelController?.isProcessingConfirmation == true },
         historyStore: historyStore,
         downloadedLocales: downloadedLocales,
         onTogglePanel: { togglePanel() },
@@ -111,6 +112,7 @@ struct KoechoApp: App {
       SettingsView(
         settings: appState.settings,
         historyStore: historyStore,
+        isProcessingConfirmation: { panelController?.isProcessingConfirmation == true },
         onSpeechLocalesChanged: { await refreshDownloadedLocales() }
       )
         .onDisappear { Task { await refreshDownloadedLocales() } }

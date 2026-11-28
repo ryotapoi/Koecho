@@ -10,7 +10,8 @@ import Testing
 @Suite struct ReplacementServiceTests {
   private func makeService(
     inputText: String = "",
-    isInputPanelVisible: Bool = true
+    isInputPanelVisible: Bool = true,
+    isProcessingConfirmation: @escaping () -> Bool = { false }
   ) -> (ReplacementService, AppState, MockTextViewOperating, VoiceInputCoordinator) {
     let appState = makeTestAppState()
     appState.isInputPanelVisible = isInputPanelVisible
@@ -20,7 +21,8 @@ import Testing
 
     let service = ReplacementService(
       appState: appState,
-      voiceCoordinator: coordinator
+      voiceCoordinator: coordinator,
+      isProcessingConfirmation: isProcessingConfirmation
     )
     let mockTV = MockTextViewOperating()
     mockTV.string = inputText
@@ -295,6 +297,25 @@ import Testing
 
   // MARK: - addRule
 
+  @Test func addingRuleFromPanelCannotRewriteAcceptedText() {
+    var confirming = true
+    let (service, state, view, _) = makeService(inputText: "hello", isProcessingConfirmation: { confirming })
+    state.settings.replacement.isAutoReplacementEnabled = true
+    state.pendingReplacementPattern = "hello"
+    let rule = ReplacementRule(pattern: "hello", replacement: "bye")
+
+    service.addRule(rule)
+    #expect(state.settings.replacement.replacementRules.isEmpty)
+    #expect(state.inputText == "hello")
+    #expect(view.string == "hello")
+
+    confirming = false
+    service.addRule(rule)
+    #expect(state.settings.replacement.replacementRules == [rule])
+    #expect(state.inputText == "bye")
+    #expect(view.string == "bye")
+  }
+
   @Test(arguments: [true, false])
   func addRuleHonorsAutoReplacement(isAutomatic: Bool) {
     let (service, appState, view, _) = makeService(inputText: "hello world")
@@ -415,6 +436,26 @@ import Testing
     action?([match])
     #expect(state.inputText == "a")
     #expect(view.replaceTextSelectingCalls.isEmpty)
+  }
+
+  @Test func existingCandidateActionCannotReplaceDuringConfirmation() throws {
+    var confirming = false
+    let (service, state, view, _) = makeService(inputText: "a", isProcessingConfirmation: { confirming })
+    state.settings.replacement.isAutoReplacementEnabled = false
+    state.settings.replacement.addReplacementRule(ReplacementRule(pattern: "a", replacement: "long"))
+    service.refreshCandidates()
+    let action = try #require(view.onReplaceCandidate)
+    let match = try #require(view.replacementCandidates.first)
+
+    confirming = true
+    action([match])
+    #expect(view.string == "a")
+    #expect(state.inputText == "a")
+
+    confirming = false
+    action([match])
+    #expect(view.string == "long")
+    #expect(state.inputText == "long")
   }
 
   @Test func volatileStartClearsMarkedPreviewAndFinalRestoresManualCandidates() {

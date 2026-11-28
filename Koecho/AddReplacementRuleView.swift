@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AddReplacementRuleView: View {
   let pattern: String
+  var isAddDisabled = false
   var onAdd: (ReplacementRule) -> Void
   var onCancel: () -> Void
 
@@ -62,7 +63,7 @@ struct AddReplacementRuleView: View {
           onAdd(rule)
         }
         .keyboardShortcut(.defaultAction)
-        .disabled(!isValid)
+        .disabled(!isValid || isAddDisabled)
       }
     }
     .padding()

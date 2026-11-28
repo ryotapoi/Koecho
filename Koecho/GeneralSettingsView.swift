@@ -5,12 +5,14 @@ struct GeneralSettingsView: View {
   @Bindable var voiceInput: VoiceInputSettings
   @Bindable var paste: PasteSettings
   @Bindable var volumeDucking: VolumeDuckingSettings
+  var isProcessingConfirmation: () -> Bool = { false }
   let onSpeechLocalesChanged: @MainActor () async -> Void
 
   var body: some View {
     Form {
       VoiceInputSection(
         voiceInput: voiceInput,
+        isProcessingConfirmation: isProcessingConfirmation,
         onSpeechLocalesChanged: onSpeechLocalesChanged
       )
       VolumeDuckingSection(volumeDucking: volumeDucking)

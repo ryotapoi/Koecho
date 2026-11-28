@@ -4,31 +4,31 @@ import KoechoPlatform
 import SwiftUI
 import os
 
-@MainActor
+@MainActor @Observable
 final class InputPanelController {
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "InputPanelController")
   private let appState: AppState
   private let paster: any Pasting
   private let historyStore: HistoryStore
-  private var isConfirming = false
-  // Covers voice finalization and auto-run without blocking Escape cancellation.
+  @ObservationIgnored private var isPastingConfirmation = false
   private var processingConfirmationID: UUID?
-  private var textView: VoiceInputTextView?
-  private(set) var panel: InputPanel
-  private var replacementService: ReplacementService!
-  private var scriptService: ScriptExecutionService!
-  private(set) var shortcutScriptTask: Task<Void, Never>?
+  var isProcessingConfirmation: Bool { processingConfirmationID != nil }
+  @ObservationIgnored private var textView: VoiceInputTextView?
+  let panel: InputPanel
+  @ObservationIgnored private var replacementService: ReplacementService!
+  @ObservationIgnored private var scriptService: ScriptExecutionService!
+  @ObservationIgnored private(set) var shortcutScriptTask: Task<Void, Never>?
   private let panelLanguages = InputPanelLanguages()
   var availableLocales: [LocaleItem] {
     get { panelLanguages.locales }
     set { panelLanguages.locales = newValue }
   }
-  private(set) var languageShortcutTask: Task<Void, Never>?
-  private(set) var voiceShortcutTask: Task<Void, Never>?
+  @ObservationIgnored private(set) var languageShortcutTask: Task<Void, Never>?
+  @ObservationIgnored private(set) var voiceShortcutTask: Task<Void, Never>?
   // Internal getter so tests can reach local finalization state directly instead of
   // production-unused forwarding properties on the controller.
-  private(set) var voiceCoordinator: VoiceInputCoordinator!
-  private var lifecycleManager: PanelLifecycleManager!
+  @ObservationIgnored private(set) var voiceCoordinator: VoiceInputCoordinator!
+  @ObservationIgnored private var lifecycleManager: PanelLifecycleManager!
 
   init(
     appState: AppState,
@@ -68,14 +68,15 @@ final class InputPanelController {
 
     self.replacementService = ReplacementService(
       appState: appState,
-      voiceCoordinator: voiceCoordinator
+      voiceCoordinator: voiceCoordinator,
+      isProcessingConfirmation: { [weak self] in self?.isProcessingConfirmation ?? false }
     )
 
     self.scriptService = ScriptExecutionService(
       appState: appState,
       makeScriptRunner: makeScriptRunner,
       voiceCoordinator: voiceCoordinator,
-      isConfirming: { [weak self] in self?.isConfirming ?? false }
+      isProcessingConfirmation: { [weak self] in self?.isProcessingConfirmation ?? false }
     )
 
     voiceCoordinator.onReplacementInput = { [weak self] in
@@ -127,19 +128,23 @@ final class InputPanelController {
   }
 
   func confirm() async {
-    guard appState.isInputPanelVisible, processingConfirmationID == nil, !isConfirming,
-      !appState.isRunningScript
+    guard appState.isInputPanelVisible, !isProcessingConfirmation, !appState.isRunningScript
     else { return }
     let confirmationID = UUID()
     processingConfirmationID = confirmationID
+    let autoScript = appState.settings.script.autoRunScript
     defer {
-      if processingConfirmationID == confirmationID { processingConfirmationID = nil }
+      if processingConfirmationID == confirmationID { endConfirmation() }
     }
     appState.discardScriptUndo()
+    if let textView, textView.hasMarkedText() {
+      textView.commitMarkedTextIfNeeded()
+      appState.setInputText(textView.finalizedString)
+    }
+    textView?.isEditable = false
 
     let suspensionID: UUID?
-    if appState.settings.script.autoRunScript != nil {
-      textView?.commitMarkedTextIfNeeded()
+    if autoScript != nil {
       suspensionID = voiceCoordinator.suspendInput(forConfirmation: true)
       appState.isRunningScript = true
     } else {
@@ -160,7 +165,7 @@ final class InputPanelController {
       return
     }
 
-    guard let preparedText = await applyAutoRunScript(to: text, confirmationID: confirmationID) else { return }
+    guard let preparedText = await applyAutoRunScript(autoScript, to: text, confirmationID: confirmationID) else { return }
     guard processingConfirmationID == confirmationID, appState.isInputPanelVisible else { return }
     appState.retainLastContent(preparedText)
     await pasteAndRecord(preparedText)
@@ -169,8 +174,6 @@ final class InputPanelController {
   /// Confirm phase 1: stop voice input and collect the finalized text,
   /// clearing the text view.
   private func finalizeVoiceInput(confirmationID: UUID) async -> String? {
-    // Commit IME text before stopping voice input so finalization cannot discard it.
-    textView?.commitMarkedTextIfNeeded()
     replacementService.clearPreviews()
     await voiceCoordinator.stopEngine()
     guard processingConfirmationID == confirmationID, appState.isInputPanelVisible else { return nil }
@@ -205,8 +208,8 @@ final class InputPanelController {
   /// Confirm phase 3: run the configured auto-run script on `text`.
   /// Returns the text to paste, or nil when the confirm was cancelled
   /// mid-flight or the script failed (the error is surfaced here).
-  private func applyAutoRunScript(to text: String, confirmationID: UUID) async -> String? {
-    guard let autoScript = appState.settings.script.autoRunScript else { return text }
+  private func applyAutoRunScript(_ autoScript: Script?, to text: String, confirmationID: UUID) async -> String? {
+    guard let autoScript else { return text }
     guard appState.isInputPanelVisible else { return nil }
 
     appState.setInputText(text)
@@ -236,8 +239,8 @@ final class InputPanelController {
       return
     }
 
-    isConfirming = true
-    defer { isConfirming = false }
+    isPastingConfirmation = true
+    defer { isPastingConfirmation = false }
 
     resetStateAndHidePanel()
 
@@ -285,29 +288,34 @@ final class InputPanelController {
   }
 
   func cancel() {
-    guard appState.isInputPanelVisible, !isConfirming else {
+    guard appState.isInputPanelVisible, !isPastingConfirmation else {
       logger.debug("cancel() ignored (not visible or confirming)")
       return
     }
 
     appState.retainLastContent(textView?.string ?? appState.inputText)
-    processingConfirmationID = nil
     scriptService.cancelExecution()
     voiceCoordinator.cancelEngine()
     paster.restoreClipboard()
     replacementService.clearPreviews()
     resetStateAndHidePanel()
+    endConfirmation()
 
     logger.info("Panel cancelled and hidden")
   }
 
+  private func endConfirmation() {
+    processingConfirmationID = nil
+    textView?.isEditable = !appState.isRunningScript
+  }
+
   func switchEngine() async {
-    guard appState.isInputPanelVisible, !isConfirming else { return }
+    guard appState.isInputPanelVisible, !isProcessingConfirmation else { return }
     await voiceCoordinator.switchEngine()
   }
 
   func selectLanguage(_ identifier: String) async {
-    guard !isConfirming, processingConfirmationID == nil,
+    guard !isProcessingConfirmation,
       SpeechLocale.normalizationKey(identifier)
         != SpeechLocale.normalizationKey(appState.settings.voiceInput.speechAnalyzerLocale)
     else { return }
@@ -318,7 +326,7 @@ final class InputPanelController {
   }
 
   private func cycleLanguage() async {
-    guard appState.isInputPanelVisible, !isConfirming, processingConfirmationID == nil else { return }
+    guard appState.isInputPanelVisible, !isProcessingConfirmation else { return }
     let manager = SpeechAnalyzerLocaleManager()
     guard let next = manager.nextSelection(
       currentSelection: appState.settings.voiceInput.speechAnalyzerLocale, items: availableLocales
@@ -327,7 +335,7 @@ final class InputPanelController {
   }
 
   func toggleVoiceInput() async {
-    guard appState.isInputPanelVisible, !isConfirming else { return }
+    guard appState.isInputPanelVisible, !isProcessingConfirmation else { return }
 
     if !appState.settings.voiceInput.isVoiceInputEnabled {
       appState.settings.voiceInput.isVoiceInputEnabled = true
@@ -367,6 +375,7 @@ final class InputPanelController {
       rootView: InputPanelContent(
         appState: appState,
         languages: panelLanguages,
+        isProcessingConfirmation: { [weak self] in self?.isProcessingConfirmation ?? false },
         onSelectLanguage: { [weak self] identifier in
           await self?.selectLanguage(identifier)
         },
@@ -455,28 +464,28 @@ final class InputPanelController {
       if let script = self.appState.settings.script.scripts.first(where: {
         $0.shortcutKey == shortcut
       }) {
+        guard !self.isProcessingConfirmation else { return true }
         self.shortcutScriptTask = Task { @MainActor in
           await self.scriptService.execute(script)
         }
         return true
       }
       if self.appState.settings.voiceInput.nextLanguageShortcutKey == shortcut,
-        self.appState.isInputPanelVisible, !self.isConfirming,
-        self.processingConfirmationID == nil
+        self.appState.isInputPanelVisible, !self.isProcessingConfirmation
       {
         self.languageShortcutTask = Task { @MainActor in await self.cycleLanguage() }
         return true
       }
       if self.appState.settings.voiceInput.voiceInputShortcutKey == shortcut,
-        self.appState.isInputPanelVisible, !self.isConfirming
-      {
+        self.appState.isInputPanelVisible {
+        guard !self.isProcessingConfirmation else { return true }
         self.voiceShortcutTask = Task { @MainActor in
           await self.toggleVoiceInput()
         }
         return true
       }
       if let textView = self.textView, self.panel.firstResponder === textView,
-        !self.isConfirming, self.processingConfirmationID == nil
+        !self.isProcessingConfirmation
       {
         let settings = self.appState.settings.replacement
         if settings.nextReplacementCandidateShortcutKey == shortcut {
@@ -501,7 +510,8 @@ final class InputPanelController {
       self?.replacementService.refreshCandidates()
     }
     view.onCursorMoved = { [weak self] position in
-      self?.voiceCoordinator.handleCursorMoved(position)
+      guard let self, !self.isProcessingConfirmation else { return }
+      self.voiceCoordinator.handleCursorMoved(position)
     }
     view.onVolatileFinalized = { [weak self] in
       self?.voiceCoordinator.recordLocalFinalization()
@@ -541,6 +551,7 @@ final class InputPanelController {
       let endOfText = NSRange(location: (textView.string as NSString).length, length: 0)
       textView.setSelectedRange(endOfText)
       textView.scrollRangeToVisible(endOfText)
+      voiceCoordinator.moveVoiceInsertionPoint(toEndOf: textView.string)
     }
     if startEngine {
       voiceCoordinator.startEngine()

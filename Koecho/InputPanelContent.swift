@@ -7,6 +7,7 @@ struct InputPanelContent: View {
 
   @Bindable var appState: AppState
   var languages = InputPanelLanguages()
+  var isProcessingConfirmation: () -> Bool = { false }
   var onSelectLanguage: (String) async -> Void = { _ in }
   var onExecuteScript: (Script) async -> Void
   var onConfirm: () async -> Void
@@ -51,6 +52,7 @@ struct InputPanelContent: View {
             onSelectLanguage: onSelectLanguage,
             scriptSettings: appState.settings.script,
             isRunningScript: appState.isRunningScript,
+            isProcessingConfirmation: isProcessingConfirmation,
             hasPromptScript: hasPromptScript,
             canUndoScript: appState.scriptUndoText != nil,
             hotkeyConfig: appState.settings.hotkey.hotkeyConfig,
@@ -91,13 +93,14 @@ struct InputPanelContent: View {
     ZStack(alignment: .topLeading) {
       VoiceInputTextEditor(
         text: appState.inputText,
-        isDisabled: appState.isRunningScript,
+        isDisabled: appState.isRunningScript || isProcessingConfirmation(),
         replacementRules: appState.settings.replacement.replacementRules,
         isAutoReplacementEnabled: appState.settings.replacement.isAutoReplacementEnabled,
         onRefreshReplacementCandidates: onRefreshReplacementCandidates,
         onTextChanged: onTextChanged,
         onTextCommitted: onTextCommitted,
         onAddReplacementRule: { pattern in
+          guard !isProcessingConfirmation() else { return }
           appState.pendingReplacementPattern = pattern
         },
         onViewCreated: onTextViewCreated
@@ -113,6 +116,7 @@ struct InputPanelContent: View {
         if let pattern = appState.pendingReplacementPattern {
           AddReplacementRuleView(
             pattern: pattern,
+            isAddDisabled: isProcessingConfirmation(),
             onAdd: { rule in
               onAddReplacementRule(rule)
             },
@@ -134,6 +138,7 @@ struct InputPanelContent: View {
         volatilePromptText: $appState.volatilePromptText,
         promptScript: promptScript,
         isRunningScript: appState.isRunningScript,
+        isProcessingConfirmation: isProcessingConfirmation,
         onExecuteScript: onExecuteScript,
         onCancelPrompt: onCancelPrompt,
         isFocused: $isPromptFocused
@@ -172,6 +177,7 @@ struct InputPanelContent: View {
         appState.settings.script.scripts = reordered
       }
     )
+    .disabled(isProcessingConfirmation())
     .opacity(hasPromptScript ? 0.45 : 1.0)
   }
 

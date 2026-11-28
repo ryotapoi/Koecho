@@ -5,11 +5,23 @@ import SwiftUI
 
 struct VoiceInputSection: View {
   @Bindable var voiceInput: VoiceInputSettings
+  var isProcessingConfirmation: () -> Bool = { false }
   let onSpeechLocalesChanged: @MainActor () async -> Void
+
+  var voiceInputEnabled: Binding<Bool> {
+    Binding(
+      get: { voiceInput.isVoiceInputEnabled },
+      set: { enabled in
+        guard !isProcessingConfirmation() else { return }
+        voiceInput.isVoiceInputEnabled = enabled
+      }
+    )
+  }
 
   var body: some View {
     Section("Voice Input") {
-      Toggle("Enable voice input", isOn: $voiceInput.isVoiceInputEnabled)
+      Toggle("Enable voice input", isOn: voiceInputEnabled)
+        .disabled(isProcessingConfirmation())
       SpeechAnalyzerLanguageSection(
         selection: $voiceInput.speechAnalyzerLocale,
         onSpeechLocalesChanged: onSpeechLocalesChanged

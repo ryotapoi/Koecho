@@ -10,6 +10,7 @@ struct InputPanelToolbar: View {
   var onSelectLanguage: (String) async -> Void = { _ in }
   @Bindable var scriptSettings: ScriptSettings
   let isRunningScript: Bool
+  var isProcessingConfirmation: () -> Bool = { false }
   let hasPromptScript: Bool
   let canUndoScript: Bool
   let hotkeyConfig: HotkeyConfig
@@ -30,6 +31,7 @@ struct InputPanelToolbar: View {
       HStack(spacing: 8) {
         HStack(spacing: 2) {
           voiceButton
+            .disabled(isProcessingConfirmation())
           if languages.hasMultipleLanguages {
             languageMenu
           }
@@ -61,7 +63,7 @@ struct InputPanelToolbar: View {
         .accessibilityLabel(Text("Confirm"))
         .buttonStyle(.koechoToolbar(isPrimary: !hasPromptScript))
         .keyboardShortcut(.return, modifiers: .command)
-        .disabled(isRunningScript)
+        .disabled(isRunningScript || isProcessingConfirmation())
       }
       .frame(minWidth: max(0, availableWidth - 24))
       .fixedSize(horizontal: true, vertical: false)
@@ -151,13 +153,15 @@ struct InputPanelToolbar: View {
     if hasAutoRunScripts {
       Menu {
         Text("Auto-run on Confirm")
-        AutoRunScriptMenuContent(scriptSettings: scriptSettings)
+        AutoRunScriptMenuContent(
+          scriptSettings: scriptSettings, isProcessingConfirmation: isProcessingConfirmation)
       } label: {
         AutoRunScriptLabel(script: scriptSettings.autoRunScript)
       }
       .labelStyle(.titleAndIcon)
       .menuStyle(.borderlessButton)
       .buttonStyle(.koechoToolbar())
+      .disabled(isProcessingConfirmation())
       .fixedSize()
       .help(
         helpText(

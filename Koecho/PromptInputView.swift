@@ -6,6 +6,7 @@ struct PromptInputView: View {
   @Binding var volatilePromptText: String
   let promptScript: Script
   let isRunningScript: Bool
+  var isProcessingConfirmation: () -> Bool = { false }
   var onExecuteScript: (Script) async -> Void
   var onCancelPrompt: () -> Void
   var isFocused: FocusState<Bool>.Binding
@@ -51,7 +52,7 @@ struct PromptInputView: View {
           }
         }
         .buttonStyle(.koechoToolbar(isPrimary: true))
-        .disabled(isRunningScript)
+        .disabled(isRunningScript || isProcessingConfirmation())
 
         Button {
           onCancelPrompt()
@@ -83,6 +84,7 @@ struct PromptInputView: View {
   }
 
   private func executePrompt() {
+    guard !isProcessingConfirmation() else { return }
     Task { await onExecuteScript(promptScript) }
   }
 }

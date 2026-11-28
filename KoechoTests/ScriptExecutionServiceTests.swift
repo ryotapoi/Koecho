@@ -12,7 +12,8 @@ import Testing
     inputText: String = "",
     isInputPanelVisible: Bool = true,
     scriptTimeout: TimeInterval = 30.0,
-    makeEngine: @escaping () -> any VoiceInputEngine = { MockVoiceInputEngine() }
+    makeEngine: @escaping () -> any VoiceInputEngine = { MockVoiceInputEngine() },
+    isProcessingConfirmation: @escaping () -> Bool = { false }
   ) -> (ScriptExecutionService, AppState, MockTextViewOperating, VoiceInputCoordinator) {
     let appState = makeTestAppState()
     appState.settings.script.scriptTimeout = scriptTimeout
@@ -24,7 +25,7 @@ import Testing
       appState: appState,
       makeScriptRunner: { ScriptRunner(timeout: appState.settings.script.scriptTimeout) },
       voiceCoordinator: coordinator,
-      isConfirming: { false }
+      isProcessingConfirmation: isProcessingConfirmation
     )
     let mockTV = MockTextViewOperating()
     mockTV.string = inputText
@@ -32,6 +33,40 @@ import Testing
     coordinator.textView = mockTV
     service.textView = mockTV
     return (service, appState, mockTV, coordinator)
+  }
+
+  @Test func confirmationRejectsManualScriptsAndSubmissionOfExistingPrompt() async {
+    let engine = MockVoiceInputEngine()
+    var confirming = false
+    let (service, state, view, _) = makeService(
+      inputText: "original", makeEngine: { engine }, isProcessingConfirmation: { confirming })
+    let prompt = Script(name: "Prompt", scriptPath: "printf '%s' \"$KOECHO_PROMPT\"", requiresPrompt: true)
+    let external = Script(name: "External", scriptPath: "printf changed")
+    let builtin = Script(id: UUID(), builtin: BuiltinScript(feature: .blockQuote)!)
+
+    confirming = true
+    await service.execute(builtin)
+    await service.execute(external)
+    #expect(state.inputText == "original")
+    #expect(view.string == "original")
+    #expect(engine.stopCallCount == 0)
+
+    confirming = false
+    await service.execute(prompt)
+    #expect(state.promptScript == prompt)
+    state.promptText = "answer"
+
+    confirming = true
+    await service.execute(prompt)
+    #expect(state.promptScript == prompt)
+    #expect(state.inputText == "original")
+    #expect(engine.stopCallCount == 0)
+
+    confirming = false
+    await service.execute(prompt)
+    #expect(state.inputText == "answer")
+    #expect(state.promptScript == nil)
+    #expect(engine.stopCallCount == 1)
   }
 
   @Test func childHeldPipeTimeoutRestoresManualInputAndAllowsNextRun() async {

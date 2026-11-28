@@ -8,13 +8,16 @@ final class ReplacementService {
 
   private let appState: AppState
   private let voiceCoordinator: VoiceInputCoordinator
+  private let isProcessingConfirmation: () -> Bool
 
   init(
     appState: AppState,
-    voiceCoordinator: VoiceInputCoordinator
+    voiceCoordinator: VoiceInputCoordinator,
+    isProcessingConfirmation: @escaping () -> Bool
   ) {
     self.appState = appState
     self.voiceCoordinator = voiceCoordinator
+    self.isProcessingConfirmation = isProcessingConfirmation
   }
 
   func applyOrPreview() {
@@ -47,7 +50,7 @@ final class ReplacementService {
 
   func refreshCandidates() {
     guard let textView else { return }
-    guard appState.isInputPanelVisible, !appState.isRunningScript,
+    guard appState.isInputPanelVisible, !appState.isRunningScript, !isProcessingConfirmation(),
       textView.volatileRange == nil
     else {
       clearPreviews()
@@ -117,6 +120,7 @@ final class ReplacementService {
   }
 
   private func replaceOccurrences(_ matches: [ReplacementMatch], in text: String, rules: [ReplacementRule]) {
+    guard !isProcessingConfirmation() else { return }
     guard let textView,
       appState.isInputPanelVisible, !appState.isRunningScript,
       !textView.hasMarkedText(), textView.volatileRange == nil,
@@ -174,6 +178,7 @@ final class ReplacementService {
   }
 
   func addRule(_ rule: ReplacementRule) {
+    guard !isProcessingConfirmation() else { return }
     appState.settings.replacement.addReplacementRule(rule)
     appState.pendingReplacementPattern = nil
     handleInput()

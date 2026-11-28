@@ -11,23 +11,23 @@ final class ScriptExecutionService {
   private let appState: AppState
   private let makeScriptRunner: () -> ScriptRunner
   private let voiceCoordinator: VoiceInputCoordinator
-  private let isConfirming: () -> Bool
+  private let isProcessingConfirmation: () -> Bool
 
   init(
     appState: AppState,
     makeScriptRunner: @escaping () -> ScriptRunner,
     voiceCoordinator: VoiceInputCoordinator,
-    isConfirming: @escaping () -> Bool
+    isProcessingConfirmation: @escaping () -> Bool
   ) {
     self.appState = appState
     self.makeScriptRunner = makeScriptRunner
     self.voiceCoordinator = voiceCoordinator
-    self.isConfirming = isConfirming
+    self.isProcessingConfirmation = isProcessingConfirmation
   }
 
   func execute(_ script: Script) async {
     guard appState.isInputPanelVisible,
-      !isConfirming(),
+      !isProcessingConfirmation(),
       !appState.isRunningScript,
       appState.promptScript == nil || appState.promptScript == script
     else { return }
@@ -88,7 +88,7 @@ final class ScriptExecutionService {
   }
 
   func undoLastScript() {
-    guard appState.isInputPanelVisible, !isConfirming(), !appState.isRunningScript,
+    guard appState.isInputPanelVisible, !isProcessingConfirmation(), !appState.isRunningScript,
       appState.promptScript == nil,
       let originalText = appState.consumeScriptUndo()
     else { return }
@@ -98,6 +98,7 @@ final class ScriptExecutionService {
   }
 
   func cycleAutoRunScript() {
+    guard !isProcessingConfirmation() else { return }
     let eligible = appState.settings.script.eligibleAutoRunScripts
     guard !eligible.isEmpty else {
       appState.settings.script.autoRunScriptId = nil

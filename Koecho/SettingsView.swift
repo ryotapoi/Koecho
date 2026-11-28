@@ -5,16 +5,19 @@ import SwiftUI
 struct SettingsView: View {
   @Bindable var settings: KoechoCore.Settings
   let historyStore: HistoryStore
+  let isProcessingConfirmation: () -> Bool
   let onSpeechLocalesChanged: @MainActor () async -> Void
   @State private var selection: SettingsPage = .general
 
   init(
     settings: KoechoCore.Settings,
     historyStore: HistoryStore,
+    isProcessingConfirmation: @escaping () -> Bool = { false },
     onSpeechLocalesChanged: @escaping @MainActor () async -> Void = {}
   ) {
     self.settings = settings
     self.historyStore = historyStore
+    self.isProcessingConfirmation = isProcessingConfirmation
     self.onSpeechLocalesChanged = onSpeechLocalesChanged
   }
 
@@ -33,6 +36,7 @@ struct SettingsView: View {
           voiceInput: settings.voiceInput,
           paste: settings.paste,
           volumeDucking: settings.volumeDucking,
+          isProcessingConfirmation: isProcessingConfirmation,
           onSpeechLocalesChanged: onSpeechLocalesChanged
         )
       case .shortcuts:

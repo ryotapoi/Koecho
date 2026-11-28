@@ -2,24 +2,29 @@ import KoechoCore
 import SwiftUI
 
 struct AutoRunScriptMenuContent: View {
-  @Bindable var scriptSettings: ScriptSettings
+  let scriptSettings: ScriptSettings
+  var isProcessingConfirmation: () -> Bool = { false }
 
   var body: some View {
-    Toggle(isOn: Binding(
-      get: { scriptSettings.autoRunScriptId == nil },
-      set: { _ in scriptSettings.autoRunScriptId = nil }
-    )) {
+    Toggle(isOn: selection(for: nil)) {
       AutoRunScriptLabel(script: nil)
     }
     Divider()
     ForEach(scriptSettings.eligibleAutoRunScripts) { script in
-      Toggle(isOn: Binding(
-        get: { scriptSettings.autoRunScriptId == script.id },
-        set: { _ in scriptSettings.autoRunScriptId = script.id }
-      )) {
+      Toggle(isOn: selection(for: script.id)) {
         AutoRunScriptLabel(script: script)
       }
     }
+  }
+
+  func selection(for id: UUID?) -> Binding<Bool> {
+    Binding(
+      get: { scriptSettings.autoRunScriptId == id },
+      set: { _ in
+        guard !isProcessingConfirmation() else { return }
+        scriptSettings.autoRunScriptId = id
+      }
+    )
   }
 }
 

@@ -379,6 +379,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+    guard isEditable else { return }
     resetCaretReplacementPreview()
     super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
   }
@@ -477,6 +478,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool
   {
+    guard isEditable || isSuppressingCallbacks else { return false }
     resetCaretReplacementPreview()
     // Finalize volatile text before keyboard input so it becomes confirmed text.
     if let range = volatileRange, !isSuppressingCallbacks {
@@ -502,6 +504,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override func insertText(_ string: Any, replacementRange: NSRange) {
+    guard isEditable else { return }
     super.insertText(string, replacementRange: replacementRange)
     onTextCommitted?()
   }
