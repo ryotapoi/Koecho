@@ -432,7 +432,9 @@ final class InputPanelController {
   private func configurePanelCallbacks() {
     panel.onEscape = { [weak self] in
       guard let self else { return }
-      if self.appState.promptScript != nil && !self.appState.isRunningScript {
+      if !self.isProcessingConfirmation,
+        self.appState.promptScript != nil, !self.appState.isRunningScript
+      {
         self.cancelPrompt()
       } else {
         self.cancel()

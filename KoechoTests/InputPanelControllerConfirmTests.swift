@@ -216,6 +216,45 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedDelays == [2, 10])
   }
 
+  @Test func escapeWithPromptDuringSpeechStopCancelsConfirmation() async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let script = Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.appState.settings.history.isHistoryEnabled = true
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.replaceText("hello")
+    ctx.appState.setInputText("hello")
+    ctx.appState.frontmostApplication = NSRunningApplication.current
+
+    let panel = ctx.controller.panel
+    try #require(panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    try #require(ctx.appState.promptScript == script)
+    let speechDelegate = try #require(engine.delegate)
+
+    let finishStop = AsyncStream<Void>.makeStream()
+    defer { finishStop.continuation.finish() }
+    engine.onStop = { for await _ in finishStop.stream { break } }
+    let confirmation = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    try #require(engine.state == .stopping)
+    try #require(ctx.appState.promptScript == script)
+
+    panel.cancelOperation(nil)
+    #expect(!panel.isVisible)
+    speechDelegate.voiceInput(didFinalize: " world")
+    finishStop.continuation.finish()
+    await confirmation.value
+
+    #expect(ctx.paster.pastedTexts.isEmpty)
+    #expect(ctx.historyStore.entries.isEmpty)
+  }
+
   @Test(arguments: ["hello", ""])
   func repeatedConfirmWaitsForFinalSpeech(initialText: String) async throws {
     let engine = MockVoiceInputEngine()
