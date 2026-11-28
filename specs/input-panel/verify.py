@@ -94,6 +94,41 @@ CLIPBOARD_WITNESSES = (
     "CopyWhileWaitingToSend", "CopyWhileRestoreDue", "ConsecutiveOwnedWrites",
     "OriginalRestored",
 )
+VOICE_BOUNDS = (2, 3, 2)
+VOICE_RULES = ("TypeOK", "BodyFollowsEdits", "WaitFollowsEvents", "PreviewSuppressed", "PreviewResumes")
+VOICE_FAULTS = (
+    ("omit-key", "BodyFollowsEdits"),
+    ("double-key", "BodyFollowsEdits"),
+    ("omit-local", "BodyFollowsEdits"),
+    ("double-local", "BodyFollowsEdits"),
+    ("omit-final", "BodyFollowsEdits"),
+    ("double-final", "BodyFollowsEdits"),
+    ("revert-edit", "BodyFollowsEdits"),
+    ("restore-deletion", "BodyFollowsEdits"),
+    ("drop-repeated-final", "BodyFollowsEdits"),
+    ("drop-repeated-preview", "PreviewResumes"),
+    ("show-while-waiting", "PreviewSuppressed"),
+    ("ignore-started-before-local", "WaitFollowsEvents"),
+    ("ignore-started-after-local", "WaitFollowsEvents"),
+    ("ignore-nonempty-final", "WaitFollowsEvents"),
+    ("ignore-empty-final", "WaitFollowsEvents"),
+    ("release-on-start", "WaitFollowsEvents"),
+    ("release-on-failure", "WaitFollowsEvents"),
+    ("release-on-old-success", "WaitFollowsEvents"),
+    ("wait-again-after-final", "WaitFollowsEvents"),
+)
+VOICE_WITNESSES = (
+    "KeyFinalizesPreview", "CursorFinalizesAtFront", "PendingKeepsWaiting",
+    "FailedRestartKeepsWaiting", "RetryRestartsWaiting", "OldCompletionKeepsWaiting",
+    "RestartStartedBeforeLocal", "RestartStartedAfterLocal", "FinalArrivesFirst",
+    "EmptyFinalArrivesFirst", "RestartAfterFinalStaysOpen", "AnotherLocalWaits", "RepeatedSpeech",
+    "EditSurvivesFinal", "DeletionSurvivesFinal",
+)
+BOUND_NAMES = {
+    "InputPanel": ("MaxRounds", "MaxAttempts", "MaxInputActions"),
+    "Pasteboard": ("MaxPastes", "MaxCopies"),
+    "VoiceLocalFinalization": ("MaxRounds", "MaxEdits", "MaxRestarts"),
+}
 
 
 def verified_jar():
@@ -120,8 +155,7 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
         invariants = ("Unreachable",)
         expected = ("invariant", "Unreachable")
 
-    constants = (("MaxRounds", "MaxAttempts", "MaxInputActions") if module == "InputPanel"
-                 else ("MaxPastes", "MaxCopies"))
+    constants = BOUND_NAMES[module]
     if module == "InputPanel" and len(bounds) == 2:
         bounds = (*bounds, 2)
     config = ["SPECIFICATION Spec", "CHECK_DEADLOCK FALSE", "CONSTANTS", f'  Fault = "{fault}"']
@@ -209,6 +243,14 @@ def run_suite(work, jar):
           witness="SpeechAndImeWithAuto")
     for witness in CLIPBOARD_WITNESSES:
         check(work, jar, f"reach-{witness}", "Pasteboard", (2, 2), witness=witness)
+
+    module = "VoiceLocalFinalization"
+    check(work, jar, "voice-local-finalization", module, VOICE_BOUNDS, invariants=VOICE_RULES)
+    for fault, rule in VOICE_FAULTS:
+        check(work, jar, f"fault-voice-{fault}", module, VOICE_BOUNDS,
+              fault=fault, invariants=(rule,), expected=("invariant", rule))
+    for witness in VOICE_WITNESSES:
+        check(work, jar, f"reach-voice-{witness}", module, VOICE_BOUNDS, witness=witness)
 
 
 def main():

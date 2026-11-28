@@ -1,18 +1,18 @@
 ---
 name: verify-formal-input-panel
-description: Koecho の入力パネルで、確定・取消・音声停止・スクリプト・貼り付け・開き直し・クリップボード復元の受付や順序を変えるときに、合意済みの仕様を TLC とアプリのテストで検証する。
+description: Koecho の入力パネルで、確定・取消・音声停止・スクリプト・貼り付け・開き直し・クリップボード復元の受付や順序、本文編集中のキー入力・カーソル移動・音声結果・認識器再生成の関係を変えるときに、合意済みの仕様を TLC とアプリのテストで検証する。
 ---
 
 # 入力パネルの形式検証
 
-規則と対応する処理は [入力パネルのモデル](../../../specs/input-panel/InputPanel.tla) と [クリップボードのモデル](../../../specs/input-panel/Pasteboard.tla) の注記にある。現行との差は [backlog](../../../backlog/backlog.md#形式検証-修正) を参照する。
+規則と対応する処理は [入力パネルのモデル](../../../specs/input-panel/InputPanel.tla)、[編集中の音声モデル](../../../specs/input-panel/VoiceLocalFinalization.tla)、[クリップボードのモデル](../../../specs/input-panel/Pasteboard.tla) の注記にある。現行との差は [backlog](../../../backlog/backlog.md#形式検証-修正) を参照する。
 
 | 変更する箇所 | 照合する処理 |
 | --- | --- |
 | `Koecho/KoechoApp.swift`・`PanelLifecycleManager.swift` | `handleSingleTap`・`handleDoubleTap`・`togglePanel`・`show`・`clearState` の開閉、本文、宛先 |
 | `Koecho/InputPanelController.swift` | `showPanel`・`confirm`・`finalizeVoiceInput`・`applyAutoRunScript`・`cancel`・`pasteAndRecord`・`restorePanelAfterPasteFailure`・`showPanelAfterTargetTermination`・`selectLanguage`・`toggleVoiceInput`・`configurePanelCallbacks` |
 | `Koecho/InputPanelContent.swift`・`InputPanelToolbar.swift`・`InputPanelScriptStrip.swift`・`PromptInputView.swift`・`VoiceInputTextEditor.swift`・`VoiceInputTextView.swift`・`ReplacementService.swift` | 本文の編集・変換・削除、ボタン、メニュー、追加入力、手動置換の受付 |
-| `Koecho/VoiceInputCoordinator.swift`・`Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift` | `stopEngine`・`switchEngine`・`disableEngine`・`suspendInput`・`finalizeRemainingVolatile`・`finishSuspension`・`resetState`・`voiceInput(didFinalize:)`・エンジンの `stop` と `startResultTask` |
+| `Koecho/VoiceInputCoordinator.swift`・`Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift` | `stopEngine`・`switchEngine`・`disableEngine`・`suspendInput`・`finalizeRemainingVolatile`・`finishSuspension`・`resetState`・`voiceInput(didFinalize:)`・`voiceInput(didUpdateVolatile:)`・`handleCursorMoved`・`handleTextChanged`・`recordLocalFinalization`・`restartTranscriberIfNeeded`・エンジンの `stop`・`startResultTask`・`restartTranscriber` |
 | `Koecho/ScriptExecutionService.swift`・`Packages/KoechoKit/Sources/KoechoCore/ScriptRunner.swift` | `execute`・`runAutoScript`・`startExecution`・`cancelExecution`・`run` の終了・失敗・時間切れ |
 | `Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift`・`CGEventClient.swift` | `paste`・`restoreClipboard`・`simulatePaste` の宛先、送信、復元 |
 
@@ -35,6 +35,18 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | 貼り付け待ちの開く操作は1件にまとめ、成功後に開く。失敗時は前の回に戻る | 新しい入力が消えたり、連打で開く操作が重なったり、開く要求が失われたりする | `NoOpenDuringPaste`、`SinglePendingOpen`、`DeferredOpenRecorded`、`PendingOpenCompletes`、`RetryRestoresBeforeScript` |
 | モデルの状態が定めた型と上限に収まる | 意図していない状態を探索結果に含める | `TypeOK` |
 
+### 本文編集中の音声
+
+ローカル確定は、キー入力やカーソル移動で、表示中の未確定音声を本文に取り込むことを指す。本文を集めてパネルを確定する操作は上の規則①を参照する。[ADR 0038](../../../decisions/0038-preserve-repeated-speech.md)
+
+| 規則 | 破れたときの害 | 検査名 |
+| --- | --- | --- |
+| 入力単位ごとにキー入力・ローカル確定・受け付けた確定結果を一度ずつ反映する。利用者の編集・削除を尊重し、別々の入力なら同じ言葉も両方残す | 入力が消える、二重に入る、消した文字が戻る | `BodyFollowsEdits`、`PreviewResumes` |
+| ローカル確定から再開まで途中結果を表示しない | 取り込んだ言葉が再び未確定表示され、入力位置に紛れ込む | `PreviewSuppressed`、`WaitFollowsEvents` |
+| 同じ回で、ローカル確定時に進行中かその後に始まった再生成の成功、または次の本文向け確定通知の先着で表示を再開する。空の確定通知も待ちを解く。失敗・未応答・前の回の完了では待ち続ける | 再生成が成功しても途中の文字が見えない、または再開条件を満たす前に表示される | `WaitFollowsEvents`、`PreviewResumes` |
+
+編集中の操作を変更したら、`VoiceInputTextView.shouldChangeText`・`didChangeText`・`setSelectedRanges` から `InputPanelController.handleTextChanged`・`handleTextViewCreated` を通る通知と、本文・未確定表示を書き込む `finalizeVolatileText`・`insertFinalizedText`・`setVolatileText` を照合する。再生成は要求・エンジンの待機点・応答の処理を順に確認する。
+
 ## 実行と判定
 
 Java、Python 3、[TLA+ v1.7.4](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) の `tla2tools.jar` を使う。jar の既定パスは `~/.local/share/tlaplus/1.7.4/tla2tools.jar`。別の場所は `TLAPLUS_JAR` で指定する。`verify.py` が SHA-256 を照合する。TLC が開くローカルソケットを sandbox が拒む場合は、このコマンドを sandbox 外で実行する。
@@ -43,7 +55,7 @@ Java、Python 3、[TLA+ v1.7.4](https://github.com/tlaplus/tlaplus/releases/tag/
 python3 specs/input-panel/verify.py
 ```
 
-ログを保持する場合は、新しいディレクトリを `--logs .tmp/verification/formal-input-panel/<run>` で指定する。各ケースのモデル・設定・ログを保存し、状態探索の作業データは一時ディレクトリで破棄する。一括検査は通常数分以内。通常ケースがすべて `PASS`、故障が `DETECTED`、到達例が `REACHED`、コマンドが終了コード 0 で成功。故障と規則の対応は [verify.py](../../../specs/input-panel/verify.py) にある。既知の反例を除外する設定はない。失敗を通すために規則やモデルを弱めない。
+ログを保持する場合は、新しいディレクトリを `--logs .tmp/verification/formal-input-panel/<run>` で指定する。各ケースのモデル・設定・ログを保存し、状態探索の作業データは一時ディレクトリで破棄する。一括検査には数分かかる。実行環境によっては10分程度を見込む。通常ケースがすべて `PASS`、故障が `DETECTED`、到達例が `REACHED`、コマンドが終了コード 0 で成功。故障と規則の対応は [verify.py](../../../specs/input-panel/verify.py) にある。既知の反例を除外する設定はない。失敗を通すために規則やモデルを弱めない。
 
 反例は、ログに出た操作と待ちの順をモデルの注記から Swift の入口・応答待ち・書き込みへ照合する。実コードで通れる経路は対象となるアプリのテストで確認し、実コードでは通れない経路はモデルと前提を確認する。変更した振る舞いに応じた実行確認は [Verification](../../../docs/verification.md) に従う。
 
@@ -53,7 +65,13 @@ python3 specs/input-panel/verify.py
 scripts/verify.py app-tests --run formal-panel-confirm --only 'KoechoTests/InputPanelControllerTests/repeatedConfirmWaitsForFinalSpeech(initialText:)'
 ```
 
-製品コードとの完全な一致を確認済みとする commit はまだない。比較の起点は `b7b4b673a3dba36d653752bb01ffc64907fab227`。比較の起点を移す場合も、一致を確認した commit と区別する。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。
+本文編集中の表示再開をアプリ側で確認する場合は、次の既存テストを使う。カーソル移動で未確定音声を取り込んだ後に再生成が成功し、同じ文字列の途中結果を表示する経路をモックで確認する。形式検証の `RestartStartedAfterLocal` がこの順を扱う。
+
+```sh
+scripts/verify.py app-tests --run formal-voice-restart --only 'KoechoTests/VoiceInputCoordinatorTests/restartTranscriberSuccessAllowsRepeatedVolatileSpeech()'
+```
+
+製品コードとの完全な一致を確認済みとする commit はまだない。比較の起点はパネル・クリップボードで `b7b4b673a3dba36d653752bb01ffc64907fab227`、本文編集中の音声で `01eb0ad4ef35949b1294436490b44144d4e614b4`。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。
 
 ## 検査の前提と限界
 
@@ -62,3 +80,5 @@ scripts/verify.py app-tests --run formal-panel-confirm --only 'KoechoTests/Input
 - 宛先は閉じる時点で外部から与える。前面の確認と ⌘V の送信の間に切替を許し、仕様側では切替に伴い送信の許可を失わせる。macOS でこの保護を実現する手段、宛先がない場合、キーの配送と相手アプリでの挿入は実機側で確認する。
 - 旧貼り付けによる宛先の上書きは、通常時は貼り付け完了まで次のパネルを開けないため到達しない。その保護を外す `stale-paste-target` で宛先を単独で検査する。
 - クリップボードは貼り付け2回と外部コピー2回を別モデルで調べる。書き込みの識別によって後からのコピーを保護する約束を検査する。所有確認と復元の間への割り込みは故障として扱う。⌘V を送る前の外部コピーが貼り付け本文に影響することは仕様上許容する。
+- 本文編集中の音声は最大2回の入力、各回でキー入力・ローカル確定・確定通知・編集・削除を合わせて最大3件、再生成開始は最大2件を調べる。途中結果は代表2語とし、各入力の識別は文字列と独立させる。本文はトークン列とし、代表のカーソル移動は先頭と末尾を使う。実際の AppKit の編集範囲・UTF-16・IME・置換・句読点調整は対象外。
+- 再生成の要求と開始・完了を分け、同じ回に同時に進む再生成本体は1件とする。失敗後に操作して再試行できる。前の回で始まった再生成の応答は新しい回でも遅れて届く。再生成の開始・応答、認識結果の到着を強制しない。要求の抑制や並行要求を断る実装の細部、別欄・言語切替・停止中の処理、OS が同じ音声を再配信するかどうかは対象外。
