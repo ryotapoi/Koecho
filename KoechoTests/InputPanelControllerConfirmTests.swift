@@ -84,6 +84,121 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedTexts == [expected, "next"])
   }
 
+  @Test(arguments: [true, false])
+  func confirmationWaitsForSpeechDuringRecognitionSwitch(changesLanguage: Bool) async throws {
+    var engines: [MockVoiceInputEngine] = []
+    let ctx = makeController(makeEngine: {
+      let engine = MockVoiceInputEngine()
+      engines.append(engine)
+      return engine
+    })
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    ctx.controller.showPanel()
+    await Task.yield()
+    let engine = try #require(engines.last)
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.replaceText("hello")
+    ctx.appState.setInputText("hello")
+    ctx.controller.voiceCoordinator.handleCursorMoved(5)
+    ctx.appState.frontmostApplication = NSRunningApplication.current
+    engine.delegate?.voiceInput(didUpdateVolatile: " wor")
+    try #require(textView.string == "hello wor")
+
+    let finishStop = AsyncStream<Void>.makeStream()
+    defer { finishStop.continuation.finish() }
+    var isFirstStop = true
+    engine.onStop = {
+      // SpeechAnalyzerEngine returns immediately from a second stop request.
+      guard isFirstStop else { return }
+      isFirstStop = false
+      for await _ in finishStop.stream { break }
+    }
+    let engineCount = engines.count
+    let switchTask = Task.immediate { @MainActor in
+      if changesLanguage {
+        await ctx.controller.selectLanguage("en-US")
+      } else {
+        await ctx.controller.toggleVoiceInput()
+      }
+    }
+    try #require(engine.state == .stopping)
+
+    let confirmTask = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    #expect(ctx.paster.pastedTexts.isEmpty)
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(textView.string == "hello wor")
+
+    engine.delegate?.voiceInput(didFinalize: " world")
+    finishStop.continuation.finish()
+    await switchTask.value
+    await confirmTask.value
+
+    #expect(ctx.paster.pastedTexts == ["hello world"])
+    #expect(ctx.historyStore.entries.map(\.text) == ["hello world"])
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(engines.count == engineCount)
+  }
+
+  @Test func cancellingConfirmationDuringSwitchIsolatesReopenedPanel() async throws {
+    var engines: [MockVoiceInputEngine] = []
+    let ctx = makeController(makeEngine: {
+      let engine = MockVoiceInputEngine()
+      engines.append(engine)
+      return engine
+    })
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    ctx.controller.showPanel()
+    await Task.yield()
+    let oldEngine = try #require(engines.last)
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.replaceText("old")
+    ctx.appState.setInputText("old")
+    ctx.appState.frontmostApplication = NSRunningApplication.current
+
+    let finishOldStop = AsyncStream<Void>.makeStream()
+    let finishCurrentStop = AsyncStream<Void>.makeStream()
+    defer {
+      finishOldStop.continuation.finish()
+      finishCurrentStop.continuation.finish()
+    }
+    var isFirstStop = true
+    oldEngine.onStop = {
+      guard isFirstStop else { return }
+      isFirstStop = false
+      for await _ in finishOldStop.stream { break }
+    }
+    let switchTask = Task.immediate { @MainActor in await ctx.controller.selectLanguage("en-US") }
+    try #require(oldEngine.state == .stopping)
+    let oldConfirmation = Task.immediate { @MainActor in await ctx.controller.confirm() }
+
+    ctx.controller.cancel()
+    ctx.controller.showPanel()
+    await Task.yield()
+    let currentEngine = try #require(engines.last)
+    try #require(currentEngine !== oldEngine)
+    textView.replaceText("new")
+    ctx.appState.setInputText("new")
+    ctx.appState.frontmostApplication = NSRunningApplication.current
+    currentEngine.onStop = {
+      for await _ in finishCurrentStop.stream { break }
+    }
+
+    let currentConfirmation = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    try #require(currentEngine.state == .stopping)
+    finishOldStop.continuation.finish()
+    await switchTask.value
+    await oldConfirmation.value
+
+    #expect(ctx.paster.pastedTexts.isEmpty)
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(textView.string == "new")
+
+    finishCurrentStop.continuation.finish()
+    await currentConfirmation.value
+    #expect(ctx.paster.pastedTexts == ["new"])
+    #expect(ctx.historyStore.entries.map(\.text) == ["new"])
+  }
+
   @Test func confirmSuccessClearsState() async {
     let paster = MockPaster()
     let ctx = makeController(paster: paster)

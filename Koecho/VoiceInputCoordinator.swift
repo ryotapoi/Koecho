@@ -20,6 +20,12 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private(set) var isStoppingEngine = false
   private var lifecycleID = UUID()
   private var inputSuspensionID: UUID?
+  private var recognitionSwitchStop: RecognitionSwitchStop?
+
+  private final class RecognitionSwitchStop {
+    // The controller allows only one confirmation per panel round.
+    var confirmation: CheckedContinuation<Void, Never>?
+  }
 
   private var isInputSuspended: Bool { inputSuspensionID != nil }
 
@@ -88,11 +94,36 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   func stopEngine() async {
+    let switchStop = isInputSuspended ? nil : recognitionSwitchStop
+    if switchStop != nil {
+      // Let the first stop deliver its results, but skip the switch's cleanup
+      // and engine restart when it returns.
+      lifecycleID = UUID()
+    }
     let id = lifecycleID
     isStoppingEngine = true
-    await engine.stop()
+    if let switchStop {
+      await withCheckedContinuation { switchStop.confirmation = $0 }
+    } else {
+      await engine.stop()
+    }
     guard lifecycleID == id else { return }
     isStoppingEngine = false
+  }
+
+  private func beginRecognitionSwitchStop() -> RecognitionSwitchStop? {
+    guard recognitionSwitchStop == nil else { return nil }
+    let stop = RecognitionSwitchStop()
+    recognitionSwitchStop = stop
+    return stop
+  }
+
+  private func finishRecognitionSwitchStop(_ stop: RecognitionSwitchStop?) {
+    guard let stop else { return }
+    if recognitionSwitchStop === stop {
+      recognitionSwitchStop = nil
+    }
+    stop.confirmation?.resume()
   }
 
   func cancelEngine() {
@@ -106,6 +137,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     appState.voiceInputNotice = nil
     lifecycleID = UUID()
     let id = lifecycleID
+    let stop = beginRecognitionSwitchStop()
+    defer { finishRecognitionSwitchStop(stop) }
     await engine.stop()
     guard lifecycleID == id, !isInputSuspended, appState.isInputPanelVisible,
       appState.settings.voiceInput.isVoiceInputEnabled
@@ -126,6 +159,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     appState.voiceInputNotice = nil
     lifecycleID = UUID()
     let id = lifecycleID
+    let stop = beginRecognitionSwitchStop()
+    defer { finishRecognitionSwitchStop(stop) }
     await engine.stop()
     guard lifecycleID == id, !isInputSuspended, appState.isInputPanelVisible else { return }
     textView?.clearVolatileText()
@@ -187,6 +222,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     appState.voiceInputNotice = nil
     lifecycleID = UUID()
     inputSuspensionID = nil
+    recognitionSwitchStop = nil
     isStoppingEngine = false
     restartTranscriberTask?.cancel()
     clearLocalFinalizationState()
@@ -335,6 +371,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   // MARK: - Private helpers
 
   private func regenerateEngine() {
+    recognitionSwitchStop = nil
     engine.delegate = nil
     engine = makeEngine()
     engine.delegate = self
