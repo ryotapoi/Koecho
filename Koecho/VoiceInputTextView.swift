@@ -15,6 +15,12 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   /// SpeechAnalyzer mode: range of volatile (unconfirmed) text in the text storage.
   private(set) var volatileRange: NSRange?
+  private var finalizedVoicePreview: FinalizedVoicePreview?
+
+  private enum FinalizedVoicePreview {
+    case intact(PendingVoicePreview)
+    case edited
+  }
 
   /// Replacement preview data drawn as underlines in `draw(_:)`.
   /// Subviews must not be added during IME composition — doing so corrupts
@@ -45,16 +51,32 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     clearReplacementPreviews()
     suppressCallbacks {
       clearVolatileText()
+      if finalizedVoicePreview != nil, !string.utf16.elementsEqual(text.utf16) {
+        finalizedVoicePreview = .edited
+      }
       string = text
     }
     onDisplayTextChanged?()
   }
 
   /// Replace the document and its selected result as one suppressed UI update.
-  func replaceText(_ text: String, selecting range: NSRange) {
+  func replaceText(_ text: String, selecting range: NSRange, applying edits: EditorReplacement?) {
     clearReplacementPreviews()
     suppressCallbacks {
       clearVolatileText()
+      if case .intact(var preview) = finalizedVoicePreview, !string.utf16.elementsEqual(text.utf16) {
+        switch edits {
+        case .automatic(let batches):
+          preview.applyAutomaticReplacements(batches, in: string)
+          finalizedVoicePreview = .intact(preview)
+        case .manual(let matches):
+          for edit in matches.reversed() {
+            trackUserEdit(in: edit.range, replacement: edit.replacement)
+          }
+        case nil:
+          finalizedVoicePreview = .edited
+        }
+      }
       string = text
       let length = (text as NSString).length
       let location = max(0, min(range.location, length))
@@ -67,20 +89,23 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   @discardableResult
   func insertFinalizedText(_ text: String, at position: Int) -> String {
+    let clampedPoint = min(position, (string as NSString).length)
+    return replaceWithFinalizedText(text, in: NSRange(location: clampedPoint, length: 0))
+  }
+
+  private func replaceWithFinalizedText(_ text: String, in range: NSRange) -> String {
     clearReplacementPreviews()
-    guard let storage = textStorage else { return "" }
-    let clampedPoint = min(position, storage.length)
-    let adjustedText = removingDuplicateLeadingPunctuation(text, at: clampedPoint)
-    guard !adjustedText.isEmpty else { return "" }
+    guard let storage = textStorage, NSMaxRange(range) <= storage.length else { return "" }
+    let adjustedText = removingDuplicateLeadingPunctuation(text, at: range.location)
+    guard !adjustedText.isEmpty || range.length > 0 else { return "" }
 
     suppressCallbacks {
       storage.beginEditing()
-      storage.insert(
-        NSAttributedString(string: adjustedText, attributes: typingAttributes),
-        at: clampedPoint
+      storage.replaceCharacters(
+        in: range, with: NSAttributedString(string: adjustedText, attributes: typingAttributes)
       )
       storage.endEditing()
-      scrollRangeToVisible(NSRange(location: clampedPoint + (adjustedText as NSString).length, length: 0))
+      scrollRangeToVisible(NSRange(location: range.location + adjustedText.utf16.count, length: 0))
     }
     return adjustedText
   }
@@ -153,7 +178,39 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     }
 
     volatileRange = nil
+    finalizedVoicePreview = .intact(PendingVoicePreview(range: range))
     onDisplayTextChanged?()
+  }
+
+  func forgetFinalizedVoicePreview() {
+    finalizedVoicePreview = nil
+  }
+
+  private func trackUserEdit(in range: NSRange, replacement: String) {
+    guard case .intact(var preview) = finalizedVoicePreview else { return }
+    finalizedVoicePreview = preview.applyUserEdit(ReplacementMatch(range: range, replacement: replacement))
+      ? .intact(preview) : .edited
+  }
+
+  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int? {
+    defer { forgetFinalizedVoicePreview() }
+    guard !text.isEmpty else { return nil }
+
+    let range: NSRange
+    switch finalizedVoicePreview {
+    case .edited:
+      return nil
+    case .intact(let preview):
+      guard let source = preview.sourceForConfirmation(
+        with: text, in: string, reapplyingAutoReplacement: reapplyingAutoReplacement)
+      else { return nil }
+      if let restoredText = source.text { replaceText(restoredText) }
+      range = source.range
+    case nil:
+      range = NSRange(location: min(insertionPoint, (string as NSString).length), length: 0)
+    }
+    let insertedText = replaceWithFinalizedText(text, in: range)
+    return range.location + insertedText.utf16.count
   }
 
   var finalizedString: String {
@@ -182,18 +239,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   private func removingDuplicateLeadingPunctuation(_ text: String, at insertionPoint: Int) -> String
   {
-    guard let storage = textStorage,
-      insertionPoint > 0,
-      insertionPoint <= storage.length,
-      !text.isEmpty
-    else { return text }
-    let previousCharacter = (storage.string as NSString).substring(
-      with: NSRange(location: insertionPoint - 1, length: 1))
-    let firstCharacter = String(text.prefix(1))
-    guard previousCharacter == firstCharacter,
-      Character(firstCharacter).isPunctuation
-    else { return text }
-    return String(text.dropFirst())
+    guard let storage = textStorage else { return text }
+    return speechWithoutDuplicateLeadingPunctuation(text, in: storage.string as NSString, at: insertionPoint)
   }
 
   private func suppressCallbacks(_ operation: () -> Void) {
@@ -440,7 +487,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
         clearVolatileText()
       }
     }
-    return super.shouldChangeText(in: affectedCharRange, replacementString: replacementString)
+    let isAllowed = super.shouldChangeText(in: affectedCharRange, replacementString: replacementString)
+    if isAllowed, !isSuppressingCallbacks, let replacementString {
+      trackUserEdit(in: affectedCharRange, replacement: replacementString)
+    }
+    return isAllowed
   }
 
   override func didChangeText() {

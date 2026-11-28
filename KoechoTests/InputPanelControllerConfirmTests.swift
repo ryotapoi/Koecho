@@ -84,8 +84,8 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedTexts == [expected, "next"])
   }
 
-  @Test(arguments: [true, false])
-  func confirmationWaitsForSpeechDuringRecognitionSwitch(changesLanguage: Bool) async throws {
+  @Test(arguments: [true, false], [true, false])
+  func confirmationWaitsForSpeechDuringRecognitionSwitch(changesLanguage: Bool, autoRun: Bool) async throws {
     var engines: [MockVoiceInputEngine] = []
     let ctx = makeController(makeEngine: {
       let engine = MockVoiceInputEngine()
@@ -93,6 +93,11 @@ extension InputPanelControllerTests {
       return engine
     })
     ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    if autoRun {
+      let script = Script(name: "Upper", scriptPath: "tr a-z A-Z")
+      ctx.appState.settings.script.scripts = [script]
+      ctx.appState.settings.script.autoRunScriptId = script.id
+    }
     ctx.controller.showPanel()
     await Task.yield()
     let engine = try #require(engines.last)
@@ -133,8 +138,9 @@ extension InputPanelControllerTests {
     await switchTask.value
     await confirmTask.value
 
-    #expect(ctx.paster.pastedTexts == ["hello world"])
-    #expect(ctx.historyStore.entries.map(\.text) == ["hello world"])
+    let expected = autoRun ? "HELLO WORLD" : "hello world"
+    #expect(ctx.paster.pastedTexts == [expected])
+    #expect(ctx.historyStore.entries.map(\.text) == [expected])
     #expect(!ctx.appState.isInputPanelVisible)
     #expect(engines.count == engineCount)
   }

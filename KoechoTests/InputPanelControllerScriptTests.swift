@@ -198,26 +198,28 @@ extension InputPanelControllerTests {
   }
 
   @Test func autoRunStopCancellationProtectsRedisplayedPanel() async throws {
-    let engine = MockVoiceInputEngine()
-    let ctx = makeController(makeEngine: { engine })
+    let ctx = makeController()
     let script = Script(name: "Upper", scriptPath: "tr a-z A-Z")
     ctx.appState.settings.script.scripts = [script]
     ctx.appState.settings.script.autoRunScriptId = script.id
     ctx.controller.showPanel()
     await Task.yield()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
     view.replaceText("original")
     ctx.appState.setInputText("original")
+    ctx.controller.voiceCoordinator.moveVoiceInsertionPoint(toEndOf: "original")
     let entered = AsyncStream<Void>.makeStream()
     let release = AsyncStream<Void>.makeStream()
-    engine.onStop = {
+    engine.onStop = { [weak engine] in
       entered.continuation.yield(())
       for await _ in release.stream { break }
+      engine?.delegate?.voiceInput(didFinalize: " stale")
     }
     let task = Task { await ctx.controller.confirm() }
     for await _ in entered.stream { break }
-    ctx.controller.voiceCoordinator.voiceInput(didFinalize: "ignored")
-    #expect(ctx.appState.inputText == "original")
+    engine.delegate?.voiceInput(didFinalize: " spoken")
+    #expect(ctx.appState.inputText == "original spoken")
     ctx.controller.cancel()
     ctx.controller.showPanel()
     await Task.yield()
@@ -225,7 +227,7 @@ extension InputPanelControllerTests {
     view.replaceText("new")
     release.continuation.yield(())
     await task.value
-    #expect(ctx.appState.lastContent == "original")
+    #expect(ctx.appState.lastContent == "original spoken")
     #expect(view.string == "new")
     #expect(ctx.appState.inputText == "new")
     #expect(ctx.appState.isInputPanelVisible)
@@ -319,6 +321,216 @@ extension InputPanelControllerTests {
   }
 
   // MARK: - Auto-Run Script
+
+  enum ConfirmedSpeech: CaseIterable {
+    case displayed, unseen, locallyFinalized, locallyFinalizedWithUnicodeReplacement
+    case deleted, deletedAfterSelection, deletedThenRepeated
+    case deletedThenNewUtterance, previewWithoutFinalBeforeNewUtterance, noFinal
+  }
+
+  @Test(arguments: ConfirmedSpeech.allCases)
+  func autoRunUsesSpeechResolvedAtStop(preview: ConfirmedSpeech) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let script = Script(name: "Prefix", scriptPath: "printf 'processed: '; cat")
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = script.id
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "whole phrase", replacement: "replacement"))
+    let unicodePrefix = preview == .locallyFinalizedWithUnicodeReplacement ? "e\u{301}" : ""
+    if !unicodePrefix.isEmpty {
+      ctx.appState.settings.replacement.addReplacementRule(
+        ReplacementRule(pattern: unicodePrefix, replacement: "é"))
+    }
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "!before", replacement: "updated"))
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("  \(unicodePrefix)before|after  ", replacementRange: NSRange(location: 0, length: 0))
+    let speechPosition = NSRange(location: 9 + unicodePrefix.utf16.count, length: 0)
+    view.setSelectedRanges([NSValue(range: speechPosition)], affinity: .downstream, stillSelecting: false)
+    ctx.appState.frontmostApplication = NSRunningApplication.current
+
+    if preview != .unseen {
+      engine.delegate?.voiceInput(didUpdateVolatile: "whole")
+      try #require(view.string == "  \(unicodePrefix)before|wholeafter  ")
+    }
+    let deleteRange = NSRange(location: 9, length: 5)
+    switch preview {
+    case .locallyFinalized:
+      view.insertText("!", replacementRange: NSRange(location: 2, length: 0))
+      try #require(view.string == "  updated|wholeafter  ")
+    case .locallyFinalizedWithUnicodeReplacement:
+      view.insertText("!", replacementRange: NSRange(location: 4, length: 0))
+      try #require(view.string.utf16.elementsEqual("  éupdated|wholeafter  ".utf16))
+    case .deleted, .deletedAfterSelection, .deletedThenRepeated, .deletedThenNewUtterance:
+      if preview == .deletedAfterSelection {
+        view.setSelectedRanges([NSValue(range: deleteRange)], affinity: .downstream, stillSelecting: false)
+      }
+      view.insertText("", replacementRange: deleteRange)
+      try #require(view.string == "  before|after  ")
+      view.setSelectedRanges([NSValue(range: speechPosition)], affinity: .downstream, stillSelecting: false)
+    default:
+      break
+    }
+
+    engine.onStop = { [weak engine] in
+      await Task.yield()
+      switch preview {
+      case .noFinal:
+        break
+      case .previewWithoutFinalBeforeNewUtterance:
+        engine?.delegate?.voiceInputDidAdvancePastPreview()
+        engine?.delegate?.voiceInput(didFinalize: " next")
+      case .deletedThenNewUtterance:
+        engine?.delegate?.voiceInputDidAdvancePastPreview()
+        engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+      case .deletedThenRepeated:
+        engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+        engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+      default:
+        engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+      }
+    }
+    await ctx.controller.confirm()
+
+    let expected = switch preview {
+    case .deleted, .deletedAfterSelection: "before|after"
+    case .noFinal: "before|wholeafter"
+    case .previewWithoutFinalBeforeNewUtterance: "before|whole nextafter"
+    case .locallyFinalized: "updated|replacementafter"
+    case .locallyFinalizedWithUnicodeReplacement: "éupdated|replacementafter"
+    default: "before|replacementafter"
+    }
+    #expect(ctx.paster.pastedTexts == ["processed: \(expected)"])
+    #expect(!ctx.appState.isInputPanelVisible)
+  }
+
+  @Test func autoRunStopKeepsPromptSpeechOutOfBody() async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let script = Script(name: "Identity", scriptPath: "cat")
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = script.id
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("body", replacementRange: NSRange(location: 0, length: 0))
+    ctx.appState.frontmostApplication = NSRunningApplication.current
+    ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
+    engine.delegate?.voiceInput(didUpdateVolatile: "prompt")
+    #expect(ctx.appState.volatilePromptText == "prompt")
+    ctx.controller.cancelPrompt()
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "prompt speech")
+    }
+
+    await ctx.controller.confirm()
+
+    #expect(ctx.paster.pastedTexts == ["body"])
+  }
+
+  enum PreviewReplacement: CaseIterable {
+    case insideSpeech, acrossBoundary, acrossBoundaryChangesAdjacentText, lookaround, thenDeleted, noFinal
+    case unrelatedAnchoredRule, unrelatedAnchoredRuleAfterTyping, autoRemovedPreviewBeforeTyping
+    case unrelatedAfterPunctuationAdjustment
+  }
+
+  @Test(arguments: PreviewReplacement.allCases)
+  func autoRunFinalSpeechPrecedesPreviewReplacement(replacement: PreviewReplacement) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let script = Script(name: "Prefix", scriptPath: "printf 'processed: '; cat")
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = script.id
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    switch replacement {
+    case .unrelatedAnchoredRule, .unrelatedAnchoredRuleAfterTyping, .unrelatedAfterPunctuationAdjustment:
+      break
+    default:
+      ctx.appState.settings.replacement.addReplacementRule(
+        ReplacementRule(pattern: "!before", replacement: "updated"))
+    }
+    let rule: ReplacementRule = switch replacement {
+    case .acrossBoundary:
+      ReplacementRule(pattern: "updated|whole", replacement: "updated|whole!")
+    case .acrossBoundaryChangesAdjacentText:
+      ReplacementRule(pattern: "updated|wholeafter", replacement: "preview")
+    case .lookaround:
+      ReplacementRule(pattern: "(?<=whole)after", replacement: "interim", usesRegularExpression: true)
+    case .unrelatedAnchoredRule:
+      ReplacementRule(pattern: "^!", replacement: "!!", usesRegularExpression: true)
+    case .unrelatedAnchoredRuleAfterTyping:
+      ReplacementRule(pattern: "^!before", replacement: "updated", usesRegularExpression: true)
+    case .autoRemovedPreviewBeforeTyping:
+      ReplacementRule(pattern: "whole", replacement: "")
+    case .unrelatedAfterPunctuationAdjustment:
+      ReplacementRule(pattern: "^!(?=!*before!whole)", replacement: "!!", usesRegularExpression: true)
+    default:
+      ReplacementRule(pattern: "whole", replacement: "entire")
+    }
+    ctx.appState.settings.replacement.addReplacementRule(rule)
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    ctx.appState.frontmostApplication = NSRunningApplication.current
+    let separator = replacement == .unrelatedAfterPunctuationAdjustment ? "!" : "|"
+    view.insertText("before\(separator)after", replacementRange: NSRange(location: 0, length: 0))
+    view.setSelectedRanges(
+      [NSValue(range: NSRange(location: 7, length: 0))], affinity: .downstream, stillSelecting: false)
+    engine.delegate?.voiceInput(didUpdateVolatile: "whole")
+    try #require(view.string == "before\(separator)wholeafter")
+    view.insertText("!", replacementRange: NSRange(location: 0, length: 0))
+    let displayedBangPrefix = String(view.string.prefix(while: { $0 == "!" }))
+
+    switch replacement {
+    case .acrossBoundary:
+      #expect(view.string.contains("updated|whole!"))
+    case .acrossBoundaryChangesAdjacentText:
+      #expect(view.string == "preview")
+    case .lookaround:
+      #expect(view.string == "updated|wholeinterim")
+    case .unrelatedAnchoredRule, .unrelatedAfterPunctuationAdjustment:
+      #expect(displayedBangPrefix.count > 1)
+    case .unrelatedAnchoredRuleAfterTyping:
+      #expect(view.string == "updated|wholeafter")
+      view.insertText("Z", replacementRange: NSRange(location: 0, length: 0))
+      #expect(view.string == "Zupdated|wholeafter")
+    case .autoRemovedPreviewBeforeTyping:
+      #expect(view.string == "updated|after")
+      view.insertText("@", replacementRange: NSRange(location: 8, length: 0))
+      #expect(view.string == "updated|@after")
+    default:
+      #expect(view.string == "updated|entireafter")
+    }
+    if replacement == .thenDeleted {
+      view.insertText("", replacementRange: NSRange(location: 8, length: 6))
+      try #require(view.string == "updated|after")
+    }
+
+    let final = replacement == .unrelatedAfterPunctuationAdjustment ? "!whole phrase" : "whole phrase"
+    engine.onStop = { [weak engine] in
+      if replacement != .noFinal {
+        engine?.delegate?.voiceInput(didFinalize: final)
+      }
+    }
+    await ctx.controller.confirm()
+
+    let expected = switch replacement {
+    case .insideSpeech: "updated|entire phraseafter"
+    case .acrossBoundary: "updated|whole! phraseafter"
+    case .acrossBoundaryChangesAdjacentText, .lookaround: "updated|whole phraseafter"
+    case .thenDeleted: "updated|after"
+    case .noFinal: "updated|entireafter"
+    case .unrelatedAnchoredRule, .unrelatedAfterPunctuationAdjustment:
+      "!\(displayedBangPrefix)before\(separator)whole phraseafter"
+    case .unrelatedAnchoredRuleAfterTyping: "Zupdated|whole phraseafter"
+    case .autoRemovedPreviewBeforeTyping: "updated|@ phraseafter"
+    }
+    #expect(ctx.paster.pastedTexts == ["processed: \(expected)"])
+  }
 
   @Test func confirmWithAutoRunScriptKeepsMarkedJapaneseText() async throws {
     let scriptPath = try makeScript("printf 'processed: '; cat")

@@ -140,7 +140,8 @@ final class ReplacementService {
     voiceCoordinator.moveVoiceInsertionPoint(to: application.insertionPoint, in: application.text)
     appState.setInputText(application.text)
     appState.errorMessage = nil
-    textView.replaceText(application.text, selecting: NSRange(location: start, length: end - start))
+    textView.replaceText(
+      application.text, selecting: NSRange(location: start, length: end - start), applying: .manual(matches))
     refreshCandidates()
   }
 
@@ -157,7 +158,7 @@ final class ReplacementService {
       appState.setInputText(result)
       appState.errorMessage = nil
       textView?.replaceText(
-        result, selecting: NSRange(location: voiceInsertionPoint, length: 0))
+        result, selecting: NSRange(location: voiceInsertionPoint, length: 0), applying: .automatic(application.edits))
     }
     refreshCandidates()
   }

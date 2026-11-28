@@ -32,17 +32,34 @@ public func applyReplacementRules(_ rules: [ReplacementRule], to text: String) -
   }
 }
 
+public struct AppliedReplacementRule {
+  let rule: ReplacementRule
+  public let matches: [ReplacementMatch]
+
+  public func matches(in text: String) -> [ReplacementMatch] {
+    ReplacementRuleApplication(rule: rule, to: text)?.matches ?? []
+  }
+}
+
 /// Apply rules in registration order, mapping a UTF-16 insertion point through
 /// each intermediate document. A point inside a match retains its relative
 /// offset up to the replacement's end; a deletion maps it to the match's start.
 /// A point inside a final extended grapheme cluster advances to its end.
 public func applyReplacementRules(
   _ rules: [ReplacementRule], to text: String, insertionPoint: Int
-) -> (text: String, insertionPoint: Int) {
+) -> (text: String, insertionPoint: Int, edits: [AppliedReplacementRule]) {
   var result = text
   var point = insertionPoint
+  var edits: [AppliedReplacementRule] = []
   for rule in rules {
     guard let application = ReplacementRuleApplication(rule: rule, to: result) else { continue }
+    if !application.result.utf16.elementsEqual(result.utf16) {
+      let source = result as NSString
+      let changedMatches = application.matches.filter {
+        !source.substring(with: $0.range).utf16.elementsEqual($0.replacement.utf16)
+      }
+      edits.append(AppliedReplacementRule(rule: rule, matches: changedMatches))
+    }
     var shift = 0
     for match in application.matches {
       if point <= match.range.location { break }
@@ -57,7 +74,7 @@ public func applyReplacementRules(
     point += shift
     result = application.result
   }
-  return (result, characterBoundary(atOrAfter: point, in: result))
+  return (result, characterBoundary(atOrAfter: point, in: result), edits)
 }
 
 /// Find editable, non-overlapping occurrences in the current document.

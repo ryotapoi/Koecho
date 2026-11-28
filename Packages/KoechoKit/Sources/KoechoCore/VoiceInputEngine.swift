@@ -46,6 +46,7 @@ public protocol TranscriberRestartable: AnyObject {
 public protocol VoiceInputDelegate: AnyObject {
   func voiceInput(didFinalize text: String)
   func voiceInput(didUpdateVolatile text: String)
+  func voiceInputDidAdvancePastPreview()
   func voiceInput(didEncounterError error: VoiceInputEngineError)
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?)
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?)

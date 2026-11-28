@@ -140,7 +140,7 @@ final class InputPanelController {
     let suspensionID: UUID?
     if appState.settings.script.autoRunScript != nil {
       textView?.commitMarkedTextIfNeeded()
-      suspensionID = voiceCoordinator.suspendInput()
+      suspensionID = voiceCoordinator.suspendInput(forConfirmation: true)
       appState.isRunningScript = true
     } else {
       suspensionID = nil

@@ -28,7 +28,7 @@ final class MockTextViewOperating: TextViewOperating {
   }
 
   var replaceTextSelectingCalls: [(text: String, range: NSRange)] = []
-  func replaceText(_ text: String, selecting range: NSRange) {
+  func replaceText(_ text: String, selecting range: NSRange, applying edits: EditorReplacement?) {
     replaceTextSelectingCalls.append((text, range))
     string = text
     finalizedString = text
@@ -64,6 +64,13 @@ final class MockTextViewOperating: TextViewOperating {
     finalizeVolatileTextCallCount += 1
     finalizedString = string
     volatileRange = nil
+  }
+
+  func forgetFinalizedVoicePreview() {}
+
+  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int? {
+    let position = min(insertionPoint, string.utf16.count)
+    return position + insertFinalizedText(text, at: position).utf16.count
   }
 
   var showReplacementPreviewsCalls: [[ReplacementMatch]] = []

@@ -342,12 +342,16 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
 
   private func startResultTask(transcriber: DictationTranscriber, owner: UUID) {
     let resultsTask = Task { @MainActor [weak self] in
+      var resultProgress = SpeechResultProgress()
       do {
         for try await result in transcriber.results {
           guard let self, self.owner == owner, !Task.isCancelled,
             self.state == .listening || self.state == .stopping else { break }
           let text = String(result.text.characters)
           self.logger.debug("Result: isFinal=\(result.isFinal)")
+          if resultProgress.advance(to: result.range, isFinal: result.isFinal) {
+            self.delegate?.voiceInputDidAdvancePastPreview()
+          }
           if result.isFinal {
             self.delegate?.voiceInput(didFinalize: text)
           } else {
@@ -507,6 +511,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       return false
     }
     activate(session)
+    delegate?.voiceInputDidAdvancePastPreview()
 
     do {
       let audioInput = try dependencies.audioInput(audioEngine, deviceUID)
@@ -564,5 +569,15 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       audioInputAcquisitionID = nil
       audioInputExclusiveAccess.release(acquisitionID)
     }
+  }
+}
+
+struct SpeechResultProgress {
+  private var pendingRange: CMTimeRange?
+
+  mutating func advance(to range: CMTimeRange, isFinal: Bool) -> Bool {
+    let startsAfterPending = pendingRange.map { CMTimeCompare($0.end, range.start) <= 0 } ?? false
+    pendingRange = isFinal ? nil : range
+    return startsAfterPending
   }
 }

@@ -25,6 +25,23 @@ struct SpeechAnalyzerEngineTests {
     engine.cancel()
     #expect(engine.state == .idle)
   }
+
+  @Test(arguments: [false, true])
+  func distinguishesExtendedFinalFromNextAudioRange(startsAtPreviewEnd: Bool) {
+    var progress = SpeechResultProgress()
+    let preview = CMTimeRange(start: .zero, duration: CMTime(value: 2, timescale: 2))
+    let result = CMTimeRange(
+      start: CMTime(value: startsAtPreviewEnd ? 3 : 0, timescale: 3),
+      duration: CMTime(value: 7, timescale: 3))
+
+    let firstResultAdvances = progress.advance(to: preview, isFinal: false)
+    let finalAdvances = progress.advance(to: result, isFinal: true)
+    let next = CMTimeRange(start: result.end, duration: preview.duration)
+    let nextResultAdvances = progress.advance(to: next, isFinal: true)
+    #expect(!firstResultAdvances)
+    #expect(finalAdvances == startsAtPreviewEnd)
+    #expect(!nextResultAdvances)
+  }
 }
 
 @MainActor
@@ -35,6 +52,7 @@ private final class PreparationDelegate: VoiceInputDelegate {
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?) { notices.append(notice) }
   func voiceInput(didFinalize text: String) {}
   func voiceInput(didUpdateVolatile text: String) {}
+  func voiceInputDidAdvancePastPreview() {}
   func voiceInput(didEncounterError error: VoiceInputEngineError) { errors.append(error) }
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?) { statuses.append(status) }
 }
