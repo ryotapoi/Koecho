@@ -19,7 +19,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private var transcriberAlreadyRestarted = false
   private(set) var isStoppingEngine = false
   private var lifecycleID = UUID()
-  private var inputSuspension: (id: UUID, confirmationVoiceTarget: VoiceTarget?)?
+  private var inputSuspension: (id: UUID, confirmation: (target: VoiceTarget, speech: ConfirmationSpeech)?)?
   private var recognitionSwitchStop: RecognitionSwitchStop?
   private var pendingSpeechTarget: VoiceTarget?
 
@@ -30,17 +30,24 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   private var isInputSuspended: Bool { inputSuspension != nil }
 
-  func suspendInput(forConfirmation: Bool = false) -> UUID {
+  enum ConfirmationSpeech {
+    case finalAndVolatile
+    case finalOnly
+  }
+
+  func suspendInput(forConfirmation speech: ConfirmationSpeech? = nil) -> UUID {
     let id = UUID()
     appState.voiceInputNotice = nil
-    inputSuspension = (id, forConfirmation ? currentVoiceTarget : nil)
+    inputSuspension = (id, speech.map { (currentVoiceTarget, $0) })
     lifecycleID = UUID()
     restartTranscriberTask?.cancel()
-    let confirmationPreview = forConfirmation ? textView?.volatileRange : nil
-    finalizeRemainingVolatile()
-    if let confirmationPreview, let textView {
-      voiceInsertionPoint = NSMaxRange(confirmationPreview)
-      appState.setInputText(textView.finalizedString)
+    if speech != .finalAndVolatile {
+      let confirmationPreview = speech == .finalOnly ? textView?.volatileRange : nil
+      finalizeRemainingVolatile()
+      if let confirmationPreview, let textView {
+        voiceInsertionPoint = NSMaxRange(confirmationPreview)
+        appState.setInputText(textView.finalizedString)
+      }
     }
     return id
   }
@@ -101,7 +108,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   func stopEngine() async {
-    let waitsForSwitch = !isInputSuspended || inputSuspension?.confirmationVoiceTarget != nil
+    let waitsForSwitch = !isInputSuspended || inputSuspension?.confirmation != nil
     let switchStop = waitsForSwitch ? recognitionSwitchStop : nil
     if switchStop != nil {
       // Let the first stop deliver its results, but skip the switch's cleanup
@@ -116,7 +123,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       await engine.stop()
     }
     guard lifecycleID == id else { return }
-    inputSuspension?.confirmationVoiceTarget = nil
+    inputSuspension?.confirmation = nil
     isStoppingEngine = false
   }
 
@@ -272,13 +279,18 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInput(didFinalize text: String) {
     guard appState.isInputPanelVisible else { return }
     if let inputSuspension {
-      guard let target = inputSuspension.confirmationVoiceTarget else { return }
-      let resultTarget = pendingSpeechTarget ?? target
+      guard let confirmation = inputSuspension.confirmation else { return }
+      let resultTarget = pendingSpeechTarget ?? confirmation.target
       pendingSpeechTarget = nil
       guard resultTarget == .textEditor else { return }
+      let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
+      if confirmation.speech == .finalAndVolatile {
+        textView?.clearVolatileText()
+        clearLocalFinalizationState()
+      }
       if let textView,
         let insertionPoint = textView.finalizeSpeechForConfirmation(
-          text, at: voiceInsertionPoint,
+          text, at: speechPosition,
           reapplyingAutoReplacement: appState.settings.replacement.isAutoReplacementEnabled)
       {
         voiceInsertionPoint = insertionPoint
@@ -316,7 +328,16 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   func voiceInput(didUpdateVolatile text: String) {
-    guard appState.isInputPanelVisible, !isInputSuspended else { return }
+    guard appState.isInputPanelVisible else { return }
+    let target: VoiceTarget
+    if let inputSuspension {
+      guard let confirmation = inputSuspension.confirmation,
+        confirmation.speech == .finalAndVolatile
+      else { return }
+      target = pendingSpeechTarget ?? confirmation.target
+    } else {
+      target = currentVoiceTarget
+    }
 
     switch localFinalizationState {
     case .idle:
@@ -328,10 +349,10 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     }
 
     if !text.isEmpty, pendingSpeechTarget == nil {
-      pendingSpeechTarget = currentVoiceTarget
+      pendingSpeechTarget = target
     }
 
-    switch currentVoiceTarget {
+    switch target {
     case .prompt:
       appState.volatilePromptText = text
       return
@@ -341,6 +362,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       textView?.setVolatileText(text, at: voiceInsertionPoint)
       if text.isEmpty { onReplacementInput?() }
       if textView?.volatileRange != nil {
+        pendingSpeechTarget = .textEditor
         appState.discardScriptUndo()
       }
     }

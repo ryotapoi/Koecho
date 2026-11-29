@@ -178,17 +178,13 @@ final class InputPanelController {
     }
     textView?.isEditable = false
 
-    let suspensionID: UUID?
-    if autoScript != nil {
-      suspensionID = voiceCoordinator.suspendInput(forConfirmation: true)
-      appState.isRunningScript = true
-    } else {
-      suspensionID = nil
-    }
+    let suspensionID = voiceCoordinator.suspendInput(
+      forConfirmation: autoScript == nil ? .finalAndVolatile : .finalOnly)
+    appState.isRunningScript = autoScript != nil
     defer {
       if processingConfirmationID == confirmationID {
         appState.isRunningScript = false
-        if let suspensionID { voiceCoordinator.finishSuspension(suspensionID, resume: false) }
+        voiceCoordinator.finishSuspension(suspensionID, resume: false)
       }
     }
     guard let rawText = await finalizeVoiceInput(confirmationID: confirmationID) else { return }

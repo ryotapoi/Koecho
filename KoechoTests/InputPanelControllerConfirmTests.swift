@@ -10,6 +10,94 @@ import Testing
 // MARK: - confirm
 
 extension InputPanelControllerTests {
+  @Test func confirmWithoutAutoRunKeepsDeletedSpeechOutOfPaste() async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    let speechPosition = NSRange(location: "before|".utf16.count, length: 0)
+    view.setSelectedRange(speechPosition)
+
+    engine.delegate?.voiceInput(didUpdateVolatile: "whole")
+    try #require(view.string == "before|wholeafter")
+    let speechRange = NSRange(location: speechPosition.location, length: "whole".utf16.count)
+    view.setSelectedRanges([NSValue(range: speechRange)], affinity: .downstream, stillSelecting: false)
+    view.insertText("", replacementRange: speechRange)
+    try #require(view.string == "before|after")
+
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    #expect(ctx.paster.pastedTexts == ["before|after"])
+  }
+
+  @Test func confirmWithoutAutoRunKeepsFinalAndVolatileSpeechInPlace() async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    let speechPosition = NSRange(location: "before|".utf16.count, length: 0)
+    view.setSelectedRange(speechPosition)
+    engine.delegate?.voiceInput(didUpdateVolatile: "first")
+    try #require(view.string == "before|firstafter")
+
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "first phrase")
+      engine?.delegate?.voiceInput(didUpdateVolatile: " next")
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    #expect(ctx.paster.pastedTexts == ["before|first phrase nextafter"])
+  }
+
+  @Test(arguments: [true, false])
+  func confirmWithoutAutoRunUsesBodySpeechAfterClosingPrompt(previewInBody: Bool) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let script = Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    try #require(ctx.appState.promptScript == script)
+    ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
+    engine.delegate?.voiceInput(didUpdateVolatile: "wh")
+    try #require(ctx.appState.volatilePromptText == "wh")
+
+    ctx.controller.panel.onEscape?()
+    try #require(ctx.appState.promptScript == nil)
+    try #require(ctx.appState.volatilePromptText.isEmpty)
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    if previewInBody {
+      engine.delegate?.voiceInput(didUpdateVolatile: "whole")
+      try #require(view.string == "before|wholeafter")
+    }
+
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    #expect(ctx.paster.pastedTexts == [previewInBody ? "before|whole phraseafter" : "before|after"])
+  }
+
   @Test func confirmUsesCurrentApplicationAndReadsSelectionFromOpeningApplication() async {
     let reader = MockSelectedTextReader()
     reader.resultToReturn = SelectedTextResult(text: "opening selection")
