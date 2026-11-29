@@ -63,7 +63,7 @@ public func savePasteboard(_ pasteboard: NSPasteboard) -> [PasteboardItem] {
 }
 
 @MainActor
-public func restorePasteboard(_ pasteboard: NSPasteboard, from items: [PasteboardItem]) {
+public func restorePasteboard(_ pasteboard: NSPasteboard, from items: [PasteboardItem]) -> Bool {
   pasteboard.clearContents()
   let pbItems = items.map { item in
     let pbItem = NSPasteboardItem()
@@ -74,9 +74,7 @@ public func restorePasteboard(_ pasteboard: NSPasteboard, from items: [Pasteboar
     }
     return pbItem
   }
-  if !pbItems.isEmpty {
-    pasteboard.writeObjects(pbItems)
-  }
+  return pbItems.isEmpty || pasteboard.writeObjects(pbItems)
 }
 
 @MainActor
@@ -163,8 +161,11 @@ public final class ClipboardPaster: Pasting {
 
     guard let saved = savedContents, let pasteboard = savedPasteboard else { return }
     if pasteboard.changeCount == ownedChangeCount {
-      restorePasteboard(pasteboard, from: saved)
-      logger.debug("Clipboard restored")
+      if restorePasteboard(pasteboard, from: saved) {
+        logger.debug("Clipboard restored")
+      } else {
+        logger.error("Failed to restore clipboard")
+      }
     }
     savedContents = nil
     savedPasteboard = nil

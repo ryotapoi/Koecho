@@ -61,7 +61,7 @@ struct ClipboardPasterTests {
     let saved = savePasteboard(pb)
     pb.clearContents()
     pb.setString("overwritten", forType: .string)
-    restorePasteboard(pb, from: saved)
+    #expect(restorePasteboard(pb, from: saved))
     #expect(pb.string(forType: .string) == "text")
     let htmlData = pb.data(forType: .html)
     #expect(htmlData != nil)
@@ -72,7 +72,7 @@ struct ClipboardPasterTests {
     let pb = makeTestPasteboard()
     pb.clearContents()
     pb.setString("something", forType: .string)
-    restorePasteboard(pb, from: [])
+    #expect(restorePasteboard(pb, from: []))
     #expect(pb.string(forType: .string) == nil)
   }
 

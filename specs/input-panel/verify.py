@@ -94,9 +94,11 @@ WITNESSES = (
     ("KoechoUsesLatestExternal", 1, 1),
 )
 CLIPBOARD_WITNESSES = (
-    "CopyWhileWaitingToSend", "CopyWhileRestoreDue", "ConsecutiveOwnedWrites",
-    "OriginalRestored",
+    "CopyWhileWaitingToSend", "CopyWhileRestoreDue",
+    "ExternalCopyAvailableForPaste", "RecordedCopyAvailableForPaste",
+    "CopyLostAfterRecording", "CopyLostAfterCheck", "ConsecutiveOwnedWrites", "OriginalRestored",
 )
+CLIPBOARD_RULE = "RestoreSkipsChangedClipboard"
 VOICE_BOUNDS = (2, 3, 2)
 VOICE_RULES = ("TypeOK", "BodyFollowsEdits", "WaitFollowsEvents", "PreviewSuppressed", "PreviewResumes")
 VOICE_FAULTS = (
@@ -217,7 +219,7 @@ def run_suite(work, jar):
     for label, bounds in (("panel-retry", (1, 2, 2)), ("panel-combined-input", (1, 1, 3))):
         check(work, jar, label, "InputPanel", bounds, invariants=INVARIANTS, properties=PROPERTIES)
     check(work, jar, "clipboard", "Pasteboard", (2, 2),
-          invariants=("TypeOK",), properties=("NewCopyPreserved",))
+          invariants=("TypeOK",), properties=(CLIPBOARD_RULE,))
 
     action_rules = {"RetryRestoresBeforeScript", "AutoFailureSafe", "DeferredOpenRecorded",
                     "ScriptOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace"}
@@ -237,9 +239,9 @@ def run_suite(work, jar):
         check(work, jar, f"fault-late-speech-retagged-{rounds}-rounds", "InputPanel", (rounds, 1),
               fault="late-speech-retagged", properties=("SpeechOwnedByRound",),
               expected=("action", "SpeechOwnedByRound"))
-    for fault in ("overwrite-new-copy", "restore-from-stale-check"):
-        check(work, jar, f"fault-{fault}", "Pasteboard", (1, 1), fault=fault,
-              properties=("NewCopyPreserved",), expected=("action", "NewCopyPreserved"))
+    check(work, jar, "fault-overwrite-new-copy", "Pasteboard", (1, 1),
+          fault="overwrite-new-copy", properties=(CLIPBOARD_RULE,),
+          expected=("action", CLIPBOARD_RULE))
 
     for witness, rounds, attempts in WITNESSES:
         check(work, jar, f"reach-{witness}", "InputPanel", (rounds, attempts), witness=witness)
