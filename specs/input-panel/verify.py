@@ -23,7 +23,7 @@ EditingLocked RecognitionLocked ScriptSelectionLocked NoOpenDuringPaste SinglePe
 PROPERTIES = """
 ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe DeferredOpenRecorded
 ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
-EmptyFinalRespectsEdits TypingKeepsShownPreview EditingFinalKeepsUserText
+EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview EditingFinalKeepsUserText
 """.split()
 
 # (fault, violated rule). Each run checks only the named rule.
@@ -41,6 +41,8 @@ FAULTS = (
     ("restore-deleted-speech", "SpeechPreserved"),
     ("keep-empty-final-preview", "EmptyFinalRespectsEdits"),
     ("discard-empty-final-user-text", "EmptyFinalRespectsEdits"),
+    ("drop-switch-preview-without-final", "SwitchStopKeepsShownPreview"),
+    ("keep-switch-preview-after-empty", "EmptyFinalRespectsEdits"),
     ("edit-leaves-preview-unowned", "TypingKeepsShownPreview"),
     ("replace-user-text-on-editing-final", "EditingFinalKeepsUserText"),
     ("stale-paste-restore", "PreviousRoundIsolated"),
@@ -92,6 +94,12 @@ WITNESSES = (
     ("SpeechUnavailable", 1, 1),
     ("ConfirmWaitsForSwitchResult", 1, 1),
     ("SwitchStopLosesResult", 1, 1),
+    ("ConfirmationOwnsPreviewAfterSwitch", 1, 1),
+    ("VoiceOffKeepsPreviewWithoutFinal", 1, 1),
+    ("LanguageSwitchKeepsPreviewWithoutFinal", 1, 1),
+    ("SwitchReceivesEmptyWhileWaiting", 1, 1),
+    ("SwitchFinishesWithEmpty", 1, 1),
+    ("SwitchFinishesWithFinalText", 1, 1),
     ("DeletedPreviewThenFinal", 1, 1),
     ("PreviewThenFinal", 1, 1),
     ("PreviewKeptWithoutFinal", 1, 1),
@@ -238,7 +246,8 @@ def run_suite(work, jar):
 
     action_rules = {"RetryRestoresBeforeScript", "AutoFailureSafe", "DeferredOpenRecorded",
                     "ScriptOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace",
-                    "EmptyFinalRespectsEdits", "TypingKeepsShownPreview", "EditingFinalKeepsUserText"}
+                    "EmptyFinalRespectsEdits", "SwitchStopKeepsShownPreview",
+                    "TypingKeepsShownPreview", "EditingFinalKeepsUserText"}
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
                         "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}

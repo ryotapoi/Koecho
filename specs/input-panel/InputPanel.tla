@@ -59,6 +59,8 @@ Init ==
 
 Phase == p.panel.phase
 Confirming == Phase \in {"stopping", "auto"}
+SwitchStoppingWhileEditing == Phase = "editing" /\ p.switchWaiting
+StoppingForSpeech == Phase = "stopping" \/ SwitchStoppingWhileEditing
 Ready == Phase \in {"editing", "closed"} /\ p.paste.owner = 0
 NewRoom == p.panel.round < MaxRounds
 NewBody(round) == {<<>>, <<Word(round, "typed")>>}
@@ -175,19 +177,21 @@ ReceiveFinal(s) ==
        !.panel.preview = IF @ = "shown" THEN "none" ELSE @]
 
 \* A final notification for the same utterance can explicitly withdraw a
-\* preview. No notification leaves it available to Collect instead.
+\* preview. A stop without a final can still commit the last visible text.
 ReceiveEmptyFinal(s) ==
-  LET remove == \/ s.panel.preview \in UneditedPreviews /\ Fault # "keep-empty-final-preview"
+  LET keepPreview == Fault = "keep-empty-final-preview"
+                     \/ (SwitchStoppingWhileEditing /\ Fault = "keep-switch-preview-after-empty")
+      remove == \/ s.panel.preview \in UneditedPreviews /\ ~keepPreview
                 \/ s.panel.preview \in UserKeptPreviews /\ Fault = "discard-empty-final-user-text"
   IN [s EXCEPT !.panel.speech = "empty-final",
                !.panel.body = IF remove THEN WithoutKind(@, PreviewKind(s.panel.preview)) ELSE @,
-               !.panel.preview = IF remove /\ @ \in UneditedPreviews THEN "none" ELSE @]
+               !.panel.preview = IF remove /\ @ \in UneditedPreviews THEN "withdrawn" ELSE @]
 
 DeliverSpeech ==
   /\ Phase \in {"editing", "stopping"}
   /\ p.panel.speech = "pending"
   /\ \/ p' = ReceiveFinal(p)
-     \/ Phase = "stopping" /\ p' = ReceiveEmptyFinal(p)
+     \/ StoppingForSpeech /\ p' = ReceiveEmptyFinal(p)
 
 \* VoiceInputTextView editing can remove either preview or finalized text.
 DeleteSpeech ==
@@ -203,7 +207,14 @@ DeleteSpeech ==
 StopResult(s, noResult) ==
   IF s.panel.speech # "pending" THEN {s}
   ELSE {ReceiveFinal(s), [s EXCEPT !.panel.speech = noResult]}
-       \cup (IF Phase = "stopping" THEN {ReceiveEmptyFinal(s)} ELSE {})
+       \cup (IF StoppingForSpeech THEN {ReceiveEmptyFinal(s)} ELSE {})
+
+\* VoiceInputCoordinator.suspendInput/finalizeRemainingVolatile.
+CommitPreview(s) ==
+  IF s.panel.preview = "shown"
+  THEN [s EXCEPT !.panel.body = Append(@, Word(s.panel.round, "voice-preview")),
+                 !.panel.preview = "committed"]
+  ELSE s
 
 \* InputPanelController.selectLanguage/toggleVoiceInput; VoiceInputCoordinator.switchEngine.
 ChangeRecognition ==
@@ -215,10 +226,16 @@ ChangeRecognition ==
      \/ p' = [p EXCEPT !.language = ~@, !.panel.inputActions = @ + 1, !.switchWaiting = p.voice,
                       !.panel.recognitionChanged = TRUE]
 
-\* VoiceInputCoordinator.switchEngine/disableEngine waits for the first stop.
+\* VoiceInputCoordinator.switchEngine/disableEngine awaits the initial stop.
+\* If confirmation has taken ownership, its collector keeps the fallback.
 FinishSwitch ==
   /\ p.switchWaiting
-  /\ p' \in StopResult([p EXCEPT !.switchWaiting = FALSE], "switch-unavailable")
+  /\ \E result \in StopResult([p EXCEPT !.switchWaiting = FALSE], "switch-unavailable"):
+       LET keepDisplay == SwitchStoppingWhileEditing /\ result.panel.speech = "switch-unavailable"
+       IN p' = CASE ~keepDisplay -> result
+                 [] Fault = "drop-switch-preview-without-final" /\ result.panel.preview = "shown" ->
+                      [result EXCEPT !.panel.preview = "none"]
+                 [] OTHER -> CommitPreview(result)
 
 \* VoiceInputCoordinator.stopEngine waits for the already-running switch
 \* stop before returning; otherwise it stops SpeechAnalyzerEngine directly.
@@ -289,13 +306,6 @@ LateSpeech ==
              /\ ((MaxRounds = 1 /\ Phase = "closed") \/ p.panel.round # owner) ->
              [consumed EXCEPT !.panel.body = Append(@, Word(p.panel.round, "voice"))]
         [] OTHER -> consumed
-
-\* VoiceInputCoordinator.suspendInput/finalizeRemainingVolatile.
-CommitPreview(s) ==
-  IF s.panel.preview = "shown"
-  THEN [s EXCEPT !.panel.body = Append(@, Word(s.panel.round, "voice-preview")),
-                 !.panel.preview = "committed"]
-  ELSE s
 
 \* InputPanelController.confirm; no destination leaves the editor intact.
 NoTarget ==
@@ -518,10 +528,18 @@ FinalReplacesPreview ==
 PreviewReplacedInPlace == [][FinalReplacesPreview]_p
 
 EmptyFinalRespectsEdits == [] [
-  (Phase = "stopping" /\ p.panel.speech = "pending" /\ p'.panel.speech = "empty-final") =>
-    CASE p.panel.preview = "shown" -> p'.panel.preview = "none" /\ UNCHANGED p.panel.body
-      [] p.panel.preview = "committed" -> p'.panel.preview = "none" /\ p'.panel.body = WithoutKind(p.panel.body, "voice-preview")
+  (StoppingForSpeech /\ p.panel.speech = "pending" /\ p'.panel.speech = "empty-final") =>
+    CASE p.panel.preview = "shown" -> p'.panel.preview = "withdrawn" /\ UNCHANGED p.panel.body
+      [] p.panel.preview = "committed" -> p'.panel.preview = "withdrawn" /\ p'.panel.body = WithoutKind(p.panel.body, "voice-preview")
       [] OTHER -> UNCHANGED <<p.panel.body, p.panel.preview>>
+]_p
+
+SwitchStopKeepsShownPreview == [] [
+  (SwitchStoppingWhileEditing /\ ~p'.switchWaiting /\ p'.panel.speech = "switch-unavailable") =>
+    IF p.panel.preview = "shown"
+    THEN /\ p'.panel.preview = "committed"
+         /\ p'.panel.body = Append(p.panel.body, Word(p.panel.round, "voice-preview"))
+    ELSE UNCHANGED <<p.panel.body, p.panel.preview>>
 ]_p
 
 TypingKeepsShownPreview == [] [
@@ -668,6 +686,20 @@ PreviewThenFinal == p.confirmation.collected /\ p.panel.preview = "committed" /\
 ConfirmWaitsForSwitchResult == Phase = "stopping" /\ ~p.confirmation.stopped /\ p.switchWaiting /\
   p.panel.speech = "pending"
 SwitchStopLosesResult == p.confirmation.collected /\ p.panel.speech = "switch-unavailable"
+ConfirmationOwnsPreviewAfterSwitch == Phase = "stopping" /\ p.confirmation.stopped /\ ~p.switchWaiting
+                                      /\ p.panel.speech = "switch-unavailable" /\ p.panel.preview = "shown"
+SwitchKeepsPreviewWithoutFinal == Phase = "editing" /\ ~p.switchWaiting
+                                  /\ p.panel.speech = "switch-unavailable" /\ p.panel.preview = "committed"
+                                  /\ p.panel.body = <<Word(p.panel.round, "typed"), Word(p.panel.round, "voice-preview")>>
+VoiceOffKeepsPreviewWithoutFinal == SwitchKeepsPreviewWithoutFinal /\ ~p.voice
+LanguageSwitchKeepsPreviewWithoutFinal == SwitchKeepsPreviewWithoutFinal /\ p.voice /\ p.language
+SwitchEmptyRemovesShownPreview == Phase = "editing" /\ p.panel.speech = "empty-final" /\ p.panel.preview = "withdrawn"
+                                  /\ p.panel.recognitionChanged /\ p.panel.body = <<Word(p.panel.round, "typed")>>
+SwitchReceivesEmptyWhileWaiting == SwitchEmptyRemovesShownPreview /\ p.switchWaiting
+SwitchFinishesWithEmpty == SwitchEmptyRemovesShownPreview /\ ~p.switchWaiting
+SwitchFinishesWithFinalText == Phase = "editing" /\ p.panel.recognitionChanged /\ ~p.switchWaiting
+                              /\ p.panel.speech = "delivered"
+                              /\ p.panel.body = <<Word(p.panel.round, "typed"), Word(p.panel.round, "voice")>>
 FocusChangesAfterActivation == p.confirmation.postedTo \in Apps /\
   p.confirmation.postedTo # p.paste.activatedTo /\ p.paste.sent /\
   p.paste.activatedTo = p.confirmation.acceptedTarget
@@ -677,7 +709,7 @@ PreviewKeptWithoutFinal == p.confirmation.collected /\ p.confirmation.expectedPr
 PreviewKeptWithoutFinalWithScript == PreviewKeptWithoutFinal /\ p.confirmation.expectedScript # "off"
 SpeechUnavailable == p.confirmation.collected /\ p.panel.speech = "unavailable"
 EmptyFinalCollected == p.confirmation.collected /\ p.confirmation.speechAtCollection = "empty-final"
-EmptyFinalClearsPreview == EmptyFinalCollected /\ p.confirmation.expectedPreview /\ p.panel.preview = "none"
+EmptyFinalClearsPreview == EmptyFinalCollected /\ p.confirmation.expectedPreview /\ p.panel.preview = "withdrawn"
                           /\ VoiceWords(p.confirmation.beforeScript) = <<>>
 EmptyFinalClearsPreviewWithoutScript == EmptyFinalClearsPreview /\ p.confirmation.expectedScript = "off"
 EmptyFinalClearsPreviewWithScript == EmptyFinalClearsPreview /\ Phase = "auto"
