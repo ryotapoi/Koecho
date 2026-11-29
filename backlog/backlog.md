@@ -85,6 +85,12 @@
 
   同じ入力中に、認識器の再生成開始後に音声を本文へ取り込むと、再生成の成功後に次の未確定結果が表示される。この順序はアプリの回帰テストと形式検証で確認した。専用検証版では、← で音声を本文に取り込んだ後、次の発話が確定前に表示され、取り込んだ本文の消失や重複がないことを実音声で確認した。[ADR 0038](../decisions/0038-preserve-repeated-speech.md) と [編集中の音声モデル](../specs/input-panel/VoiceLocalFinalization.tla) の `RestartStartedBeforeLocal` を参照。
 
+- [ ] 自動スクリプトなしの確定でも削除した音声を戻さない
+
+  `b4f3c6d` のコードを形式モデルと照合したところ、自動スクリプトなしの確定では、停止中に届いた音声認識の結果が削除済みの範囲を参照せず本文に入る経路が見つかった。[照合レポート](../.tmp/workflow/formal-sync-20261129-232402/changes/formal-input-panel/report.md) [規則①とコードの対応](../.tmp/workflow/formal-sync-20261129-232402/changes/formal-input-panel/validation/rule-1-correspondence.md) [Swift の結果処理](../Koecho/VoiceInputCoordinator.swift#L272)
+
+  自動スクリプトを設定せずに音声の途中結果を表示し、その文字を削除してパネルを確定する。認識器を止めている間に同じ発話の確定結果が届いても、削除した文字は貼り付ける本文に戻らないようにする。この順序を固定した回帰テストで修正前に再現し、修正後に削除が保持されることを確認する。[入力パネルの形式検証スキル](../.agents/skills/verify-formal-input-panel/SKILL.md) の検査も通す。
+
 - [ ] 修正を終えたら形式検証とコードの一致を確かめて記録する
 
   この見出しの他のタスクがすべて終わった後に行う。各タスクは個別に検査とテストを通すが、モデルは実装の細部を省いており、ある修正が別の規則に影響することもあるため、最後に全体を照らす。[検証スキル](../.agents/skills/verify-formal-input-panel/SKILL.md)の手順で、対象のコード全体をモデルの各動作と照合し、検査を実行する。一致したら、その commit を検証スキルの「一致を確認した commit」として記録する。ずれが見つかった場合は、コードの不具合なら別タスクにし、モデルの誤りならモデルを直す。
