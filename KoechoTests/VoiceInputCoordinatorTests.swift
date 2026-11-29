@@ -481,6 +481,53 @@ import Testing
     #expect(coordinator.localFinalizationState == .idle)
   }
 
+  @Test func restartStartedBeforeLocalFinalizationResumesVolatileSpeech() async throws {
+    let (coordinator, appState, _, engine) = makeRestartableCoordinator(
+      inputText: "typed ", restartResult: false)
+    let textView = VoiceInputTextView()
+    textView.replaceText(appState.inputText)
+    coordinator.textView = textView
+    coordinator.moveVoiceInsertionPoint(toEndOf: appState.inputText)
+    textView.onCursorMoved = { [unowned coordinator] position in
+      coordinator.handleCursorMoved(position)
+    }
+
+    let started = AsyncStream<Void>.makeStream()
+    let finish = AsyncStream<Void>.makeStream()
+    defer { finish.continuation.finish() }
+    engine.onRestart = { [unowned engine] in
+      guard engine.restartTranscriberCallCount == 1 else { return }
+      started.continuation.yield(())
+      for await _ in finish.stream { break }
+      engine.delegate?.voiceInputDidAdvancePastPreview()
+      engine.restartResult = true
+    }
+
+    coordinator.handleTextChanged()
+    let firstRestart = try #require(coordinator.restartTranscriberTask)
+    for await _ in started.stream { break }
+
+    engine.delegate?.voiceInput(didUpdateVolatile: "hello")
+    #expect(textView.volatileRange == NSRange(location: 6, length: 5))
+    let selection = NSValue(range: NSRange(location: 11, length: 0))
+    textView.setSelectedRanges([selection], affinity: .downstream, stillSelecting: false)
+    if let cursorRestart = coordinator.restartTranscriberTask, cursorRestart != firstRestart {
+      await cursorRestart.value
+    }
+
+    engine.delegate?.voiceInput(didUpdateVolatile: " suppressed")
+    #expect(textView.volatileRange == nil)
+    #expect(textView.string == "typed hello")
+
+    finish.continuation.yield(())
+    await firstRestart.value
+    engine.delegate?.voiceInput(didUpdateVolatile: " world")
+
+    #expect(textView.string == "typed hello world")
+    #expect(textView.volatileRange == NSRange(location: 11, length: 6))
+    #expect(appState.inputText == "typed hello")
+  }
+
   @Test func finalDuringRestartIsInsertedAndCompletionDoesNotRestoreWaiting() async {
     let (coordinator, appState, _, engine) = makeRestartableCoordinator()
     let started = AsyncStream<Void>.makeStream()

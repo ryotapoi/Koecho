@@ -81,11 +81,9 @@
 
   自動復元を維持し、貼り付け用の書き込み後に記録した更新番号と復元直前の番号を比較する。送信前の外部コピーが貼られる場合と、番号の記録前または復元直前の確認後にされたコピーが復元で消える場合を受け入れる。[macOS 27.2.1 の同期実験](../docs/platform-observations.md#macos-2721-でのクリップボード復元)で消失する順を確認し、[規則 J と検証手順](../.agents/skills/verify-formal-input-panel/SKILL.md#守る規則)およびモデルに反映した。復元結果のログは書き込みの成否に合わせた。
 
-- [ ] 再生成の途中でローカル確定しても、再生成が成功したら未確定表示を再開する
+- [x] 再生成の途中でローカル確定しても、再生成が成功したら未確定表示を再開する
 
-  未確定音声のない状態でキー入力して再生成を始め、その完了前に表示された未確定音声をカーソル移動で本文に取り込む。先に始まった再生成が成功しても、次の未確定結果が表示されない可能性がある。`VoiceInputCoordinator.restartTranscriberIfNeeded` は要求時点の `hadLocalFinalization` が真のときだけ、成功時に待ちを解く。カーソル操作で要求した再生成は、先の処理が進行中なら `SpeechAnalyzerEngine.restartTranscriber` が断る。コードの照合で見つかった手がかりで、再現は未確認。
-
-  この順序の到達可否を確認し、同じ入力中に先の再生成が成功した時点で、確定結果を待たず次の未確定結果を表示できることをテストで確かめる。[ADR 0038](../decisions/0038-preserve-repeated-speech.md) と [編集中の音声モデル](../specs/input-panel/VoiceLocalFinalization.tla) の `RestartStartedBeforeLocal` を参照。
+  同じ入力中に、認識器の再生成開始後に音声を本文へ取り込むと、再生成の成功後に次の未確定結果が表示される。この順序はアプリの回帰テストと形式検証で確認した。専用検証版では、← で音声を本文に取り込んだ後、次の発話が確定前に表示され、取り込んだ本文の消失や重複がないことを実音声で確認した。[ADR 0038](../decisions/0038-preserve-repeated-speech.md) と [編集中の音声モデル](../specs/input-panel/VoiceLocalFinalization.tla) の `RestartStartedBeforeLocal` を参照。
 
 - [ ] 修正を終えたら形式検証とコードの一致を確かめて記録する
 

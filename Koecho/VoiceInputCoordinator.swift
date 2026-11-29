@@ -429,16 +429,13 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       let restartableEngine = engine as? any TranscriberRestartable
     else { return }
     let id = lifecycleID
-    let hadLocalFinalization = localFinalizationState != .idle
     // Set synchronously to prevent duplicate Task creation from handleCursorMoved + handleTextChanged
     transcriberAlreadyRestarted = true
     restartTranscriberTask = Task { @MainActor in
       let didRestart = await restartableEngine.restartTranscriber()
       guard self.lifecycleID == id, !Task.isCancelled else { return }
       if didRestart {
-        if hadLocalFinalization {
-          self.localFinalizationState.finishRestart()
-        }
+        self.localFinalizationState.finishRestart()
       } else {
         // Restart failed (e.g. not listening): reset flag so next attempt can retry.
         // Don't clearLocalFinalizationState() here — a concurrent restart may be in flight.
