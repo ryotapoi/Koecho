@@ -62,12 +62,10 @@ struct InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("some text")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
     ctx.controller.cancel()
 
     #expect(ctx.appState.isInputPanelVisible == false)
     #expect(ctx.appState.inputText == "")
-    #expect(ctx.appState.frontmostApplication == nil)
     #expect(!ctx.controller.panel.isVisible)
   }
 
@@ -279,9 +277,8 @@ struct InputPanelControllerTests {
     let ctx = makeController(paster: paster, selectedTextReader: mockReader)
 
     ctx.controller.showPanel()
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(paster.pastedTexts == ["selected text"])
     #expect(ctx.appState.isInputPanelVisible == false)
@@ -388,12 +385,12 @@ struct InputPanelControllerTests {
       stopStarted.continuation.yield(())
       for await _ in finishStop.stream { break }
     }
-    let confirming = Task { await ctx.controller.confirm() }
+    let confirming = ctx.controller.confirm()
     for await _ in stopStarted.stream { break }
     #expect(ctx.controller.panel.onShortcutKey?(key) == false)
     #expect(ctx.appState.settings.voiceInput.speechAnalyzerLocale == "ja-JP")
     finishStop.continuation.yield(())
-    await confirming.value
+    await confirming?.value
     stopStarted.continuation.finish()
     finishStop.continuation.finish()
   }

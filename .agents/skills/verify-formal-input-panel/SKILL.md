@@ -9,8 +9,8 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 
 | 変更する箇所 | 照合する処理 |
 | --- | --- |
-| `Koecho/KoechoApp.swift`・`PanelLifecycleManager.swift` | `handleSingleTap`・`handleDoubleTap`・`togglePanel`・`show`・`clearState` の開閉、本文、宛先 |
-| `Koecho/InputPanelController.swift` | `showPanel`・`confirm`・`finalizeVoiceInput`・`applyAutoRunScript`・`cancel`・`pasteAndRecord`・`restorePanelAfterPasteFailure`・`showPanelAfterTargetTermination`・`selectLanguage`・`toggleVoiceInput`・`configurePanelCallbacks` |
+| `Koecho/KoechoApp.swift`・`PanelLifecycleManager.swift`・`ForegroundApplications.swift` | `handleSingleTap`・`handleDoubleTap`・`togglePanel`・`show`・`clearState` の開閉と本文、`beginPanelRound`・`pasteTargetAtConfirm` の宛先 |
+| `Koecho/InputPanelController.swift` | `showPanel`・`confirm`・`completeConfirmation`・`finalizeVoiceInput`・`applyAutoRunScript`・`cancel`・`pasteAndRecord`・`restorePanelAfterPasteFailure`・`showPanelAfterTargetTermination`・`selectLanguage`・`toggleVoiceInput`・`configurePanelCallbacks` |
 | `Koecho/InputPanelContent.swift`・`InputPanelToolbar.swift`・`InputPanelScriptStrip.swift`・`PromptInputView.swift`・`VoiceInputTextEditor.swift`・`VoiceInputTextView.swift`・`ReplacementService.swift` | 本文の編集・変換・削除、ボタン、メニュー、追加入力、手動置換の受付 |
 | `Koecho/VoiceInputCoordinator.swift`・`Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift` | `stopEngine`・`switchEngine`・`disableEngine`・`suspendInput`・`finalizeRemainingVolatile`・`finishSuspension`・`resetState`・`voiceInput(didFinalize:)`・`voiceInput(didUpdateVolatile:)`・`handleCursorMoved`・`handleTextChanged`・`recordLocalFinalization`・`restartTranscriberIfNeeded`・エンジンの `stop`・`startResultTask`・`restartTranscriber` |
 | `Koecho/ScriptExecutionService.swift`・`Packages/KoechoKit/Sources/KoechoCore/ScriptRunner.swift` | `execute`・`runAutoScript`・`startExecution`・`cancelExecution`・`run` の終了・失敗・時間切れ |
@@ -23,7 +23,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | ① 結果待ちのまま本文を集めない。確定結果で未確定表示を同じ位置で置き換え、削除を尊重し、日本語変換を確定する | 発話の末尾や変換中文字が失われ、発話が重複したり削除した本文が戻ったりする | `SpeechPreserved`、`PreviewReplacedInPlace` |
 | ② 前の回の語・認識結果・宛先を持ち込まない | 新しい本文が書き換わり、前の宛先に送るおそれがある | `PreviousRoundIsolated`、`SpeechOwnedByRound`、`PreviousRoundTargetUnchanged` |
 | ③ 処理結果が出たら入力可能か閉じた状態に戻る | 処理中のまま操作できなくなる | `ReturnsToInput` |
-| A 閉じた時点で決めたアプリにだけ送る | 別のアプリに本文が届く | `PasteTargetAtClose` |
+| A 確定操作を受け付けた時点で宛先を固定し、⌘V の送信前にそのアプリの前面化を要求する | 音声停止やスクリプトの待機中に宛先が変わり、別のアプリに本文が届く | `PasteTargetAtConfirm` |
 | C 閉じるまでは Esc で取り消せる | 取り消した本文を送ったり履歴に残したりする | `CancellationHonored` |
 | D 確定中は編集・手動実行・認識切替・自動スクリプト選択と、表示中のパネルへのホットキーでの再確定を受け付けない | 確定したはずの本文や処理が途中で変わり、同じ本文が二重に貼られる | `EditingLocked`、`ManualExcluded`、`RecognitionLocked`、`ScriptSelectionLocked`、`OneSend` |
 | E 貼り付け失敗で加工前の本文をエラー付きで戻す | 元の本文を失ったり再確定で二重に加工したりする | `RetryRestoresBeforeScript` |
@@ -75,9 +75,10 @@ scripts/verify.py app-tests --run formal-voice-restart --only 'KoechoTests/Voice
 
 ## 検査の前提と限界
 
-- 最大2回のパネル（各1回の確定）、または同じパネルで最大2回の確定を検査する。各回に本文編集・日本語変換の開始・発話・認識切替・自動スクリプト選択・追加入力欄の表示・手動実行開始を合わせて2操作まで。1回のパネル・1回の確定では3操作を許し、発話・日本語変換・自動スクリプトを重ねる。宛先は2個、スクリプトは2個または「なし」、認識の切替は各回1回。
+- 最大2回のパネル（各1回の確定）、または同じパネルで最大2回の確定を検査する。各回に本文編集・日本語変換の開始・発話・認識切替・自動スクリプト選択・追加入力欄の表示・手動実行開始を合わせて2操作まで。1回のパネル・1回の確定では3操作を許し、発話・日本語変換・自動スクリプトを重ねる。宛先の候補は外部アプリ2個、前面は外部アプリか Koecho、スクリプトは2個または「なし」、認識の切替は各回1回。
 - 発話1区間について、短い未確定表示を末尾まで含む確定結果で置き換える場合、削除、重複を扱う。認識器が本文を返さないことも表す。受け取れる結果と表示済みの本文の保持を調べる範囲であり、文字列の整形、発話の照合方法、認識器の出力品質は実装側で検証する。停止、スクリプト、貼り付けは結果を返すか時間切れになると仮定する。
-- 宛先は閉じる時点で外部から与える。前面の確認と ⌘V の送信の間に切替を許し、仕様側では切替に伴い送信の許可を失わせる。macOS でこの保護を実現する手段、宛先がない場合、キーの配送と相手アプリでの挿入は実機側で確認する。
+- 確定の受付で、前面の外部アプリを選ぶ。Koecho が前面の場合はパネルを開いたときも含めた今回の最新の外部アプリを使い、候補がなければ編集状態でエラーを表示する。前面自体を取得できない場合はアプリのテストで扱う。
+- `resample-target` は閉じる時点で宛先を選び直す故障、`activate-new-foreground` は別のアプリの前面化を要求する故障を検出する。`FocusChangesAfterActivation` は固定した宛先の前面化後に切り替わり、⌘V が別のアプリに届く許容経路を示す。モデルは前面化の成功を代表として扱う。macOS の前面化、キーの配送、相手アプリでの挿入は実機で確認する。送信前に判明した終了を既存のエラーに渡す処理はアプリとパッケージのテストで扱う。
 - 旧貼り付けによる宛先の上書きは、通常時は貼り付け完了まで次のパネルを開けないため到達しない。その保護を外す `stale-paste-target` で宛先を単独で検査する。
 - クリップボードは貼り付け2回と外部コピー2回を別モデルで調べる。書き込みの識別によって後からのコピーを保護する約束を検査する。所有確認と復元の間への割り込みは故障として扱う。⌘V を送る前の外部コピーが貼り付け本文に影響することは仕様上許容する。
 - 本文編集中の音声は最大2回の入力、各回でキー入力・ローカル確定・確定通知・編集・削除を合わせて最大3件、再生成開始は最大2件を調べる。途中結果は代表2語とし、各入力の識別は文字列と独立させる。本文はトークン列とし、代表のカーソル移動は先頭と末尾を使う。実際の AppKit の編集範囲・UTF-16・IME・置換・句読点調整は対象外。

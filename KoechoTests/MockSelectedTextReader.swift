@@ -6,5 +6,10 @@ import KoechoPlatform
 @MainActor
 final class MockSelectedTextReader: SelectedTextReading {
   var resultToReturn: SelectedTextResult?
-  func read(from pid: pid_t) -> SelectedTextResult? { resultToReturn }
+  private(set) var readPIDs: [pid_t] = []
+
+  func read(from pid: pid_t) -> SelectedTextResult? {
+    readPIDs.append(pid)
+    return resultToReturn
+  }
 }

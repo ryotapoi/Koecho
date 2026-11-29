@@ -178,7 +178,9 @@ struct KoechoApp: App {
 
   private func ensurePanelController() -> InputPanelController {
     if let existing = panelController { return existing }
-    let controller = InputPanelController(appState: appState, historyStore: historyStore)
+    let controller = InputPanelController(
+      appState: appState, foregroundApplications: ForegroundApplications(), historyStore: historyStore
+    )
     controller.availableLocales = downloadedLocales
     panelController = controller
     return controller
@@ -191,7 +193,7 @@ struct KoechoApp: App {
     case .doubleTapToShow:
       guard appState.isInputPanelVisible else { return }
       let controller = ensurePanelController()
-      Task { @MainActor in await controller.confirm() }
+      controller.confirm()
     }
   }
 
@@ -200,7 +202,7 @@ struct KoechoApp: App {
     if !appState.isInputPanelVisible {
       controller.showPanel()
     } else {
-      Task { @MainActor in await controller.confirm() }
+      controller.confirm()
     }
   }
 
@@ -229,9 +231,7 @@ struct KoechoApp: App {
     let controller = ensurePanelController()
 
     if appState.isInputPanelVisible {
-      Task { @MainActor in
-        await controller.confirm()
-      }
+      controller.confirm()
     } else {
       controller.showPanel()
     }

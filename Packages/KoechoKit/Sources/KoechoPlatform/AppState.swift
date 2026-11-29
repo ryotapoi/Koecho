@@ -13,7 +13,6 @@ public final class AppState {
   public private(set) var scriptUndoText: String?
   public private(set) var lastContent: String?
   public var isInputPanelVisible: Bool = false
-  public var frontmostApplication: NSRunningApplication?
   public var errorMessage: String?
   public var isRunningScript: Bool = false
   public var promptText: String = ""

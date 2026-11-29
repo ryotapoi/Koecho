@@ -35,19 +35,17 @@ import Testing
   @Test func showReadsSelectedText() {
     let result = SelectedTextResult(text: "hello")
     let (manager, appState, _, _, _) = makeManager(selectedTextResult: result)
-    appState.frontmostApplication = NSRunningApplication.current
 
-    manager.show()
+    manager.show(from: NSRunningApplication.current)
 
     #expect(appState.inputText == "hello")
   }
 
   @Test func showSetsEmptyInputWhenReaderReturnsNil() {
     let (manager, appState, _, _, _) = makeManager(selectedTextResult: nil)
-    appState.frontmostApplication = NSRunningApplication.current
     appState.setInputText("previous input")
 
-    manager.show()
+    manager.show(from: NSRunningApplication.current)
 
     #expect(appState.inputText == "")
   }
@@ -55,7 +53,7 @@ import Testing
   @Test func showCallsDuckerDuck() {
     let (manager, _, _, ducker, _) = makeManager()
 
-    manager.show()
+    manager.show(from: NSRunningApplication.current)
 
     #expect(ducker.duckCallCount == 1)
   }
@@ -63,7 +61,7 @@ import Testing
   @Test func showCanSkipVolumeDucking() {
     let (manager, appState, _, ducker, _) = makeManager()
 
-    manager.show(duckVolume: false)
+    manager.show(from: NSRunningApplication.current, duckVolume: false)
 
     #expect(appState.isInputPanelVisible == true)
     #expect(ducker.duckCallCount == 0)
@@ -73,7 +71,7 @@ import Testing
     let (manager, appState, _, _, _) = makeManager()
     appState.isRunningScript = true
 
-    manager.show()
+    manager.show(from: NSRunningApplication.current)
 
     #expect(appState.isRunningScript == false)
   }
@@ -82,7 +80,7 @@ import Testing
     let (manager, appState, _, _, _) = makeManager()
     appState.errorMessage = "some error"
 
-    manager.show()
+    manager.show(from: NSRunningApplication.current)
 
     #expect(appState.errorMessage == nil)
   }
@@ -93,7 +91,6 @@ import Testing
     let (manager, appState, _, _, _) = makeManager()
     appState.setInputText("hello")
     appState.isInputPanelVisible = true
-    appState.frontmostApplication = NSRunningApplication.current
     appState.errorMessage = "error"
     appState.voiceEngineStatus = "Listening"
     appState.isRunningScript = true
@@ -106,7 +103,6 @@ import Testing
 
     #expect(appState.inputText == "")
     #expect(appState.isInputPanelVisible == false)
-    #expect(appState.frontmostApplication == nil)
     #expect(appState.errorMessage == nil)
     #expect(appState.voiceEngineStatus == nil)
     #expect(appState.isRunningScript == false)

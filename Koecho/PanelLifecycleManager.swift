@@ -21,12 +21,11 @@ final class PanelLifecycleManager {
     self.panel = panel
   }
 
-  func show(duckVolume: Bool = true) {
+  func show(from frontmostApplication: NSRunningApplication?, duckVolume: Bool = true) {
     appState.discardScriptUndo()
     appState.isRunningScript = false
-    appState.frontmostApplication = NSWorkspace.shared.frontmostApplication
 
-    if let app = appState.frontmostApplication,
+    if let app = frontmostApplication,
       let result = selectedTextReader.read(from: app.processIdentifier)
     {
       appState.setInputText(result.text)
@@ -47,7 +46,6 @@ final class PanelLifecycleManager {
     ducker.restore()
     appState.setInputText("")
     appState.isInputPanelVisible = false
-    appState.frontmostApplication = nil
     appState.errorMessage = nil
     appState.voiceInputNotice = nil
     appState.voiceEngineStatus = nil

@@ -209,9 +209,8 @@ import Testing
       let ctx = makeController(paster: paster)
       ctx.controller.showPanel()
       ctx.appState.setInputText("hello")
-      ctx.appState.frontmostApplication = NSRunningApplication.current
 
-      await ctx.controller.confirm()
+      await ctx.controller.confirm()?.value
 
       #expect(ctx.appState.errorMessage == expectedMessage)
       #expect(ctx.appState.isInputPanelVisible == true)

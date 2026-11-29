@@ -12,6 +12,7 @@ CONSTANT Fault, MaxRounds, MaxAttempts, MaxInputActions
 VARIABLE p
 
 Apps == {"a", "b"}
+FrontApps == Apps \cup {"koecho"}
 Scripts == {"off", "A", "B"}
 VoiceKinds == {"voice-preview", "voice-short", "voice"}
 Words == {"typed", "edit", "ime", "manual", "autoA", "autoB"} \cup VoiceKinds
@@ -27,7 +28,7 @@ Panel(round, phase, body, front) ==
   [round |-> round, phase |-> phase, body |-> body, openedAt |-> front,
    attempt |-> 0, inputActions |-> 0, recognitionChanged |-> FALSE, speech |-> "none", marked |-> FALSE, prompt |-> FALSE,
    error |-> "none", preview |-> "none",
-   destination |-> IF round = 0 THEN NoDestination ELSE Destination(round, front)]
+   lastExternal |-> IF round = 0 \/ front = "koecho" THEN NoDestination ELSE Destination(round, front)]
 
 Confirmation ==
   [expectedScript |-> "off", usedScript |-> "off", choseScript |-> FALSE,
@@ -35,10 +36,10 @@ Confirmation ==
    stopped |-> FALSE, expectedIME |-> FALSE, expectedPreview |-> FALSE,
    deletedSpeech |-> FALSE, speechAtCollection |-> "none", beforeScript |-> <<>>, collected |-> FALSE,
    escaped |-> FALSE, escapedWithPrompt |-> FALSE, sends |-> 0, history |-> 0, postedTo |-> "none",
-   closedTarget |-> "none", autoOutcome |-> "none", queuedAtCompletion |-> FALSE, retryingPaste |-> FALSE, finish |-> "none", openDue |-> 0]
+   acceptedTarget |-> "none", autoOutcome |-> "none", queuedAtCompletion |-> FALSE, retryingPaste |-> FALSE, finish |-> "none", openDue |-> 0]
 
 NoPaste == [owner |-> 0, target |-> "none", before |-> <<>>, after |-> <<>>,
-            requests |-> <<>>, checked |-> FALSE, wasChecked |-> FALSE, sent |-> FALSE]
+            requests |-> <<>>, activatedTo |-> "none", sent |-> FALSE]
 NoJob == [owner |-> 0, kind |-> "none"]
 
 Init ==
@@ -76,14 +77,19 @@ HotkeyDuringPaste ==
             /\ (Len(p.paste.requests) = 0 \/ Fault = "queue-each-hotkey")
             /\ p' = [p EXCEPT !.paste.requests = Append(@, p.panel.round + 1)]
 
-\* macOS may change foreground after any await. The approved send protection
-\* is abstracted as revocation of the grant; the real OS mechanism is open.
+\* ForegroundApplications.beginPanelRound seeds from the opening front.
+\* Activation notifications update the most recent external app in that round,
+\* including during a paste that may return to the same round on failure.
 FocusChanges(app) ==
   [p EXCEPT !.front = app,
-            !.paste.checked = (Fault = "send-to-new-foreground" /\ @)]
+            !.panel.lastExternal =
+               IF Phase # "closed" /\ app \in Apps THEN Destination(p.panel.round, app) ELSE @]
 
 ChangeForeground ==
-  \E app \in Apps \ {p.front}: p' = FocusChanges(app)
+  \E app \in FrontApps \ {p.front}: p' = FocusChanges(app)
+
+CurrentTarget(s) ==
+  IF s.front \in Apps THEN s.front ELSE s.panel.lastExternal.app
 
 \* InputPanelController.handleTextChanged; manual replacement shares this gate.
 Edit ==
@@ -240,9 +246,16 @@ CommitPreview(s) ==
                  !.panel.preview = "committed"]
   ELSE s
 
-\* InputPanelController.confirm/finalizeVoiceInput; commit existing IME.
+\* InputPanelController.confirm; no destination leaves the editor intact.
+NoTarget ==
+  /\ Phase = "editing"
+  /\ CurrentTarget(p) = "none"
+  /\ p' = [p EXCEPT !.panel.error = "no-target"]
+
+\* InputPanelController.confirm/completeConfirmation; snapshot before committing IME.
 Confirm ==
   /\ Phase = "editing"
+  /\ CurrentTarget(p) \in Apps
   /\ p.panel.attempt < MaxAttempts
   /\ LET marked == IF p.panel.marked /\ Fault # "lose-ime"
                     THEN <<Word(p.panel.round, "ime")>> ELSE <<>>
@@ -250,6 +263,7 @@ Confirm ==
                        !.panel.error = "none", !.panel.body = @ \o marked,
                        !.panel.marked = FALSE,
                        !.confirmation = [Confirmation EXCEPT !.expectedScript = p.script,
+                           !.acceptedTarget = CurrentTarget(p),
                            !.expectedSettings = <<p.voice, p.language>>,
                            !.lockedBody = WithoutVoice(p.panel.body) \o marked,
                            !.expectedIME = p.panel.marked,
@@ -267,22 +281,23 @@ Escape ==
                            !.confirmation.escaped = Confirming]
        ELSE p' = [p EXCEPT
                     !.panel.phase = "closed", !.panel.body = <<>>, !.panel.prompt = FALSE,
-                    !.switchWaiting = FALSE,
+                    !.panel.lastExternal = NoDestination, !.switchWaiting = FALSE,
                     !.staleSpeech = IF p.panel.speech = "pending" THEN @ \cup {p.panel.round} ELSE @,
                     !.staleJobs = IF p.job = NoJob THEN @ ELSE @ \cup {p.job},
                     !.job = NoJob, !.paste = NoPaste,
                     !.confirmation.escaped = (Confirming \/ Phase = "pasting"),
+                    !.confirmation.acceptedTarget = IF Phase = "pasting" THEN @ ELSE "none",
                     !.confirmation.escapedWithPrompt = Confirming /\ p.panel.prompt]
 
-\* InputPanelController.pasteAndRecord. The chosen app is bound on close.
+\* InputPanelController.pasteAndRecord uses the retained app when closing.
 CloseForPaste(s, after) ==
-  [s EXCEPT !.panel.phase = "pasting", !.panel.body = <<>>, !.panel.prompt = FALSE,
-            !.confirmation.closedTarget = s.front,
-            !.panel.destination = Destination(s.panel.round, s.front),
-            !.paste = [owner |-> s.panel.round,
-                       target |-> IF Fault = "use-opening-app" THEN s.panel.openedAt ELSE s.front,
-                       before |-> s.confirmation.beforeScript, after |-> after,
-                       requests |-> <<>>, checked |-> FALSE, wasChecked |-> FALSE, sent |-> FALSE]]
+  LET target == CASE Fault = "resample-target" -> CurrentTarget(s)
+                  [] Fault = "use-opening-app" /\ s.panel.openedAt \in Apps -> s.panel.openedAt
+                  [] OTHER -> s.confirmation.acceptedTarget
+  IN [s EXCEPT !.panel.phase = "pasting", !.panel.body = <<>>, !.panel.prompt = FALSE,
+               !.paste = [owner |-> s.panel.round, target |-> target,
+                          before |-> s.confirmation.beforeScript, after |-> after,
+                          requests |-> <<>>, activatedTo |-> "none", sent |-> FALSE]]
 
 \* VoiceInputCoordinator.stopEngine; auto replacement and trim have no intervening wait.
 \* InputPanelController.finalizeVoiceInput/applyAutoRunScript and
@@ -302,7 +317,8 @@ Collect ==
                         !.confirmation.choseScript = captured # <<>>]
       IN p' =
         CASE captured = <<>> -> [snapshot EXCEPT !.panel.phase = "closed",
-                                    !.panel.prompt = FALSE]
+                                    !.panel.prompt = FALSE, !.panel.lastExternal = NoDestination,
+                                    !.confirmation.acceptedTarget = "none"]
           [] selected = "off" -> CloseForPaste(snapshot, captured)
           [] OTHER -> [snapshot EXCEPT !.panel.phase = "auto", !.panel.body = captured,
                         !.job = [owner |-> p.panel.round, kind |-> "auto"]]
@@ -324,25 +340,19 @@ FinishAuto ==
                        !.panel.error = outcome, !.panel.body = p.confirmation.beforeScript,
                        !.confirmation = [Confirmation EXCEPT !.autoOutcome = outcome]]
 
-\* ClipboardPaster.paste activates the app, then waits before calling
-\* CGEventClient.simulatePaste. Check is the proposed protection boundary.
+\* ClipboardPaster.paste requests activation and waits before sending.
 ActivatePasteTarget ==
   /\ p.paste.owner # 0
-  /\ ~p.paste.sent
-  /\ p.front # p.paste.target
-  /\ p' = FocusChanges(p.paste.target)
-
-CheckForeground ==
-  /\ p.paste.owner # 0
-  /\ ~p.paste.sent
-  /\ p.front = p.paste.target
-  /\ p' = [p EXCEPT !.paste.checked = TRUE, !.paste.wasChecked = TRUE]
+  /\ p.paste.activatedTo = "none"
+  /\ LET target == IF Fault = "activate-new-foreground" /\ p.front \in Apps
+                   THEN p.front ELSE p.paste.target
+     IN p' = [FocusChanges(target) EXCEPT !.paste.activatedTo = target]
 
 \* CGEventClient.simulatePaste posts to the system; it has no recipient argument.
-\* Removing the one-shot guard repeats the same dispatch path.
+\* Foreground changes after activation can redirect the event.
 SendPaste ==
   /\ p.paste.owner # 0
-  /\ p.paste.checked
+  /\ p.paste.activatedTo # "none"
   /\ (~p.paste.sent \/ Fault = "double-send")
   /\ p' = [p EXCEPT !.paste.sent = TRUE, !.confirmation.sends = @ + 1,
                     !.confirmation.postedTo = p.front]
@@ -355,6 +365,8 @@ FinishPaste ==
      IN IF p.paste.sent
         THEN p' = [released EXCEPT !.confirmation.history = @ + 1,
                      !.confirmation.finish = "sent",
+                     !.confirmation.acceptedTarget = "none", !.confirmation.postedTo = "none",
+                     !.panel.lastExternal = IF Phase = "pasting" THEN NoDestination ELSE @,
                      !.confirmation.openDue =
                        IF Len(p.paste.requests) > 0 /\ Fault # "forget-open-request"
                        THEN Head(p.paste.requests) ELSE 0,
@@ -362,12 +374,11 @@ FinishPaste ==
         ELSE \E outcome \in {"failure", "timeout", "terminated"}:
           LET destination == Destination(p.paste.owner, p.paste.target)
           IN p' = IF Fault = "stale-paste-target" /\ p.panel.round # p.paste.owner
-             THEN [released EXCEPT !.panel.destination.app = destination.app]
+             THEN [released EXCEPT !.panel.lastExternal = Destination(p.panel.round, destination.app)]
              ELSE [released EXCEPT !.panel.phase = "editing", !.panel.error = outcome,
                      !.panel.body = CASE Fault = "restore-processed-body" -> p.paste.after
                                     [] Fault = "empty-on-target-exit" /\ outcome = "terminated" -> <<>>
                                     [] OTHER -> p.paste.before,
-                     !.panel.destination = destination,
                      !.confirmation = [Confirmation EXCEPT !.finish = "restore",
                          !.queuedAtCompletion = (Len(p.paste.requests) > 0),
                          !.openDue = IF Fault = "open-after-failure" /\ Len(p.paste.requests) > 0
@@ -391,8 +402,8 @@ Next ==
   \/ OpenWithHotkey \/ HotkeyDuringPaste \/ ChangeForeground \/ Edit \/ MarkJapanese
   \/ Speak \/ DeliverSpeech \/ DeleteSpeech \/ ChangeRecognition \/ FinishSwitch \/ FinishConfirmStop
   \/ SelectScript \/ ShowPrompt \/ StartManual \/ FinishManual \/ LateScript \/ LateSpeech
-  \/ Confirm \/ Escape \/ Collect \/ FinishAuto \/ ActivatePasteTarget
-  \/ CheckForeground \/ SendPaste \/ FinishPaste \/ OpenDeferred \/ DropDeferred
+  \/ NoTarget \/ Confirm \/ Escape \/ Collect \/ FinishAuto \/ ActivatePasteTarget
+  \/ SendPaste \/ FinishPaste \/ OpenDeferred \/ DropDeferred
 
 Spec == Init /\ [][Next]_p
         /\ WF_p(FinishSwitch) /\ WF_p(FinishConfirmStop) /\ WF_p(Collect)
@@ -408,7 +419,11 @@ TypeOK ==
   /\ \A i \in 1..Len(p.panel.body): p.panel.body[i].kind \in Words
   /\ p.panel.phase \in {"closed", "editing", "manual", "stopping", "auto", "pasting"}
   /\ p.script \in Scripts
-  /\ p.front \in Apps
+  /\ p.front \in FrontApps
+  /\ p.confirmation.acceptedTarget \in Apps \cup {"none"}
+  /\ p.confirmation.postedTo \in FrontApps \cup {"none"}
+  /\ p.paste.target \in Apps \cup {"none"}
+  /\ p.paste.activatedTo \in Apps \cup {"none"}
 
 \* ① Collect only resolved recognition. Keep each utterance once, use the
 \* complete final result in place of any committed preview, and honor deletion.
@@ -442,11 +457,10 @@ FinalReplacesPreview ==
              ELSE next[i] = previous[i]
 PreviewReplacedInPlace == [][FinalReplacesPreview]_p
 
-\* ② Each actual word and the remembered retry destination belong to this
-\* round. A new confirm still binds a fresh destination at close.
+\* ② Each actual word and the remembered external app belong to this round.
 PreviousRoundIsolated ==
   /\ \A i \in 1..Len(p.panel.body): p.panel.body[i].round = p.panel.round
-  /\ p.panel.destination \in {NoDestination} \cup
+  /\ p.panel.lastExternal \in {NoDestination} \cup
        {Destination(p.panel.round, app) : app \in Apps}
 
 \* NoOpenDuringPaste excludes this antecedent in the nominal model.
@@ -454,25 +468,27 @@ PreviousRoundIsolated ==
 \* the actual destination change without checking that other rule.
 OldPasteKeepsDestination ==
   (p.paste.owner # 0 /\ p.paste.owner # p.panel.round /\ p'.paste = NoPaste) =>
-    UNCHANGED p.panel.destination
+    UNCHANGED p.panel.lastExternal
 PreviousRoundTargetUnchanged == [][OldPasteKeepsDestination]_p
 
 \* ③ All completed work, including errors and timeouts, returns to editing
 \* or a closed panel. Otherwise the user may be stuck in a busy state.
 ReturnsToInput == ~Ready ~> Ready
 
-\* A Send only to the application chosen on close, preventing disclosure
-\* to another app. Application selection itself is out of scope.
-PasteTargetAtClose ==
-  p.confirmation.postedTo # "none" =>
-    p.confirmation.postedTo = p.confirmation.closedTarget
+\* A Bind the current or most recent external app at confirm. Request its
+\* activation before sending. The system can deliver the key to a different app.
+PasteTargetAtConfirm ==
+  p.paste.owner # 0 =>
+    /\ p.paste.target = p.confirmation.acceptedTarget
+    /\ p.paste.activatedTo \in {"none", p.confirmation.acceptedTarget}
+    /\ (p.paste.sent => p.paste.activatedTo = p.confirmation.acceptedTarget)
 
 \* C Esc cancels the round while the panel is open, including with a
 \* script prompt visible. Once closed, it cannot abort or restart the
 \* send. A canceled round must never post or record its text.
 CancellationHonored ==
   p.confirmation.escaped =>
-    (Phase = "closed" /\ p.paste = NoPaste /\ p.confirmation.closedTarget = "none" /\
+    (Phase = "closed" /\ p.paste = NoPaste /\ p.confirmation.acceptedTarget = "none" /\
      p.confirmation.sends = 0 /\ p.confirmation.history = 0)
 
 \* D No manual script after confirm; otherwise competing work edits the same body.
@@ -553,7 +569,12 @@ QueuedDuringPaste == Phase = "pasting" /\ Len(p.paste.requests) > 0
 DeferredAfterSend == Phase = "closed" /\ p.confirmation.openDue # 0
 TerminatedRecovery == Phase = "editing" /\ p.panel.error = "terminated"
 RetrySameRound == Phase = "auto" /\ p.panel.attempt = 2 /\ p.confirmation.retryingPaste
-ChangedTargetSent == p.confirmation.postedTo \in Apps \ {p.panel.openedAt}
+ChangedTargetSent == p.confirmation.acceptedTarget \in Apps \ {p.panel.openedAt} /\
+  p.confirmation.postedTo = p.confirmation.acceptedTarget
+NoTargetKeepsEditor == Phase = "editing" /\ p.panel.error = "no-target" /\ p.panel.body # <<>>
+KoechoUsesLatestExternal == Phase = "stopping" /\ p.panel.openedAt = "koecho" /\
+  p.front = "koecho" /\ p.confirmation.acceptedTarget = p.panel.lastExternal.app /\
+  p.confirmation.acceptedTarget \in Apps
 DeletedSpeechConfirmed == p.confirmation.collected /\ p.panel.preview = "deleted"
 PasteFailureWithRequest == Phase = "editing" /\
   p.confirmation.finish = "restore" /\ p.confirmation.queuedAtCompletion
@@ -567,8 +588,9 @@ PreviewThenFinal == p.confirmation.collected /\ p.panel.preview = "committed" /\
 ConfirmStopReturnsFirst == Phase = "stopping" /\ p.confirmation.stopped /\ p.switchWaiting /\
   p.panel.speech = "pending"
 SwitchStopLosesResult == p.confirmation.collected /\ p.panel.speech = "switch-unavailable"
-FocusChangesAfterCheck == Phase = "pasting" /\ ~p.paste.sent /\
-  p.paste.wasChecked /\ ~p.paste.checked /\ p.front # p.paste.target
+FocusChangesAfterActivation == p.confirmation.postedTo \in Apps /\
+  p.confirmation.postedTo # p.paste.activatedTo /\ p.paste.sent /\
+  p.paste.activatedTo = p.confirmation.acceptedTarget
 PreviewKeptWithoutFinal == p.confirmation.collected /\ p.confirmation.expectedPreview /\
   p.panel.speech = "unavailable" /\
   VoiceWords(p.confirmation.beforeScript) = <<Word(p.panel.round, "voice-preview")>>

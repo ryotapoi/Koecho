@@ -10,7 +10,7 @@ struct InputPanelContent: View {
   var isProcessingConfirmation: () -> Bool = { false }
   var onSelectLanguage: (String) async -> Void = { _ in }
   var onExecuteScript: (Script) async -> Void
-  var onConfirm: () async -> Void
+  var onConfirm: () -> Void
   var onSwitchEngine: () async -> Void
   var onCancelPrompt: () -> Void
   var onUndoScript: () -> Void = {}

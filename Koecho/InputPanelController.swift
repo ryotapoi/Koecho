@@ -8,6 +8,7 @@ import os
 final class InputPanelController {
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "InputPanelController")
   private let appState: AppState
+  private let foregroundApplications: ForegroundApplications
   private let paster: any Pasting
   private let historyStore: HistoryStore
   @ObservationIgnored private var isPastingConfirmation = false
@@ -32,6 +33,7 @@ final class InputPanelController {
 
   init(
     appState: AppState,
+    foregroundApplications: ForegroundApplications,
     selectedTextReader: any SelectedTextReading,
     paster: any Pasting,
     makeScriptRunner: @escaping () -> ScriptRunner,
@@ -40,6 +42,7 @@ final class InputPanelController {
     ducker: any VolumeDucking
   ) {
     self.appState = appState
+    self.foregroundApplications = foregroundApplications
     self.paster = paster
     self.historyStore = historyStore
 
@@ -97,9 +100,12 @@ final class InputPanelController {
     logger.info("InputPanelController initialized")
   }
 
-  convenience init(appState: AppState, historyStore: HistoryStore) {
+  convenience init(
+    appState: AppState, foregroundApplications: ForegroundApplications, historyStore: HistoryStore
+  ) {
     self.init(
       appState: appState,
+      foregroundApplications: foregroundApplications,
       selectedTextReader: SelectedTextReader(),
       paster: ClipboardPaster(),
       makeScriptRunner: { ScriptRunner(timeout: appState.settings.script.scriptTimeout) },
@@ -118,7 +124,7 @@ final class InputPanelController {
     }
 
     let voiceEnabled = appState.settings.voiceInput.isVoiceInputEnabled
-    lifecycleManager.show(duckVolume: voiceEnabled)
+    lifecycleManager.show(from: foregroundApplications.beginPanelRound(), duckVolume: voiceEnabled)
     if voiceEnabled {
       voiceCoordinator.prepareForShow()
     } else { voiceCoordinator.resetState() }
@@ -127,12 +133,25 @@ final class InputPanelController {
     logger.info("Panel shown, isKeyWindow: \(self.panel.isKeyWindow)")
   }
 
-  func confirm() async {
+  @discardableResult
+  func confirm() -> Task<Void, Never>? {
     guard appState.isInputPanelVisible, !isProcessingConfirmation, !appState.isRunningScript
-    else { return }
+    else { return nil }
+    guard let targetApp = foregroundApplications.pasteTargetAtConfirm() else {
+      appState.errorMessage = String(localized: "No paste target application")
+      return nil
+    }
     let confirmationID = UUID()
     processingConfirmationID = confirmationID
     let autoScript = appState.settings.script.autoRunScript
+    return Task.immediate { @MainActor in
+      await completeConfirmation(confirmationID, targetApp: targetApp, autoScript: autoScript)
+    }
+  }
+
+  private func completeConfirmation(
+    _ confirmationID: UUID, targetApp: NSRunningApplication, autoScript: Script?
+  ) async {
     defer {
       if processingConfirmationID == confirmationID { endConfirmation() }
     }
@@ -168,7 +187,7 @@ final class InputPanelController {
     guard let preparedText = await applyAutoRunScript(autoScript, to: text, confirmationID: confirmationID) else { return }
     guard processingConfirmationID == confirmationID, appState.isInputPanelVisible else { return }
     appState.retainLastContent(preparedText)
-    await pasteAndRecord(preparedText)
+    await pasteAndRecord(preparedText, to: targetApp)
   }
 
   /// Confirm phase 1: stop voice input and collect the finalized text,
@@ -233,12 +252,7 @@ final class InputPanelController {
   /// Confirm phase 4: hide the panel, paste into the target app, and
   /// record history. On paste failure, restore the text and an error message
   /// unless the target terminated, in which case reopen an empty panel.
-  private func pasteAndRecord(_ text: String) async {
-    guard let targetApp = appState.frontmostApplication else {
-      appState.errorMessage = String(localized: "No target application")
-      return
-    }
-
+  private func pasteAndRecord(_ text: String, to targetApp: NSRunningApplication) async {
     isPastingConfirmation = true
     defer { isPastingConfirmation = false }
 
@@ -255,25 +269,15 @@ final class InputPanelController {
       if case ClipboardPasterError.targetAppTerminated = error {
         showPanelAfterTargetTermination()
       } else {
-        restorePanelAfterPasteFailure(
-          text: text,
-          targetApp: targetApp,
-          error: error
-        )
+        restorePanelAfterPasteFailure(text: text, error: error)
       }
       logger.error("Paste failed: \(error)")
     }
   }
 
   /// Restores only the finalized input state after a paste failure. It deliberately
-  /// bypasses `showPanel()` so retrying keeps the original paste target and does
-  /// not start a new voice-input session.
-  private func restorePanelAfterPasteFailure(
-    text: String,
-    targetApp: NSRunningApplication,
-    error: any Error
-  ) {
-    appState.frontmostApplication = targetApp
+  /// bypasses `showPanel()` to restore the editor without starting voice input.
+  private func restorePanelAfterPasteFailure(text: String, error: any Error) {
     appState.isInputPanelVisible = true
     appState.setInputText(text)
     appState.errorMessage = errorMessage(for: error)
@@ -383,7 +387,7 @@ final class InputPanelController {
           await self?.scriptService.execute(script)
         },
         onConfirm: { [weak self] in
-          await self?.confirm()
+          self?.confirm()
         },
         onSwitchEngine: { [weak self] in
           await self?.toggleVoiceInput()

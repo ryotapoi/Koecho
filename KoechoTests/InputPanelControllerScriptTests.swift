@@ -9,6 +9,46 @@ import Testing
 // MARK: - Script controller connections
 
 extension InputPanelControllerTests {
+  @Test func confirmKeepsAcceptedTargetWhileAutoRunScriptWaits() async throws {
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: directory) }
+    let started = directory.appendingPathComponent("started").path
+    let release = directory.appendingPathComponent("release").path
+    let script = Script(
+      name: "Uppercase",
+      scriptPath: """
+        : > '\(started)'
+        while [ ! -f '\(release)' ]; do /bin/sleep 0.01; done
+        tr a-z A-Z
+        """
+    )
+    let ctx = makeController(makeScriptRunner: { ScriptRunner(timeout: 10, killDelay: 0.1) })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = script.id
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("hello")
+
+    let confirm = try #require(ctx.controller.confirm())
+    defer { ctx.controller.cancel() }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !files.fileExists(atPath: started), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(files.fileExists(atPath: started))
+    #expect(ctx.paster.pastedApplications.isEmpty)
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    try #require(files.createFile(atPath: release, contents: nil))
+    await confirm.value
+
+    #expect(ctx.paster.pastedTexts == ["HELLO"])
+    #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationA)
+    #expect(ctx.paster.pastedApplications.count == 1)
+    #expect(ctx.historyStore.entries.map(\.text) == ["HELLO"])
+  }
+
   @Test func clearStateClearsScriptState() {
     let ctx = makeController()
 
@@ -70,10 +110,9 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
     ctx.appState.isRunningScript = true
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.appState.isInputPanelVisible == true)
     #expect(ctx.appState.inputText == "hello")
@@ -102,6 +141,35 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.lastContent == "previous")
     #expect(ctx.controller.voiceCoordinator.currentVoiceTarget == .textEditor)
     #expect(ctx.appState.isInputPanelVisible == true)
+  }
+
+  @Test(arguments: [false, true])
+  func promptedScriptSelectsTargetOnlyWhenPanelConfirms(runScript: Bool) async {
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let script = Script(name: "Prompt", scriptPath: "tr a-z A-Z", shortcutKey: shortcut, requiresPrompt: true)
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.script.scripts = [script]
+    ctx.controller.showPanel()
+    await Task.yield()
+    ctx.appState.setInputText("hello")
+
+    #expect(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    #expect(ctx.appState.promptScript == script)
+    #expect(!ctx.controller.isProcessingConfirmation)
+    if runScript {
+      #expect(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+      await ctx.controller.shortcutScriptTask?.value
+      #expect(ctx.appState.promptScript == nil)
+    }
+    #expect(ctx.paster.pastedApplications.isEmpty)
+
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    await ctx.controller.confirm()?.value
+
+    #expect(ctx.paster.pastedTexts == [runScript ? "HELLO" : "hello"])
+    #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationB)
   }
 
   @Test func cancelDuringScriptDiscardsResult() async throws {
@@ -154,10 +222,9 @@ extension InputPanelControllerTests {
     ctx.appState.settings.script.autoRunScriptId = autoRun ? first.id : nil
     ctx.controller.showPanel()
     ctx.appState.setInputText("original")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
     let firstTask: Task<Void, Never>
     if autoRun {
-      firstTask = Task { await ctx.controller.confirm() }
+      firstTask = try #require(ctx.controller.confirm())
     } else {
       #expect(ctx.controller.panel.onShortcutKey?(shortcut) == true)
       firstTask = try #require(ctx.controller.shortcutScriptTask)
@@ -216,7 +283,7 @@ extension InputPanelControllerTests {
       for await _ in release.stream { break }
       engine?.delegate?.voiceInput(didFinalize: " stale")
     }
-    let task = Task { await ctx.controller.confirm() }
+    let task = try #require(ctx.controller.confirm())
     for await _ in entered.stream { break }
     engine.delegate?.voiceInput(didFinalize: " spoken")
     #expect(ctx.appState.inputText == "original spoken")
@@ -299,8 +366,7 @@ extension InputPanelControllerTests {
     #expect(ctx.controller.voiceCoordinator.voiceInsertionPoint == 5)
     #expect(ctx.historyStore.entries.isEmpty)
 
-    ctx.appState.frontmostApplication = NSRunningApplication.current
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
     #expect(paster.pastedTexts == ["hello"])
     #expect(ctx.historyStore.entries.map(\.text) == ["hello"])
   }
@@ -351,7 +417,6 @@ extension InputPanelControllerTests {
     view.insertText("  \(unicodePrefix)before|after  ", replacementRange: NSRange(location: 0, length: 0))
     let speechPosition = NSRange(location: 9 + unicodePrefix.utf16.count, length: 0)
     view.setSelectedRanges([NSValue(range: speechPosition)], affinity: .downstream, stillSelecting: false)
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
     if preview != .unseen {
       engine.delegate?.voiceInput(didUpdateVolatile: "whole")
@@ -394,7 +459,7 @@ extension InputPanelControllerTests {
         engine?.delegate?.voiceInput(didFinalize: "whole phrase")
       }
     }
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     let expected = switch preview {
     case .deleted, .deletedAfterSelection: "before|after"
@@ -418,7 +483,6 @@ extension InputPanelControllerTests {
     await Task.yield()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
     view.insertText("body", replacementRange: NSRange(location: 0, length: 0))
-    ctx.appState.frontmostApplication = NSRunningApplication.current
     ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
     engine.delegate?.voiceInput(didUpdateVolatile: "prompt")
     #expect(ctx.appState.volatilePromptText == "prompt")
@@ -427,7 +491,7 @@ extension InputPanelControllerTests {
       engine?.delegate?.voiceInput(didFinalize: "prompt speech")
     }
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.paster.pastedTexts == ["body"])
   }
@@ -475,7 +539,6 @@ extension InputPanelControllerTests {
     ctx.controller.showPanel()
     await Task.yield()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
-    ctx.appState.frontmostApplication = NSRunningApplication.current
     let separator = replacement == .unrelatedAfterPunctuationAdjustment ? "!" : "|"
     view.insertText("before\(separator)after", replacementRange: NSRange(location: 0, length: 0))
     view.setSelectedRanges(
@@ -516,7 +579,7 @@ extension InputPanelControllerTests {
         engine?.delegate?.voiceInput(didFinalize: final)
       }
     }
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     let expected = switch replacement {
     case .insideSpeech: "updated|entire phraseafter"
@@ -547,9 +610,8 @@ extension InputPanelControllerTests {
       replacementRange: NSRange(location: NSNotFound, length: 0)
     )
     #expect(textView.hasMarkedText())
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.paster.pastedTexts == ["processed: こんにちは"])
     #expect(!ctx.appState.isInputPanelVisible)
@@ -570,9 +632,8 @@ extension InputPanelControllerTests {
       ReplacementRule(pattern: "hello", replacement: "bye"))
     ctx.controller.showPanel()
     ctx.appState.setInputText("  hello\n")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     let expected = isAutomatic ? "BYE" : "HELLO"
     #expect(paster.pastedTexts == [expected])
@@ -591,8 +652,7 @@ extension InputPanelControllerTests {
     ctx.appState.settings.script.autoRunScriptId = script.id
     ctx.controller.showPanel()
     ctx.appState.setInputText("  original  ")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
     #expect(ctx.appState.inputText == "original")
     #expect(ctx.appState.errorMessage != nil)
     #expect(ctx.appState.isInputPanelVisible)
@@ -603,7 +663,7 @@ extension InputPanelControllerTests {
     let success = Script(name: "Uppercase", scriptPath: "tr a-z A-Z")
     ctx.appState.settings.script.scripts = [success]
     ctx.appState.settings.script.autoRunScriptId = success.id
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
     #expect(ctx.paster.pastedTexts == ["EDITED"])
     #expect(!ctx.appState.isInputPanelVisible)
   }
@@ -620,9 +680,8 @@ extension InputPanelControllerTests {
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
     ctx.appState.offerScriptUndo(restoring: "before")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.appState.isInputPanelVisible == true)
     #expect(ctx.appState.errorMessage != nil)
@@ -643,9 +702,8 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.appState.isInputPanelVisible == true)
     #expect(ctx.appState.errorMessage?.contains("Empty") == true)
@@ -662,8 +720,7 @@ extension InputPanelControllerTests {
     ctx.appState.settings.script.autoRunScriptId = script.id
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
     #expect(ctx.appState.lastContent == "previous")
     #expect(ctx.paster.pastedTexts.isEmpty)
     #expect(ctx.appState.errorMessage != nil)
@@ -680,11 +737,8 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    let confirmTask = Task { @MainActor in
-      await ctx.controller.confirm()
-    }
+    let confirmTask = try #require(ctx.controller.confirm())
     await Task.yield()
 
     ctx.controller.cancel()

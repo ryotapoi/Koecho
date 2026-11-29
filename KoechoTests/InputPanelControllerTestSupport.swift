@@ -12,17 +12,20 @@ final class TestContext {
   let controller: InputPanelController
   let appState: AppState
   let paster: MockPaster
+  let foreground: MockForegroundApplications
   let historyStore: HistoryStore
 
   init(
     controller: InputPanelController,
     appState: AppState,
     paster: MockPaster,
+    foreground: MockForegroundApplications,
     historyStore: HistoryStore
   ) {
     self.controller = controller
     self.appState = appState
     self.paster = paster
+    self.foreground = foreground
     self.historyStore = historyStore
   }
 
@@ -34,6 +37,7 @@ final class TestContext {
 @MainActor
 func makeController(
   paster: MockPaster? = nil,
+  foreground: MockForegroundApplications = MockForegroundApplications(),
   selectedTextReader: (any SelectedTextReading)? = nil,
   makeEngine: (() -> any VoiceInputEngine)? = nil,
   ducker: MockVolumeDucker? = nil,
@@ -50,6 +54,7 @@ func makeController(
   let historyStore = HistoryStore(directoryURL: dir)
   let controller = InputPanelController(
     appState: appState,
+    foregroundApplications: foreground.makeMonitor(),
     selectedTextReader: reader,
     paster: p,
     makeScriptRunner: makeScriptRunner ?? {
@@ -63,6 +68,7 @@ func makeController(
     controller: controller,
     appState: appState,
     paster: p,
+    foreground: foreground,
     historyStore: historyStore
   )
 }

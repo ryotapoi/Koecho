@@ -35,6 +35,7 @@ final class MockPaster: Pasting {
   }
 
   func waitForPasteStart() async {
+    if pasteContinuation != nil { return }
     await withCheckedContinuation { pasteStartedWaiter = $0 }
   }
 

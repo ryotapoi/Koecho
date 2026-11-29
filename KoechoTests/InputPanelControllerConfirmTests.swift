@@ -10,6 +10,62 @@ import Testing
 // MARK: - confirm
 
 extension InputPanelControllerTests {
+  @Test func confirmUsesCurrentApplicationAndReadsSelectionFromOpeningApplication() async {
+    let reader = MockSelectedTextReader()
+    reader.resultToReturn = SelectedTextResult(text: "opening selection")
+    let ctx = makeController(selectedTextReader: reader)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.controller.showPanel()
+    ctx.foreground.activate(ctx.foreground.applicationB)
+
+    await ctx.controller.confirm()?.value
+
+    #expect(reader.readPIDs == [ctx.foreground.applicationA.processIdentifier])
+    #expect(ctx.paster.pastedTexts == ["opening selection"])
+    #expect(ctx.paster.pastedApplications.map(\.processIdentifier) == [
+      ctx.foreground.applicationB.processIdentifier
+    ])
+    #expect(ctx.historyStore.entries.map(\.text) == ["opening selection"])
+  }
+
+  @Test func confirmUsesLatestExternalActivationWhenKoechoIsFrontmost() async {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.foreground.activate(.current)
+    ctx.controller.showPanel()
+    ctx.foreground.activate(ctx.foreground.applicationA)
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    ctx.foreground.activate(.current)
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("hello")
+
+    await ctx.controller.confirm()?.value
+
+    #expect(ctx.paster.pastedTexts == ["hello"])
+    #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationB)
+  }
+
+  @Test func onlyTheCurrentPanelRoundCanSupplyAFallbackTarget() async {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.controller.showPanel()
+    ctx.foreground.activate(.current)
+    ctx.appState.setInputText("first")
+    await ctx.controller.confirm()?.value
+
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("second")
+    await ctx.controller.confirm()?.value
+
+    #expect(ctx.paster.pastedTexts == ["first"])
+    #expect(ctx.paster.pastedApplications.map(\.processIdentifier) == [
+      ctx.foreground.applicationA.processIdentifier
+    ])
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(ctx.appState.inputText == "second")
+    #expect(ctx.appState.errorMessage == String(localized: "No paste target application"))
+  }
+
   @Test func shortcutsPressedDuringConfirmationDoNotRunAfterFailure() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
@@ -25,7 +81,7 @@ extension InputPanelControllerTests {
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
     view.replaceText("hello")
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = nil
+    ctx.paster.errorToThrow = ClipboardPasterError.accessibilityNotTrusted
 
     let finishStop = AsyncStream<Void>.makeStream()
     defer { finishStop.continuation.finish() }
@@ -36,7 +92,7 @@ extension InputPanelControllerTests {
       #expect(panel.onShortcutKey?(voiceKey) == true)
       #expect(panel.onShortcutKey?(scriptKey) == true)
     }
-    let confirmation = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    let confirmation = try #require(ctx.controller.confirm())
     try #require(engine.state == .stopping)
     finishStop.continuation.finish()
     await confirmation.value
@@ -92,7 +148,6 @@ extension InputPanelControllerTests {
     ctx.appState.setInputText("hello")
     view.replaceText("hello", selecting: NSRange(location: 5, length: 0))
     ctx.controller.voiceCoordinator.handleCursorMoved(5)
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
     let finishStop = AsyncStream<Void>.makeStream()
     defer { finishStop.continuation.finish() }
@@ -100,7 +155,7 @@ extension InputPanelControllerTests {
       guard engine.stopCallCount == 1 else { return }
       for await _ in finishStop.stream { break }
     }
-    let confirm = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    let confirm = try #require(ctx.controller.confirm())
     try #require(engine.state == .stopping)
     #expect(!view.isEditable)
     view.insertText("!", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -172,12 +227,11 @@ extension InputPanelControllerTests {
       replacementRange: NSRange(location: NSNotFound, length: 0))
     try #require(view.hasMarkedText())
     ctx.controller.voiceCoordinator.handleCursorMoved(5)
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
     let finishStop = AsyncStream<Void>.makeStream()
     defer { finishStop.continuation.finish() }
     engine.onStop = { for await _ in finishStop.stream { break } }
-    let confirm = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    let confirm = try #require(ctx.controller.confirm())
     try #require(engine.state == .stopping)
     #expect(!view.hasMarkedText())
     #expect(ctx.appState.inputText == "こんにちは")
@@ -208,8 +262,7 @@ extension InputPanelControllerTests {
       let textView = try #require(findVoiceInputTextView(in: ctx.controller))
       textView.replaceText(text)
       ctx.appState.setInputText(text)
-      ctx.appState.frontmostApplication = NSRunningApplication.current
-      await ctx.controller.confirm()
+      await ctx.controller.confirm()?.value
     }
 
     #expect(ctx.paster.pastedTexts == ["first", "second"])
@@ -230,7 +283,6 @@ extension InputPanelControllerTests {
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
     view.replaceText("hello")
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
     let panel = ctx.controller.panel
     try #require(panel.onShortcutKey?(shortcut) == true)
@@ -241,7 +293,7 @@ extension InputPanelControllerTests {
     let finishStop = AsyncStream<Void>.makeStream()
     defer { finishStop.continuation.finish() }
     engine.onStop = { for await _ in finishStop.stream { break } }
-    let confirmation = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    let confirmation = try #require(ctx.controller.confirm())
     try #require(engine.state == .stopping)
     try #require(ctx.appState.promptScript == script)
 
@@ -264,7 +316,6 @@ extension InputPanelControllerTests {
     let textView = try #require(findVoiceInputTextView(in: ctx.controller))
     textView.replaceText(initialText)
     ctx.appState.setInputText(initialText)
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
     let stopStarted = AsyncStream<Void>.makeStream()
     let finishStop = AsyncStream<Void>.makeStream()
@@ -278,11 +329,12 @@ extension InputPanelControllerTests {
       stopStarted.continuation.finish()
       finishStop.continuation.finish()
     }
-    let confirmTask = Task { await ctx.controller.confirm() }
+    let confirmTask = try #require(ctx.controller.confirm())
+    ctx.foreground.frontmostApplication = ctx.foreground.applicationB
     for await _ in stopStarted.stream { break }
 
-    await ctx.controller.confirm()
-    await ctx.controller.confirm()
+    #expect(ctx.controller.confirm() == nil)
+    #expect(ctx.controller.confirm() == nil)
     #expect(ctx.appState.isInputPanelVisible)
     #expect(ctx.paster.pastedTexts.isEmpty)
     #expect(ctx.paster.restoreClipboardCallCount == 0)
@@ -296,6 +348,7 @@ extension InputPanelControllerTests {
 
     let expected = initialText.isEmpty ? "world" : "hello world"
     #expect(ctx.paster.pastedTexts == [expected])
+    #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationA)
     #expect(ctx.historyStore.entries.map(\.text) == [expected])
     #expect(ctx.appState.lastContent == expected)
     #expect(!ctx.appState.isInputPanelVisible)
@@ -304,9 +357,12 @@ extension InputPanelControllerTests {
     await Task.yield()
     textView.replaceText("next")
     ctx.appState.setInputText("next")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
-    await ctx.controller.confirm()
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    await ctx.controller.confirm()?.value
     #expect(ctx.paster.pastedTexts == [expected, "next"])
+    #expect(ctx.paster.pastedApplications.map(\.processIdentifier) == [
+      ctx.foreground.applicationA.processIdentifier, ctx.foreground.applicationB.processIdentifier,
+    ])
   }
 
   @Test(arguments: [true, false], [true, false])
@@ -330,7 +386,6 @@ extension InputPanelControllerTests {
     textView.replaceText("hello")
     ctx.appState.setInputText("hello")
     ctx.controller.voiceCoordinator.handleCursorMoved(5)
-    ctx.appState.frontmostApplication = NSRunningApplication.current
     engine.delegate?.voiceInput(didUpdateVolatile: " wor")
     try #require(textView.string == "hello wor")
 
@@ -353,7 +408,7 @@ extension InputPanelControllerTests {
     }
     try #require(engine.state == .stopping)
 
-    let confirmTask = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    let confirmTask = try #require(ctx.controller.confirm())
     #expect(ctx.paster.pastedTexts.isEmpty)
     #expect(ctx.appState.isInputPanelVisible)
     #expect(textView.string == "hello wor")
@@ -384,7 +439,6 @@ extension InputPanelControllerTests {
     let textView = try #require(findVoiceInputTextView(in: ctx.controller))
     textView.replaceText("old")
     ctx.appState.setInputText("old")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
     let finishOldStop = AsyncStream<Void>.makeStream()
     let finishCurrentStop = AsyncStream<Void>.makeStream()
@@ -400,7 +454,7 @@ extension InputPanelControllerTests {
     }
     let switchTask = Task.immediate { @MainActor in await ctx.controller.selectLanguage("en-US") }
     try #require(oldEngine.state == .stopping)
-    let oldConfirmation = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    let oldConfirmation = try #require(ctx.controller.confirm())
 
     ctx.controller.cancel()
     ctx.controller.showPanel()
@@ -409,18 +463,19 @@ extension InputPanelControllerTests {
     try #require(currentEngine !== oldEngine)
     textView.replaceText("new")
     ctx.appState.setInputText("new")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
     currentEngine.onStop = {
       for await _ in finishCurrentStop.stream { break }
     }
 
-    let currentConfirmation = Task.immediate { @MainActor in await ctx.controller.confirm() }
+    let currentConfirmation = try #require(ctx.controller.confirm())
     try #require(currentEngine.state == .stopping)
+    ctx.foreground.activate(ctx.foreground.applicationB)
     finishOldStop.continuation.finish()
     await switchTask.value
     await oldConfirmation.value
 
     #expect(ctx.paster.pastedTexts.isEmpty)
+    #expect(ctx.paster.pastedApplications.isEmpty)
     #expect(ctx.appState.isInputPanelVisible)
     #expect(textView.string == "new")
     #expect(!textView.isEditable)
@@ -428,6 +483,8 @@ extension InputPanelControllerTests {
     finishCurrentStop.continuation.finish()
     await currentConfirmation.value
     #expect(ctx.paster.pastedTexts == ["new"])
+    #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationA)
+    #expect(ctx.paster.pastedApplications.count == 1)
     #expect(ctx.historyStore.entries.map(\.text) == ["new"])
   }
 
@@ -437,13 +494,11 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.appState.isInputPanelVisible == false)
     #expect(ctx.appState.inputText == "")
-    #expect(ctx.appState.frontmostApplication == nil)
     #expect(ctx.appState.errorMessage == nil)
     #expect(paster.pastedTexts == ["hello"])
     #expect(ctx.appState.lastContent == "hello")
@@ -456,9 +511,8 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.appState.isInputPanelVisible == true)
     #expect(ctx.appState.inputText == "hello")
@@ -467,14 +521,13 @@ extension InputPanelControllerTests {
   }
 
   @Test(arguments: [ClipboardPasterError.accessibilityNotTrusted, .failedToCreateCGEvent])
-  func pasteFailureRetriesSameTargetWithoutRestartingVoiceInput(error: ClipboardPasterError)
+  func pasteFailureReselectsTargetWithoutRestartingVoiceInput(error: ClipboardPasterError)
     async throws
   {
     let paster = MockPaster()
     paster.errorToThrow = error
     let engine = MockVoiceInputEngine()
     let ctx = makeController(paster: paster, makeEngine: { engine })
-    let targetApp = NSRunningApplication.current
 
     ctx.controller.showPanel()
     await Task.yield()
@@ -484,9 +537,13 @@ extension InputPanelControllerTests {
     // transformed-text, target, retry, history, and cleanup contract.
     textView.replaceText("こんにちは")
     ctx.appState.setInputText("こんにちは")
-    ctx.appState.frontmostApplication = targetApp
+    paster.onPasteAttempt = {
+      ctx.foreground.activate(ctx.foreground.applicationB)
+      ctx.foreground.activate(.current)
+    }
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
+    paster.onPasteAttempt = nil
 
     #expect(ctx.appState.isInputPanelVisible)
     #expect(ctx.controller.panel.isVisible)
@@ -496,18 +553,16 @@ extension InputPanelControllerTests {
     #expect(ctx.historyStore.entries.isEmpty)
     #expect(ctx.appState.lastContent == "こんにちは")
     #expect(paster.restoreClipboardCallCount == 1)
-    #expect(ctx.appState.frontmostApplication === targetApp)
     #expect(engine.startCallCount == startCallCountBeforeFailure)
 
     paster.errorToThrow = nil
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(paster.pastedTexts == ["こんにちは"])
-    #expect(paster.pastedApplications.count == 2)
-    #expect(paster.pastedApplications[0] === targetApp)
-    #expect(paster.pastedApplications[1] === targetApp)
+    #expect(paster.pastedApplications.map(\.processIdentifier) == [
+      ctx.foreground.applicationA.processIdentifier, ctx.foreground.applicationB.processIdentifier,
+    ])
     #expect(ctx.appState.isInputPanelVisible == false)
-    #expect(ctx.appState.frontmostApplication == nil)
     #expect(ctx.appState.inputText == "")
     #expect(ctx.historyStore.entries.map(\.text) == ["こんにちは"])
   }
@@ -519,7 +574,6 @@ extension InputPanelControllerTests {
     paster.errorToThrow = ClipboardPasterError.accessibilityNotTrusted
     let engine = MockVoiceInputEngine()
     let ctx = makeController(paster: paster, makeEngine: { engine })
-    let targetApp = NSRunningApplication.current
 
     let hostingView = try #require(ctx.controller.panel.contentView)
     let contentView = NSView(frame: hostingView.frame)
@@ -544,7 +598,6 @@ extension InputPanelControllerTests {
     let cancelCallCountBeforeFailure = engine.cancelCallCount
     let text = "こんにちは"
     ctx.appState.setInputText(text)
-    ctx.appState.frontmostApplication = targetApp
     // orderOut does not clear NSWindow.firstResponder in this test host, so
     // model the focus transfer that occurs while the target app is activated.
     paster.onPasteAttempt = {
@@ -553,14 +606,13 @@ extension InputPanelControllerTests {
       #expect(ctx.controller.panel.firstResponder !== textView)
     }
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
     await Task.yield()
 
     #expect(ctx.appState.inputText == text)
     #expect(textView.string == text)
     #expect(ctx.controller.panel.firstResponder === textView)
     #expect(textView.selectedRange() == NSRange(location: (text as NSString).length, length: 0))
-    #expect(ctx.appState.frontmostApplication === targetApp)
     #expect(engine.startCallCount == startCallCountBeforeFailure)
     #expect(engine.stopCallCount == stopCallCountBeforeFailure + 1)
     #expect(engine.cancelCallCount == cancelCallCountBeforeFailure)
@@ -584,31 +636,40 @@ extension InputPanelControllerTests {
       replacementRange: NSRange(location: NSNotFound, length: 0)
     )
     #expect(textView.hasMarkedText())
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(paster.pastedTexts == [isAutomatic ? "こんばんは" : "こんにちは"])
   }
 
-  @Test func terminatedTargetCancelsRetryAndReopensEmptyPanel() async {
+  @Test func terminatedTargetReopensEmptyPanelAndAllowsNewTarget() async {
     let paster = MockPaster()
     paster.errorToThrow = ClipboardPasterError.targetAppTerminated
     let ctx = makeController(paster: paster)
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(paster.restoreClipboardCallCount == 1)
     #expect(ctx.appState.lastContent == "hello")
     #expect(ctx.appState.isInputPanelVisible == true)
-    #expect(ctx.appState.frontmostApplication == nil)
     #expect(ctx.appState.inputText == "")
     #expect(
       ctx.appState.errorMessage == String(localized: "Target application has been terminated."))
+    #expect(ctx.historyStore.entries.isEmpty)
+
+    paster.errorToThrow = nil
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    ctx.appState.setInputText("next")
+    await ctx.controller.confirm()?.value
+
+    #expect(paster.pastedApplications.map(\.processIdentifier) == [
+      ctx.foreground.applicationA.processIdentifier, ctx.foreground.applicationB.processIdentifier,
+    ])
+    #expect(paster.pastedTexts == ["next"])
+    #expect(ctx.historyStore.entries.map(\.text) == ["next"])
   }
 
   @Test func confirmWithEmptyTextActsAsCancel() async {
@@ -618,13 +679,11 @@ extension InputPanelControllerTests {
     ctx.controller.showPanel()
     ctx.appState.retainLastContent("hello")
     ctx.appState.setInputText("   \n  ")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.appState.isInputPanelVisible == false)
     #expect(ctx.appState.inputText == "")
-    #expect(ctx.appState.frontmostApplication == nil)
     #expect(ctx.paster.restoreClipboardCallCount == 1)
     #expect(ctx.historyStore.entries.isEmpty)
     #expect(ctx.appState.lastContent == "hello")
@@ -635,29 +694,45 @@ extension InputPanelControllerTests {
     let paster = MockPaster()
     let ctx = makeController(paster: paster)
     ctx.appState.setInputText("retained")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(paster.pastedTexts.isEmpty)
     #expect(ctx.appState.inputText == "retained")
     #expect(paster.restoreClipboardCallCount == 0)
   }
 
-  @Test func confirmWithNoTargetAppSetsError() async {
-    let ctx = makeController()
-
+  @Test(arguments: [true, false])
+  func confirmWithoutTargetPreservesEditableTextAndAllowsRetry(noExternalActivation: Bool) async throws {
+    let foreground = MockForegroundApplications()
+    let ctx = makeController(foreground: foreground)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    if noExternalActivation { foreground.activate(.current) }
     ctx.controller.showPanel()
-    ctx.appState.setInputText("hello")
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
     ctx.appState.offerScriptUndo(restoring: "before")
-    ctx.appState.frontmostApplication = nil
+    if !noExternalActivation { foreground.frontmostApplication = nil }
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
-    #expect(ctx.appState.lastContent == "hello")
-    #expect(ctx.appState.errorMessage == String(localized: "No target application"))
-    #expect(ctx.appState.isInputPanelVisible == true)
-    #expect(ctx.appState.scriptUndoText == nil)
+    #expect(ctx.appState.errorMessage == String(localized: "No paste target application"))
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(view.isEditable)
+    #expect(view.string == "hello")
+    #expect(ctx.appState.inputText == "hello")
+    #expect(ctx.appState.scriptUndoText == "before")
+    #expect(ctx.paster.pastedApplications.isEmpty)
+    #expect(ctx.historyStore.entries.isEmpty)
+
+    view.insertText("!", replacementRange: NSRange(location: 5, length: 0))
+    foreground.activate(foreground.applicationB)
+    foreground.activate(.current)
+    await ctx.controller.confirm()?.value
+
+    #expect(ctx.paster.pastedTexts == ["hello!"])
+    #expect(ctx.paster.pastedApplications.first === foreground.applicationB)
   }
 
   @Test func cancelDuringConfirmIsIgnored() async throws {
@@ -666,14 +741,12 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
     paster.suspendsPaste = true
 
-    let confirmTask = Task { @MainActor in
-      await ctx.controller.confirm()
-    }
+    let confirmTask = try #require(ctx.controller.confirm())
     await paster.waitForPasteStart()
+    ctx.foreground.activate(ctx.foreground.applicationB)
 
     ctx.controller.cancel()
     #expect(paster.restoreClipboardCallCount == 0)
@@ -684,6 +757,8 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.isInputPanelVisible == false)
     #expect(ctx.appState.inputText == "")
     #expect(paster.pastedTexts == ["hello"])
+    #expect(paster.pastedApplications.first === ctx.foreground.applicationA)
+    #expect(paster.pastedApplications.count == 1)
     #expect(ctx.appState.lastContent == "hello")
   }
 
@@ -707,9 +782,8 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.historyStore.entries.isEmpty)
     #expect(ctx.appState.lastContent == "hello")
@@ -723,9 +797,8 @@ extension InputPanelControllerTests {
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
     ctx.appState.offerScriptUndo(restoring: "before")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.historyStore.entries.isEmpty)
     #expect(ctx.appState.lastContent == "hello")

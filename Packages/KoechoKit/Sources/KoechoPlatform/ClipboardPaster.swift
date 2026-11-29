@@ -143,6 +143,10 @@ public final class ClipboardPaster: Pasting {
     // and the caller's catch block will call restoreClipboard().
     try await Task.sleep(for: .milliseconds(100))
 
+    guard !target.isTerminated else {
+      logger.error("Target application terminated while waiting to paste")
+      throw ClipboardPasterError.targetAppTerminated
+    }
     try cgEventClient.simulatePaste()
 
     let delay = pasteDelay

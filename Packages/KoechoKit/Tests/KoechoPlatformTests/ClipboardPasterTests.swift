@@ -243,4 +243,27 @@ struct ClipboardPasterTests {
     #expect(client.simulatePasteCallCount == 0)
     #expect(target.activateCallCount == 0)
   }
+
+  @Test func clipboardPasterTargetTerminatingAfterActivationPreventsSending() async {
+    let client = MockCGEventClient()
+    let paster = ClipboardPaster(cgEventClient: client)
+    let target = MockClipboardPasteTarget()
+    let pasteboard = makeTestPasteboard()
+    pasteboard.clearContents()
+    pasteboard.setString("original", forType: .string)
+
+    let paste = Task.immediate { @MainActor in
+      try await paster.paste(text: "test", to: target, using: pasteboard, pasteDelay: 0.1)
+    }
+    #expect(target.activateCallCount == 1)
+    #expect(client.simulatePasteCallCount == 0)
+    target.isTerminated = true
+
+    await #expect(throws: ClipboardPasterError.targetAppTerminated) {
+      try await paste.value
+    }
+    #expect(client.simulatePasteCallCount == 0)
+    paster.restoreClipboard()
+    #expect(pasteboard.string(forType: .string) == "original")
+  }
 }

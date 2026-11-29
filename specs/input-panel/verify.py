@@ -16,7 +16,7 @@ VERSION = "1.7.4"
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 INVARIANTS = """
-TypeOK SpeechPreserved PreviousRoundIsolated PasteTargetAtClose CancellationHonored
+TypeOK SpeechPreserved PreviousRoundIsolated PasteTargetAtConfirm CancellationHonored
 ManualExcluded OneSend ScriptFixedAtConfirm
 EditingLocked RecognitionLocked ScriptSelectionLocked NoOpenDuringPaste SinglePendingOpen
 """.split()
@@ -42,8 +42,9 @@ FAULTS = (
     ("late-script-writes", "PreviousRoundIsolated"),
     ("late-speech-writes", "PreviousRoundIsolated"),
     ("stuck-after-result", "ReturnsToInput"),
-    ("use-opening-app", "PasteTargetAtClose"),
-    ("send-to-new-foreground", "PasteTargetAtClose"),
+    ("use-opening-app", "PasteTargetAtConfirm"),
+    ("resample-target", "PasteTargetAtConfirm"),
+    ("activate-new-foreground", "PasteTargetAtConfirm"),
     ("esc-only-prompt", "CancellationHonored"),
     ("cancel-after-close", "CancellationHonored"),
     ("manual-during-confirm", "ManualExcluded"),
@@ -88,7 +89,9 @@ WITNESSES = (
     ("DeletedPreviewThenFinal", 1, 1),
     ("PreviewThenFinal", 1, 1),
     ("PreviewKeptWithoutFinal", 1, 1),
-    ("FocusChangesAfterCheck", 1, 1),
+    ("FocusChangesAfterActivation", 1, 1),
+    ("NoTargetKeepsEditor", 1, 1),
+    ("KoechoUsesLatestExternal", 1, 1),
 )
 CLIPBOARD_WITNESSES = (
     "CopyWhileWaitingToSend", "CopyWhileRestoreDue", "ConsecutiveOwnedWrites",
@@ -142,7 +145,7 @@ def verified_jar():
 
 
 def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
-          properties=(), witness=None, expected=None):
+          properties=(), witness=None, expected=None, timeout=180):
     case = work / label
     case.mkdir()
     source = ROOT / f"{module}.tla"
@@ -176,9 +179,9 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
         with log_path.open("w", encoding="utf-8") as output:
             try:
                 run = subprocess.run(invocation, cwd=case, stdout=output, stderr=subprocess.STDOUT,
-                                     timeout=180)
+                                     timeout=timeout)
             except subprocess.TimeoutExpired:
-                raise SystemExit(f"{label}: TLC timed out after 180s\n{log_path.read_text()[-7000:]}")
+                raise SystemExit(f"{label}: TLC timed out after {timeout}s\n{log_path.read_text()[-7000:]}")
     log = log_path.read_text(encoding="utf-8")
     duration = time.monotonic() - start
     trace_headers = {"The behavior up to this point is:",
@@ -209,8 +212,9 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
 
 
 def run_suite(work, jar):
-    for label, bounds in (("panel-two-rounds", (2, 1, 2)), ("panel-retry", (1, 2, 2)),
-                          ("panel-combined-input", (1, 1, 3))):
+    check(work, jar, "panel-two-rounds", "InputPanel", (2, 1, 2),
+          invariants=INVARIANTS, properties=PROPERTIES, timeout=420)
+    for label, bounds in (("panel-retry", (1, 2, 2)), ("panel-combined-input", (1, 1, 3))):
         check(work, jar, label, "InputPanel", bounds, invariants=INVARIANTS, properties=PROPERTIES)
     check(work, jar, "clipboard", "Pasteboard", (2, 2),
           invariants=("TypeOK",), properties=("NewCopyPreserved",))

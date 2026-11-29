@@ -1038,23 +1038,23 @@
         }
       }
     },
+    "No paste target application" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼り付け先アプリケーションがありません"
+          }
+        }
+      }
+    },
     "No scripts yet — add them in Settings" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "まだありません — 設定で追加できます"
-          }
-        }
-      }
-    },
-    "No target application" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "対象アプリケーションがありません"
           }
         }
       }

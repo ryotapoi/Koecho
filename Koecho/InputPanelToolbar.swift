@@ -16,7 +16,7 @@ struct InputPanelToolbar: View {
   let hotkeyConfig: HotkeyConfig
   var onSwitchEngine: () async -> Void
   var onUndoScript: () -> Void
-  var onConfirm: () async -> Void
+  var onConfirm: () -> Void
 
   private var hasAutoRunScripts: Bool {
     !scriptSettings.eligibleAutoRunScripts.isEmpty
@@ -51,7 +51,7 @@ struct InputPanelToolbar: View {
         autoRunMenu
 
         Button {
-          Task { await onConfirm() }
+          onConfirm()
         } label: {
           HStack(spacing: 8) {
             Text(hotkeyConfig.modifierBadge)

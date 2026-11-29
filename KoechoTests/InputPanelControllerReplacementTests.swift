@@ -21,9 +21,8 @@ extension InputPanelControllerTests {
     ctx.controller.showPanel()
     ctx.appState.settings.replacement.isAutoReplacementEnabled = isAutomatic
     ctx.appState.setInputText("  hello world\n")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     let expected = isAutomatic ? "bye world" : "hello world"
     #expect(paster.pastedTexts == [expected])
@@ -42,9 +41,8 @@ extension InputPanelControllerTests {
     ctx.controller.showPanel()
     ctx.appState.settings.replacement.isAutoReplacementEnabled = isAutomatic
     ctx.appState.setInputText("hello")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(paster.pastedTexts == (isAutomatic ? [] : ["hello"]))
     #expect(ctx.appState.isInputPanelVisible == false)
@@ -64,9 +62,8 @@ extension InputPanelControllerTests {
     #expect(ctx.controller.panel.onShortcutKey?(
       ShortcutKey(modifiers: [.command], character: "r")) == true)
     #expect(ctx.appState.inputText == "long a")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.paster.pastedTexts == ["long a"])
     #expect(ctx.historyStore.entries.map(\.text) == ["long a"])
@@ -84,9 +81,8 @@ extension InputPanelControllerTests {
     _ = try #require(findVoiceInputTextView(in: ctx.controller))
     ctx.controller.voiceCoordinator.voiceInput(didFinalize: "hello")
     ctx.controller.voiceCoordinator.voiceInput(didUpdateVolatile: " world")
-    ctx.appState.frontmostApplication = NSRunningApplication.current
 
-    await ctx.controller.confirm()
+    await ctx.controller.confirm()?.value
 
     #expect(ctx.paster.pastedTexts == ["hello world"])
     #expect(ctx.historyStore.entries.map(\.text) == ["hello world"])
