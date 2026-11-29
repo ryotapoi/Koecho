@@ -18,9 +18,22 @@ struct KoechoApp: App {
   @State private var downloadedLocales: [LocaleItem] = []
 
   init() {
-    guard !Self.isTesting else { return }
+    self.init(
+      previewEnvironmentValue: ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"],
+      requestAccessibility: Self.requestAccessibility
+    )
+  }
+
+  init(
+    isTesting: Bool = isTesting,
+    previewEnvironmentValue: String?,
+    requestAccessibility: () -> Bool
+  ) {
+    guard !isTesting else { return }
     logger.info("Koecho launched")
-    requestAccessibilityIfNeeded()
+    guard previewEnvironmentValue != "1" else { return }
+    let trusted = requestAccessibility()
+    logger.info("Accessibility trusted: \(trusted)")
   }
 
   static func makeInitialAppState(
@@ -61,10 +74,9 @@ struct KoechoApp: App {
     )
   }
 
-  private func requestAccessibilityIfNeeded() {
+  private static func requestAccessibility() -> Bool {
     let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-    let trusted = AXIsProcessTrustedWithOptions(options)
-    logger.info("Accessibility trusted: \(trusted)")
+    return AXIsProcessTrustedWithOptions(options)
   }
 
   var body: some Scene {

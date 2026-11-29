@@ -101,13 +101,9 @@
 
   アプリの挙動を保ったまま、通常 build と App tests のビルドで対象警告が0件になり、App tests と Package tests は合格した。履歴 UI テストのうち履歴リセットは再実行でもタイムアウトしたため、利用者の了承を得て「履歴保護の UI テストが操作の途中で止まる原因を調べる」に引き継いだ。
 
-- [ ] SwiftUI Preview の表示で権限ダイアログが出るかを確かめ、出るなら止める
+- [x] SwiftUI Preview で起動時のアクセシビリティ許可要求を止める
 
-  Xcode で `#Preview` を表示すると、Preview の表示役として DerivedData の Debug 版 Koecho（Bundle ID は通常版と同じ `com.ryotapoi.Koecho`）が起動する。2026-10-22 と 2026-11-27 の検証で起動を確認した。`Koecho/KoechoApp.swift` の `init` はテスト中以外は必ず `requestAccessibilityIfNeeded()` を呼ぶため、Preview の表示だけでアクセシビリティ許可のダイアログが出る可能性がある。ただし、Preview の起動で `init` が実際に呼ばれるか、本人が見たダイアログがこの起動によるものかは確認していない（時刻からの推定）。
-
-  まず、Settings などの Preview を表示し、Debug 版 Koecho の起動と許可ダイアログの有無を確かめる。出る場合は、Xcode が Preview 用の起動に渡す `XCODE_RUNNING_FOR_PREVIEWS=1` を見て、そのときは許可を求めないようにする。出ない場合は、確認結果を記録して完了とする。
-
-  対処した場合は、Preview を表示してもダイアログが出ないこと、Xcode からの通常実行と普段使いの起動では従来どおり許可を求めることを確認する。
+  修正前の Settings Preview で「デバイスの制御とデータへのアクセス」が表示され、拒否で閉じた。`XCODE_RUNNING_FOR_PREVIEWS=1` の起動時にアクセシビリティ許可要求を省く修正を入れた後、同じ Preview で Settings が描画され、ダイアログは出なかった。Preview 環境値が未設定または `0` の起動時には許可要求を呼ぶことを自動テストで確認した。
 
 ### 改善
 
