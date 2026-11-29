@@ -20,6 +20,7 @@ final class MockVoiceInputEngine: VoiceInputEngine {
 
   func stop() async {
     stopCallCount += 1
+    guard state != .stopping else { return }
     state = .stopping
     await onStop?()
     state = .idle

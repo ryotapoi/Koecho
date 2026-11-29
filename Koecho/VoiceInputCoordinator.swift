@@ -23,9 +23,18 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private var recognitionSwitchStop: RecognitionSwitchStop?
   private var pendingSpeechTarget: VoiceTarget?
 
+  @MainActor
   private final class RecognitionSwitchStop {
-    // The controller allows only one confirmation per panel round.
-    var confirmation: CheckedContinuation<Void, Never>?
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+      await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func finish() {
+      for waiter in waiters { waiter.resume() }
+      waiters.removeAll()
+    }
   }
 
   private var isInputSuspended: Bool { inputSuspension != nil }
@@ -121,7 +130,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     let id = lifecycleID
     isStoppingEngine = true
     if let switchStop {
-      await withCheckedContinuation { switchStop.confirmation = $0 }
+      await switchStop.wait()
     } else {
       await engine.stop()
     }
@@ -130,19 +139,14 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     isStoppingEngine = false
   }
 
-  private func beginRecognitionSwitchStop() -> RecognitionSwitchStop? {
-    guard recognitionSwitchStop == nil else { return nil }
+  private func stopForRecognitionSwitch() async {
     let stop = RecognitionSwitchStop()
     recognitionSwitchStop = stop
-    return stop
-  }
-
-  private func finishRecognitionSwitchStop(_ stop: RecognitionSwitchStop?) {
-    guard let stop else { return }
+    await engine.stop()
     if recognitionSwitchStop === stop {
       recognitionSwitchStop = nil
     }
-    stop.confirmation?.resume()
+    stop.finish()
   }
 
   func cancelEngine() {
@@ -156,13 +160,14 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     appState.voiceInputNotice = nil
     lifecycleID = UUID()
     let id = lifecycleID
-    let stop = beginRecognitionSwitchStop()
-    defer { finishRecognitionSwitchStop(stop) }
-    await engine.stop()
+    // Waiting for an earlier stop here would delay re-enabling with a replacement engine.
+    if recognitionSwitchStop == nil {
+      await stopForRecognitionSwitch()
+    }
     guard lifecycleID == id, !isInputSuspended, appState.isInputPanelVisible,
       appState.settings.voiceInput.isVoiceInputEnabled
     else { return }
-    textView?.clearVolatileText()
+    finalizeRemainingVolatile()
     if let textView {
       appState.setInputText(textView.finalizedString)
     }
@@ -178,11 +183,13 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     appState.voiceInputNotice = nil
     lifecycleID = UUID()
     let id = lifecycleID
-    let stop = beginRecognitionSwitchStop()
-    defer { finishRecognitionSwitchStop(stop) }
-    await engine.stop()
+    if let recognitionSwitchStop {
+      await recognitionSwitchStop.wait()
+    } else {
+      await stopForRecognitionSwitch()
+    }
     guard lifecycleID == id, !isInputSuspended, appState.isInputPanelVisible else { return }
-    textView?.clearVolatileText()
+    finalizeRemainingVolatile()
     if let textView {
       appState.setInputText(textView.finalizedString)
     }

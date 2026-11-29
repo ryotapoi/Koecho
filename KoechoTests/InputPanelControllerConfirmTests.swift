@@ -524,8 +524,169 @@ extension InputPanelControllerTests {
     ])
   }
 
-  @Test(arguments: [true, false], [true, false])
-  func confirmationWaitsForSpeechDuringRecognitionSwitch(changesLanguage: Bool, autoRun: Bool) async throws {
+  enum RecognitionSwitchFinal: CaseIterable {
+    case none, empty, complete
+
+    var text: String? {
+      switch self {
+      case .none: nil
+      case .empty: ""
+      case .complete: "whole phrase"
+      }
+    }
+  }
+
+  enum RecognitionSwitchEdit: CaseIterable {
+    case untouched, incorporated, edited, deleted
+  }
+
+  @Test(
+    arguments: [true, false],
+    RecognitionSwitchEdit.allCases.flatMap { edit in
+      RecognitionSwitchFinal.allCases.map { (edit: edit, result: $0) }
+    }
+  )
+  func recognitionSwitchFinishesBeforeConfirmation(
+    changesLanguage: Bool, speech: (edit: RecognitionSwitchEdit, result: RecognitionSwitchFinal)
+  ) async throws {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    let speechRange = NSRange(location: "before|".utf16.count, length: "draft".utf16.count)
+    view.setSelectedRange(NSRange(location: speechRange.location, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(view.string == "before|draftafter")
+
+    let finishStop = AsyncStream<Void>.makeStream()
+    defer { finishStop.continuation.finish() }
+    engine.onStop = {
+      for await _ in finishStop.stream { break }
+    }
+    let switchTask = Task.immediate { @MainActor in
+      if changesLanguage {
+        await ctx.controller.selectLanguage("en-US")
+      } else {
+        await ctx.controller.toggleVoiceInput()
+      }
+    }
+    try #require(engine.state == .stopping)
+    #expect(ctx.appState.inputText == "before|after")
+    #expect(view.volatileRange != nil)
+
+    switch speech.edit {
+    case .untouched:
+      engine.delegate?.voiceInput(didUpdateVolatile: "last draft")
+      #expect(view.string == "before|last draftafter")
+    case .incorporated:
+      let caret = NSRange(location: NSMaxRange(speechRange), length: 0)
+      view.setSelectedRanges([NSValue(range: caret)], affinity: .downstream, stillSelecting: false)
+    case .edited:
+      view.insertText("edited", replacementRange: speechRange)
+      view.setSelectedRange(NSRange(location: speechRange.location + "edited".utf16.count, length: 0))
+    case .deleted:
+      view.insertText("", replacementRange: speechRange)
+      view.setSelectedRange(NSRange(location: speechRange.location, length: 0))
+    }
+    if let final = speech.result.text {
+      engine.delegate?.voiceInput(didFinalize: final)
+    }
+    finishStop.continuation.finish()
+    await switchTask.value
+
+    let expected = switch (speech.edit, speech.result) {
+    case (.untouched, .none): "before|last draftafter"
+    case (.untouched, .empty), (.deleted, .none), (.deleted, .empty): "before|after"
+    case (.untouched, .complete), (.deleted, .complete): "before|whole phraseafter"
+    case (.incorporated, .none), (.incorporated, .empty): "before|draftafter"
+    case (.incorporated, .complete): "before|draftwhole phraseafter"
+    case (.edited, .none), (.edited, .empty): "before|editedafter"
+    case (.edited, .complete): "before|editedwhole phraseafter"
+    }
+    #expect(view.isEditable)
+    #expect(view.volatileRange == nil)
+    #expect(view.finalizedString == expected)
+    #expect(ctx.appState.inputText == expected)
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+    #expect(ctx.paster.pastedTexts == [expected])
+  }
+
+  @Test(arguments: [true, false], RecognitionSwitchFinal.allCases)
+  func disablingVoiceDuringLanguageSwitchSharesStop(
+    confirmsDuringStop: Bool, result: RecognitionSwitchFinal
+  ) async throws {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(view.string == "before|draftafter")
+
+    let finishStop = AsyncStream<Void>.makeStream()
+    defer { finishStop.continuation.finish() }
+    engine.onStop = {
+      for await _ in finishStop.stream { break }
+    }
+    let firstChange = Task.immediate { @MainActor in
+      await ctx.controller.selectLanguage("en-US")
+    }
+    try #require(engine.state == .stopping)
+
+    let disableVoice = Task.immediate { @MainActor in
+      await ctx.controller.toggleVoiceInput()
+    }
+    #expect(engine.stopCallCount == 1)
+    #expect(view.volatileRange != nil)
+    #expect(ctx.appState.inputText == "before|after")
+    let confirmationDuringStop = confirmsDuringStop ? ctx.controller.confirm() : nil
+    try #require(!confirmsDuringStop || confirmationDuringStop != nil)
+
+    engine.delegate?.voiceInput(didUpdateVolatile: "latest draft")
+    if let final = result.text {
+      engine.delegate?.voiceInput(didFinalize: final)
+    }
+    #expect(ctx.paster.pastedTexts.isEmpty)
+
+    finishStop.continuation.finish()
+    await firstChange.value
+    await disableVoice.value
+
+    let expected = switch result {
+    case .none: "before|latest draftafter"
+    case .empty: "before|after"
+    case .complete: "before|whole phraseafter"
+    }
+    if !confirmsDuringStop {
+      #expect(view.volatileRange == nil)
+      #expect(view.finalizedString == expected)
+      #expect(ctx.appState.inputText == expected)
+    }
+    #expect(ctx.controller.voiceCoordinator.engine === engine)
+    #expect(engine.state == .idle)
+    let confirmation = try #require(confirmationDuringStop ?? ctx.controller.confirm())
+    await confirmation.value
+    #expect(ctx.paster.pastedTexts == [expected])
+  }
+
+  @Test(
+    arguments: [true, false],
+    [true, false].flatMap { autoRun in
+      RecognitionSwitchFinal.allCases.map { (autoRun: autoRun, result: $0) }
+    }
+  )
+  func confirmationWaitsForSpeechDuringRecognitionSwitch(
+    changesLanguage: Bool, confirmation: (autoRun: Bool, result: RecognitionSwitchFinal)
+  ) async throws {
     var engines: [MockVoiceInputEngine] = []
     let ctx = makeController(makeEngine: {
       let engine = MockVoiceInputEngine()
@@ -533,7 +694,7 @@ extension InputPanelControllerTests {
       return engine
     })
     ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
-    if autoRun {
+    if confirmation.autoRun {
       let script = Script(name: "Upper", scriptPath: "tr a-z A-Z")
       ctx.appState.settings.script.scripts = [script]
       ctx.appState.settings.script.autoRunScriptId = script.id
@@ -542,19 +703,14 @@ extension InputPanelControllerTests {
     await Task.yield()
     let engine = try #require(engines.last)
     let textView = try #require(findVoiceInputTextView(in: ctx.controller))
-    textView.replaceText("hello")
-    ctx.appState.setInputText("hello")
-    ctx.controller.voiceCoordinator.handleCursorMoved(5)
-    engine.delegate?.voiceInput(didUpdateVolatile: " wor")
-    try #require(textView.string == "hello wor")
+    textView.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    textView.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(textView.string == "before|draftafter")
 
     let finishStop = AsyncStream<Void>.makeStream()
     defer { finishStop.continuation.finish() }
-    var isFirstStop = true
     engine.onStop = {
-      // SpeechAnalyzerEngine returns immediately from a second stop request.
-      guard isFirstStop else { return }
-      isFirstStop = false
       for await _ in finishStop.stream { break }
     }
     let engineCount = engines.count
@@ -570,14 +726,23 @@ extension InputPanelControllerTests {
     let confirmTask = try #require(ctx.controller.confirm())
     #expect(ctx.paster.pastedTexts.isEmpty)
     #expect(ctx.appState.isInputPanelVisible)
-    #expect(textView.string == "hello wor")
+    #expect(!textView.isEditable)
+    #expect(textView.string == "before|draftafter")
 
-    engine.delegate?.voiceInput(didFinalize: " world")
+    if let final = confirmation.result.text {
+      engine.delegate?.voiceInput(didFinalize: final)
+    }
+    #expect(ctx.paster.pastedTexts.isEmpty)
     finishStop.continuation.finish()
     await switchTask.value
     await confirmTask.value
 
-    let expected = autoRun ? "HELLO WORLD" : "hello world"
+    let body = switch confirmation.result {
+    case .none: "before|draftafter"
+    case .empty: "before|after"
+    case .complete: "before|whole phraseafter"
+    }
+    let expected = confirmation.autoRun ? body.uppercased() : body
     #expect(ctx.paster.pastedTexts == [expected])
     #expect(ctx.historyStore.entries.map(\.text) == [expected])
     #expect(!ctx.appState.isInputPanelVisible)
