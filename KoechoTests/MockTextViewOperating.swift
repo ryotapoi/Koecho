@@ -66,6 +66,12 @@ final class MockTextViewOperating: TextViewOperating {
     volatileRange = nil
   }
 
+  func retainVolatileTextForConfirmation() -> Int? {
+    guard let volatileRange else { return nil }
+    finalizeVolatileText()
+    return NSMaxRange(volatileRange)
+  }
+
   func forgetFinalizedVoicePreview() {}
 
   func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int? {

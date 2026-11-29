@@ -391,7 +391,8 @@ extension InputPanelControllerTests {
   enum ConfirmedSpeech: CaseIterable {
     case displayed, unseen, locallyFinalized, locallyFinalizedWithUnicodeReplacement
     case deleted, deletedAfterSelection, deletedThenRepeated
-    case deletedThenNewUtterance, previewWithoutFinalBeforeNewUtterance, noFinal
+    case deletedThenNewUtterance, previewWithoutFinalBeforeNewUtterance
+    case previewWithoutFinalBeforeEmptyUtterance, noFinal
   }
 
   @Test(arguments: ConfirmedSpeech.allCases)
@@ -449,6 +450,9 @@ extension InputPanelControllerTests {
       case .previewWithoutFinalBeforeNewUtterance:
         engine?.delegate?.voiceInputDidAdvancePastPreview()
         engine?.delegate?.voiceInput(didFinalize: " next")
+      case .previewWithoutFinalBeforeEmptyUtterance:
+        engine?.delegate?.voiceInputDidAdvancePastPreview()
+        engine?.delegate?.voiceInput(didFinalize: "")
       case .deletedThenNewUtterance:
         engine?.delegate?.voiceInputDidAdvancePastPreview()
         engine?.delegate?.voiceInput(didFinalize: "whole phrase")
@@ -463,7 +467,7 @@ extension InputPanelControllerTests {
 
     let expected = switch preview {
     case .deleted, .deletedAfterSelection: "before|after"
-    case .noFinal: "before|wholeafter"
+    case .noFinal, .previewWithoutFinalBeforeEmptyUtterance: "before|wholeafter"
     case .previewWithoutFinalBeforeNewUtterance: "before|whole nextafter"
     case .locallyFinalized: "updated|replacementafter"
     case .locallyFinalizedWithUnicodeReplacement: "éupdated|replacementafter"

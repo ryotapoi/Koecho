@@ -18,6 +18,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   private var finalizedVoicePreview: FinalizedVoicePreview?
 
   private enum FinalizedVoicePreview {
+    case retainedForConfirmation(NSRange)
     case intact(PendingVoicePreview)
     case edited
   }
@@ -159,11 +160,19 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   func finalizeVolatileText() {
-    guard let range = volatileRange else { return }
+    _ = finalizeVolatileText(retainingForConfirmation: false)
+  }
+
+  func retainVolatileTextForConfirmation() -> Int? {
+    finalizeVolatileText(retainingForConfirmation: true)
+  }
+
+  private func finalizeVolatileText(retainingForConfirmation: Bool) -> Int? {
+    guard let range = volatileRange else { return nil }
     let storage = textStorage!
     guard range.location + range.length <= storage.length else {
       volatileRange = nil
-      return
+      return nil
     }
 
     suppressCallbacks {
@@ -178,8 +187,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     }
 
     volatileRange = nil
-    finalizedVoicePreview = .intact(PendingVoicePreview(range: range))
+    finalizedVoicePreview = retainingForConfirmation
+      ? .retainedForConfirmation(range)
+      : .intact(PendingVoicePreview(range: range))
     onDisplayTextChanged?()
+    return NSMaxRange(range)
   }
 
   func forgetFinalizedVoicePreview() {
@@ -194,19 +206,20 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int? {
     defer { forgetFinalizedVoicePreview() }
-    guard !text.isEmpty else { return nil }
 
     let range: NSRange
-    switch finalizedVoicePreview {
-    case .edited:
+    switch (finalizedVoicePreview, text.isEmpty) {
+    case (.retainedForConfirmation(let previewRange), _):
+      range = previewRange
+    case (.edited, _), (_, true):
       return nil
-    case .intact(let preview):
+    case (.intact(let preview), false):
       guard let source = preview.sourceForConfirmation(
         with: text, in: string, reapplyingAutoReplacement: reapplyingAutoReplacement)
       else { return nil }
       if let restoredText = source.text { replaceText(restoredText) }
       range = source.range
-    case nil:
+    case (nil, false):
       range = NSRange(location: min(insertionPoint, (string as NSString).length), length: 0)
     }
     let insertedText = replaceWithFinalizedText(text, in: range)

@@ -41,13 +41,16 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     inputSuspension = (id, speech.map { (currentVoiceTarget, $0) })
     lifecycleID = UUID()
     restartTranscriberTask?.cancel()
-    if speech != .finalAndVolatile {
-      let confirmationPreview = speech == .finalOnly ? textView?.volatileRange : nil
-      finalizeRemainingVolatile()
-      if let confirmationPreview, let textView {
-        voiceInsertionPoint = NSMaxRange(confirmationPreview)
+    switch speech {
+    case .finalAndVolatile:
+      break
+    case .finalOnly:
+      if let textView, let insertionPoint = textView.retainVolatileTextForConfirmation() {
+        voiceInsertionPoint = insertionPoint
         appState.setInputText(textView.finalizedString)
       }
+    case nil:
+      finalizeRemainingVolatile()
     }
     return id
   }

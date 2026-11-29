@@ -18,6 +18,7 @@ protocol TextViewOperating: AnyObject {
   func setVolatileText(_ text: String, at position: Int)
   func clearVolatileText()
   func finalizeVolatileText()
+  func retainVolatileTextForConfirmation() -> Int?
   func forgetFinalizedVoicePreview()
   func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int?
   func showReplacementPreviews(_ matches: [ReplacementMatch])

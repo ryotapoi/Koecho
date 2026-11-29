@@ -10,6 +10,77 @@ import Testing
 // MARK: - confirm
 
 extension InputPanelControllerTests {
+  enum SpeechBeforeEmptyFinal: CaseIterable {
+    case untouched, incorporated, edited, deleted, noFinal
+  }
+
+  @Test(arguments: [false, true], SpeechBeforeEmptyFinal.allCases)
+  func confirmRespectsSpeechPreviewOnEmptyFinal(autoRun: Bool, speech: SpeechBeforeEmptyFinal) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let script = Script(name: "Prefix", scriptPath: "printf 'processed: '; cat")
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = autoRun ? script.id : nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    let speechRange = NSRange(location: "before|".utf16.count, length: "draft".utf16.count)
+    view.setSelectedRange(NSRange(location: speechRange.location, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(view.string == "before|draftafter")
+
+    switch speech {
+    case .untouched, .noFinal:
+      break
+    case .incorporated:
+      let caret = NSRange(location: NSMaxRange(speechRange), length: 0)
+      view.setSelectedRanges([NSValue(range: caret)], affinity: .downstream, stillSelecting: false)
+    case .edited:
+      view.insertText("edited", replacementRange: speechRange)
+    case .deleted:
+      view.insertText("", replacementRange: speechRange)
+    }
+
+    if speech != .noFinal {
+      engine.onStop = { [weak engine] in
+        engine?.delegate?.voiceInput(didFinalize: "")
+      }
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    let expected = switch speech {
+    case .untouched, .deleted: "before|after"
+    case .incorporated, .noFinal: "before|draftafter"
+    case .edited: "before|editedafter"
+    }
+    #expect(ctx.paster.pastedTexts == [autoRun ? "processed: \(expected)" : expected])
+  }
+
+  @Test(arguments: [false, true])
+  func confirmWithOnlyRetractedSpeechDoesNotPaste(autoRun: Bool) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let script = Script(name: "Prefix", scriptPath: "printf 'processed: '; cat")
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = autoRun ? script.id : nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(view.string == "draft")
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "")
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    #expect(ctx.paster.pastedTexts.isEmpty)
+    #expect(ctx.historyStore.entries.isEmpty)
+    #expect(!ctx.appState.isInputPanelVisible)
+  }
+
   @Test func confirmWithoutAutoRunKeepsDeletedSpeechOutOfPaste() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
