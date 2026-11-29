@@ -18,17 +18,19 @@ JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 INVARIANTS = """
 TypeOK SpeechPreserved PreviousRoundIsolated PasteTargetAtConfirm CancellationHonored
 ManualExcluded OneSend ScriptFixedAtConfirm
-EditingLocked RecognitionLocked ScriptSelectionLocked NoOpenDuringPaste SinglePendingOpen
+EditingLocked RecognitionLocked ScriptSelectionLocked NoOpenDuringPaste SinglePendingOpen ConfirmStopWaitsForSwitch
 """.split()
 PROPERTIES = """
 ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe DeferredOpenRecorded
 ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
+EmptyFinalRespectsEdits TypingKeepsShownPreview EditingFinalKeepsUserText
 """.split()
 
 # (fault, violated rule). Each run checks only the named rule.
 FAULTS = (
     ("lose-speech", "SpeechPreserved"),
     ("skip-switch-stop", "SpeechPreserved"),
+    ("skip-switch-stop", "ConfirmStopWaitsForSwitch"),
     ("stop-leaves-result-pending", "SpeechPreserved"),
     ("append-final-after-preview", "SpeechPreserved"),
     ("keep-committed-preview", "SpeechPreserved"),
@@ -37,6 +39,10 @@ FAULTS = (
     ("discard-stop-preview", "SpeechPreserved"),
     ("lose-ime", "SpeechPreserved"),
     ("restore-deleted-speech", "SpeechPreserved"),
+    ("keep-empty-final-preview", "EmptyFinalRespectsEdits"),
+    ("discard-empty-final-user-text", "EmptyFinalRespectsEdits"),
+    ("edit-leaves-preview-unowned", "TypingKeepsShownPreview"),
+    ("replace-user-text-on-editing-final", "EditingFinalKeepsUserText"),
     ("stale-paste-restore", "PreviousRoundIsolated"),
     ("stale-paste-target", "PreviousRoundTargetUnchanged"),
     ("late-script-writes", "PreviousRoundIsolated"),
@@ -84,11 +90,20 @@ WITNESSES = (
     ("ChangedTargetSent", 1, 1),
     ("DeletedSpeechConfirmed", 1, 1),
     ("SpeechUnavailable", 1, 1),
-    ("ConfirmStopReturnsFirst", 1, 1),
+    ("ConfirmWaitsForSwitchResult", 1, 1),
     ("SwitchStopLosesResult", 1, 1),
     ("DeletedPreviewThenFinal", 1, 1),
     ("PreviewThenFinal", 1, 1),
     ("PreviewKeptWithoutFinal", 1, 1),
+    ("PreviewKeptWithoutFinalWithScript", 1, 1),
+    ("EmptyFinalClearsPreviewWithoutScript", 1, 1),
+    ("EmptyFinalClearsPreviewWithScript", 1, 1),
+    ("EmptyFinalKeepsLocalPreview", 1, 1),
+    ("EmptyFinalKeepsEditedPreview", 1, 1),
+    ("EmptyFinalKeepsPreviewDeleted", 1, 1),
+    ("EmptyFinalKeepsTypedAndLocalText", 1, 1),
+    ("EditingFinalCollectedAfterLocal", 1, 1),
+    ("EditingFinalCollectedAfterEdit", 1, 1),
     ("FocusChangesAfterActivation", 1, 1),
     ("NoTargetKeepsEditor", 1, 1),
     ("KoechoUsesLatestExternal", 1, 1),
@@ -222,7 +237,8 @@ def run_suite(work, jar):
           invariants=("TypeOK",), properties=(CLIPBOARD_RULE,))
 
     action_rules = {"RetryRestoresBeforeScript", "AutoFailureSafe", "DeferredOpenRecorded",
-                    "ScriptOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace"}
+                    "ScriptOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace",
+                    "EmptyFinalRespectsEdits", "TypingKeepsShownPreview", "EditingFinalKeepsUserText"}
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
                         "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}
@@ -232,7 +248,7 @@ def run_suite(work, jar):
         else:
             kind = "action" if rule in action_rules else "temporal"
             options = dict(properties=(rule,), expected=(kind, rule))
-        label = f"fault-{fault}-{rule}" if fault == "late-script-writes" else f"fault-{fault}"
+        label = f"fault-{fault}-{rule}" if fault in {"late-script-writes", "skip-switch-stop"} else f"fault-{fault}"
         check(work, jar, label, "InputPanel", (2 if fault in two_round_faults else 1, 1),
               fault=fault, **options)
     for rounds in (1, 2):
