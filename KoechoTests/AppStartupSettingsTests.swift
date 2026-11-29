@@ -13,7 +13,10 @@ struct AppStartupSettingsTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let owner = try HostedTestDefaults(directory: directory, runID: "fixture-run")
     let other = try HostedTestDefaults(directory: directory, runID: "other-run")
-    defer { try? owner.cleanup(); try? other.cleanup() }
+    defer {
+      _ = try? owner.cleanup()
+      _ = try? other.cleanup()
+    }
     owner.defaults.set("owned", forKey: "sentinel")
     other.defaults.set("preserved", forKey: "sentinel")
     let record = try JSONDecoder().decode(HostedTestDefaults.Record.self, from: Data(contentsOf: owner.recordURL))

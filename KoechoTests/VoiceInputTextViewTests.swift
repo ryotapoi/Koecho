@@ -185,8 +185,22 @@ struct VoiceInputTextViewTests {
     #expect(textView.string == "こんにちは")
   }
 
-  @Test func addReplacementRuleCallbackWithSelectedText() {
+  @Test func addReplacementRuleCallbackWithSelectedText() throws {
+    #expect(try performAddReplacementRuleAction(clearingSelection: false) == "hello")
+  }
+
+  @Test func addReplacementRuleCallbackWithNoSelection() throws {
+    #expect(try performAddReplacementRuleAction(clearingSelection: true) == nil)
+  }
+
+  private func performAddReplacementRuleAction(clearingSelection: Bool) throws -> String? {
     let textView = makeTextView()
+    textView.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
+    let window = NSWindow(
+      contentRect: textView.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = textView
+    defer { window.contentView = nil }
+
     textView.string = "hello world"
     textView.setSelectedRange(NSRange(location: 0, length: 5))
 
@@ -195,24 +209,27 @@ struct VoiceInputTextViewTests {
       receivedPattern = pattern
     }
 
-    textView.perform(Selector(("addReplacementRuleFromMenu:")), with: nil)
-
-    #expect(receivedPattern == "hello")
-  }
-
-  @Test func addReplacementRuleCallbackWithNoSelection() {
-    let textView = makeTextView()
-    textView.string = "hello world"
-    textView.setSelectedRange(NSRange(location: 0, length: 0))
-
-    var receivedPattern: String?
-    textView.onAddReplacementRule = { pattern in
-      receivedPattern = pattern
+    let manager = try #require(textView.layoutManager)
+    let container = try #require(textView.textContainer)
+    manager.ensureLayout(for: container)
+    let glyph = manager.glyphRange(forCharacterRange: NSRange(location: 0, length: 1), actualCharacterRange: nil)
+    let rect = manager.boundingRect(forGlyphRange: glyph, in: container)
+    let point = textView.convert(NSPoint(
+      x: rect.midX + textView.textContainerOrigin.x,
+      y: rect.midY + textView.textContainerOrigin.y), to: nil)
+    let event = try #require(NSEvent.mouseEvent(
+      with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    let menu = try #require(textView.menu(for: event))
+    let item = try #require(menu.items.first {
+      $0.title == String(localized: "Add Replacement Rule\u{2026}")
+    })
+    let action = try #require(item.action)
+    if clearingSelection {
+      textView.setSelectedRange(NSRange(location: 0, length: 0))
     }
-
-    textView.perform(Selector(("addReplacementRuleFromMenu:")), with: nil)
-
-    #expect(receivedPattern == nil)
+    #expect(NSApp.sendAction(action, to: item.target, from: item))
+    return receivedPattern
   }
 
   // MARK: - Volatile text tests
@@ -501,23 +518,31 @@ struct VoiceInputTextViewTests {
   }
 
   @Test func caretStopRechecksSnapshotAndRejectsCancelledReservations() throws {
+    @MainActor
+    final class CurrentSnapshot {
+      var value: CaretReplacementPreview.Snapshot?
+
+      init(_ value: CaretReplacementPreview.Snapshot) {
+        self.value = value
+      }
+    }
+
     let preview = CaretReplacementPreview()
     let first = CaretReplacementPreview.Snapshot(
       text: "a", caret: 0, match: .init(range: NSRange(location: 0, length: 1), replacement: "long"))
-    var current: CaretReplacementPreview.Snapshot? = first
-    preview.update(first, current: { current }, onChange: {})
+    preview.update(first, current: { first }, onChange: {})
     let stale = try #require(preview.timer)
     preview.cancel()
     stale.fire()
     #expect(preview.displayed == nil)
-    preview.update(first, current: { current }, onChange: {})
-    current = nil
+    let current = CurrentSnapshot(first)
+    preview.update(first, current: { current.value }, onChange: {})
+    current.value = nil
     try #require(preview.timer).fire()
     #expect(preview.displayed == nil)
-    current = first
-    preview.update(first, current: { current }, onChange: {})
+    preview.update(first, current: { first }, onChange: {})
     let reservation = try #require(preview.timer)
-    preview.update(first, current: { current }, onChange: {})
+    preview.update(first, current: { first }, onChange: {})
     #expect(preview.timer === reservation)
     reservation.fire()
     #expect(preview.displayed?.label == "a → long")

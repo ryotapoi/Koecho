@@ -95,11 +95,11 @@
 
   [ADR 0038](../decisions/0038-preserve-repeated-speech.md) の表示再開条件を明記し、[編集中の音声モデル](../specs/input-panel/VoiceLocalFinalization.tla) に本文の保持、表示の待機、再開を記述した。[検証スキル](../.agents/skills/verify-formal-input-panel/SKILL.md) の手順でモデル、故障検出、到達例を一括検査できる。現行コードで再生成の成功後も表示を待ち続ける可能性は「形式検証 修正」に記録した。
 
-- [ ] ビルド時の既存の警告を解消する
+- [x] ビルド時の既存の警告を解消する
 
   通常 build と app tests のビルドで毎回約20件の警告が出ており、新しい警告が埋もれる。対象は `Koecho/Assets.xcassets` の `KoechoStatusItemColor`・`MenuBarIcon` の未割当 child、`KoechoUITests/HistoryLoadProtectionUITests.swift`（15件、main actor 分離などの並行性警告）、`KoechoTests/VoiceInputTextViewTests.swift`（4件）、`KoechoTests/AppStartupSettingsTests.swift`（2件）。2026-11-27 の `.tmp/verification/cli/candidate-navigation-build/build.log` と `candidate-navigation-app-tests/build.log` で確認した。
 
-  アプリの挙動は変えない。build と app tests のログに上記ファイルの警告が出ないこと、Package tests・App tests・UI tests が成功することを確認する。
+  アプリの挙動を保ったまま、通常 build と App tests のビルドで対象警告が0件になり、App tests と Package tests は合格した。履歴 UI テストのうち履歴リセットは再実行でもタイムアウトしたため、利用者の了承を得て「履歴保護の UI テストが操作の途中で止まる原因を調べる」に引き継いだ。
 
 - [ ] SwiftUI Preview の表示で権限ダイアログが出るかを確かめ、出るなら止める
 
@@ -110,6 +110,16 @@
   対処した場合は、Preview を表示してもダイアログが出ないこと、Xcode からの通常実行と普段使いの起動では従来どおり許可を求めることを確認する。
 
 ### 改善
+
+- [ ] 履歴保護の UI テストが操作の途中で止まる原因を調べる
+
+  ビルド警告修正後の初回実行では、[履歴保護の UI テスト](../KoechoUITests/HistoryLoadProtectionUITests.swift) 2件がいずれも起動時のダイアログの「OK」クリック中に1分でタイムアウトした。
+
+  空のデスクトップで再実行したところ、履歴と設定のエラーを一つのダイアログに表示するテストは合格した。履歴リセットのテストは、起動時のダイアログを閉じてメニューの「Settings...」をクリックした後、Settings ウィンドウの出現を待つ間に1分の実行制限に達した。
+
+  警告修正前の `ce2c547` では、エラーを一つにまとめるテストは起動時のダイアログの「OK」クリック中に1分でタイムアウトした。履歴リセットのテストはダイアログを閉じた後、「Settings...」が表示されクリックできる状態になるのを待つ判定で失敗した。
+
+  各テストが止まる条件を切り分け、実行環境、テスト手順、アプリの挙動のどこに原因があるかを確認する。観測結果に基づいて対応の要否と、必要なら修正する箇所を決めたら完了とする。
 
 - [ ] 以下の箇所を形式検証で仕様化するかを決める
 

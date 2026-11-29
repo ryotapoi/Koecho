@@ -11,7 +11,7 @@ final class HistoryLoadProtectionUITests: XCTestCase {
     )
   }
 
-  override func setUpWithError() throws {
+  override func setUp() async throws {
     continueAfterFailure = false
     fixtureHome = FileManager.default.temporaryDirectory
       .appendingPathComponent("koecho-history-ui-test-\(UUID().uuidString)")
@@ -29,8 +29,8 @@ final class HistoryLoadProtectionUITests: XCTestCase {
     app.launch()
   }
 
-  override func tearDownWithError() throws {
-    app.terminate()
+  override func tearDown() async throws {
+    app?.terminate()
     try? FileManager.default.removeItem(at: fixtureHome)
   }
 
