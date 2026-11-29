@@ -10,7 +10,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | 変更する箇所 | 照合する処理 |
 | --- | --- |
 | `Koecho/KoechoApp.swift`・`PanelLifecycleManager.swift`・`ForegroundApplications.swift` | `handleSingleTap`・`handleDoubleTap`・`togglePanel`・`show`・`clearState` の開閉と本文、`beginPanelRound`・`pasteTargetAtConfirm` の宛先 |
-| `Koecho/InputPanelController.swift` | `showPanel`・`confirm`・`completeConfirmation`・`finalizeVoiceInput`・`applyAutoRunScript`・`cancel`・`pasteAndRecord`・`restorePanelAfterPasteFailure`・`showPanelAfterTargetTermination`・`selectLanguage`・`toggleVoiceInput`・`configurePanelCallbacks` |
+| `Koecho/InputPanelController.swift` | `showPanel`・`confirm`・`completeConfirmation`・`finalizeVoiceInput`・`applyAutoRunScript`・`cancel`・`pasteAndRecord`・`restorePanelAfterPasteFailure`・`selectLanguage`・`toggleVoiceInput`・`configurePanelCallbacks` |
 | `Koecho/InputPanelContent.swift`・`InputPanelToolbar.swift`・`InputPanelScriptStrip.swift`・`PromptInputView.swift`・`VoiceInputTextEditor.swift`・`VoiceInputTextView.swift`・`ReplacementService.swift` | 本文の編集・変換・削除、ボタン、メニュー、追加入力、手動置換の受付 |
 | `Koecho/VoiceInputCoordinator.swift`・`Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift` | `stopEngine`・`switchEngine`・`disableEngine`・`suspendInput`・`finalizeRemainingVolatile`・`finishSuspension`・`resetState`・`voiceInput(didFinalize:)`・`voiceInput(didUpdateVolatile:)`・`handleCursorMoved`・`handleTextChanged`・`recordLocalFinalization`・`restartTranscriberIfNeeded`・エンジンの `stop`・`startResultTask`・`restartTranscriber` |
 | `Koecho/ScriptExecutionService.swift`・`Packages/KoechoKit/Sources/KoechoCore/ScriptRunner.swift` | `execute`・`runAutoScript`・`startExecution`・`cancelExecution`・`run` の終了・失敗・時間切れ |
