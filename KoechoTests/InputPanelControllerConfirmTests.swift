@@ -520,14 +520,72 @@ extension InputPanelControllerTests {
     #expect(paster.restoreClipboardCallCount == 1)
   }
 
+  @Test(arguments: [0, 3])
+  func successfulPasteOpensOnlyOneRequestedPanel(openRequestCount: Int) async throws {
+    let reader = MockSelectedTextReader()
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(selectedTextReader: reader, makeEngine: { engine })
+    let script = Script(name: "Upper", scriptPath: "tr a-z A-Z")
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = script.id
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    await Task.yield()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    let firstPID = ctx.foreground.applicationA.processIdentifier
+    let nextPID = ctx.foreground.applicationB.processIdentifier
+    let startsBeforePaste = engine.startCallCount
+    textView.replaceText("hello")
+    ctx.appState.setInputText("hello")
+    ctx.paster.suspendsPaste = true
+
+    let confirmation = try #require(ctx.controller.confirm())
+    await ctx.paster.waitForPasteStart()
+    reader.resultToReturn = SelectedTextResult(text: "next selection")
+    reader.onRead = { [historyStore = ctx.historyStore] in
+      #expect(historyStore.entries.map(\.text) == ["HELLO"])
+      #expect(textView.isEditable)
+    }
+    for _ in 0..<openRequestCount { ctx.controller.showPanel() }
+
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(!ctx.controller.panel.isVisible)
+    #expect(ctx.appState.inputText.isEmpty)
+    #expect(reader.readPIDs == [firstPID])
+    #expect(engine.startCallCount == startsBeforePaste)
+    #expect(ctx.historyStore.entries.isEmpty)
+    #expect(ctx.paster.pastedApplications.map(\.processIdentifier) == [firstPID])
+
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    ctx.paster.finishPaste()
+    await confirmation.value
+    await Task.yield()
+
+    #expect(ctx.paster.pastedApplications.map(\.processIdentifier) == [firstPID])
+    #expect(ctx.paster.pastedTexts == ["HELLO"])
+    #expect(ctx.historyStore.entries.map(\.text) == ["HELLO"])
+    let opened = openRequestCount > 0
+    #expect(ctx.appState.isInputPanelVisible == opened)
+    #expect(ctx.controller.panel.isVisible == opened)
+    #expect(reader.readPIDs == (opened ? [firstPID, nextPID] : [firstPID]))
+    #expect(engine.startCallCount == startsBeforePaste + (opened ? 1 : 0))
+    #expect(ctx.appState.inputText == (opened ? "next selection" : ""))
+    if opened {
+      #expect(textView.string == "next selection")
+      #expect(textView.isEditable)
+      #expect(engine.state == .listening)
+    }
+  }
+
   @Test(arguments: [ClipboardPasterError.accessibilityNotTrusted, .failedToCreateCGEvent])
   func pasteFailureReselectsTargetWithoutRestartingVoiceInput(error: ClipboardPasterError)
     async throws
   {
     let paster = MockPaster()
-    paster.errorToThrow = error
+    paster.suspendsPaste = true
     let engine = MockVoiceInputEngine()
-    let ctx = makeController(paster: paster, makeEngine: { engine })
+    let reader = MockSelectedTextReader()
+    let ctx = makeController(paster: paster, selectedTextReader: reader, makeEngine: { engine })
 
     ctx.controller.showPanel()
     await Task.yield()
@@ -537,13 +595,16 @@ extension InputPanelControllerTests {
     // transformed-text, target, retry, history, and cleanup contract.
     textView.replaceText("こんにちは")
     ctx.appState.setInputText("こんにちは")
-    paster.onPasteAttempt = {
-      ctx.foreground.activate(ctx.foreground.applicationB)
-      ctx.foreground.activate(.current)
-    }
-
-    await ctx.controller.confirm()?.value
-    paster.onPasteAttempt = nil
+    let confirmation = try #require(ctx.controller.confirm())
+    await paster.waitForPasteStart()
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    ctx.foreground.activate(.current)
+    ctx.controller.showPanel()
+    ctx.controller.showPanel()
+    #expect(!ctx.appState.isInputPanelVisible)
+    paster.errorToThrow = error
+    paster.finishPaste()
+    await confirmation.value
 
     #expect(ctx.appState.isInputPanelVisible)
     #expect(ctx.controller.panel.isVisible)
@@ -554,17 +615,23 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.lastContent == "こんにちは")
     #expect(paster.restoreClipboardCallCount == 1)
     #expect(engine.startCallCount == startCallCountBeforeFailure)
+    #expect(reader.readPIDs == [ctx.foreground.applicationA.processIdentifier])
 
     paster.errorToThrow = nil
-    await ctx.controller.confirm()?.value
+    paster.suspendsPaste = false
+    let retry = try #require(ctx.controller.confirm())
+    await retry.value
 
     #expect(paster.pastedTexts == ["こんにちは"])
     #expect(paster.pastedApplications.map(\.processIdentifier) == [
       ctx.foreground.applicationA.processIdentifier, ctx.foreground.applicationB.processIdentifier,
     ])
     #expect(ctx.appState.isInputPanelVisible == false)
+    #expect(!ctx.controller.panel.isVisible)
     #expect(ctx.appState.inputText == "")
     #expect(ctx.historyStore.entries.map(\.text) == ["こんにちは"])
+    #expect(reader.readPIDs == [ctx.foreground.applicationA.processIdentifier])
+    #expect(engine.startCallCount == startCallCountBeforeFailure)
   }
 
   @Test func accessibilityFailureRehydratesEditorForImmediateRetryWithoutRestartingVoiceInput()
@@ -642,34 +709,48 @@ extension InputPanelControllerTests {
     #expect(paster.pastedTexts == [isAutomatic ? "こんばんは" : "こんにちは"])
   }
 
-  @Test func terminatedTargetReopensEmptyPanelAndAllowsNewTarget() async {
+  @Test func terminatedTargetReopensEmptyPanelAndAllowsNewTarget() async throws {
     let paster = MockPaster()
-    paster.errorToThrow = ClipboardPasterError.targetAppTerminated
-    let ctx = makeController(paster: paster)
+    paster.suspendsPaste = true
+    let reader = MockSelectedTextReader()
+    let ctx = makeController(paster: paster, selectedTextReader: reader)
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
 
-    await ctx.controller.confirm()?.value
+    let confirmation = try #require(ctx.controller.confirm())
+    await paster.waitForPasteStart()
+    ctx.controller.showPanel()
+    #expect(!ctx.appState.isInputPanelVisible)
+    paster.errorToThrow = ClipboardPasterError.targetAppTerminated
+    paster.finishPaste()
+    await confirmation.value
 
     #expect(paster.restoreClipboardCallCount == 1)
     #expect(ctx.appState.lastContent == "hello")
     #expect(ctx.appState.isInputPanelVisible == true)
+    #expect(ctx.controller.panel.isVisible)
     #expect(ctx.appState.inputText == "")
     #expect(
       ctx.appState.errorMessage == String(localized: "Target application has been terminated."))
     #expect(ctx.historyStore.entries.isEmpty)
+    #expect(reader.readPIDs == [ctx.foreground.applicationA.processIdentifier])
 
     paster.errorToThrow = nil
+    paster.suspendsPaste = false
     ctx.foreground.activate(ctx.foreground.applicationB)
     ctx.appState.setInputText("next")
-    await ctx.controller.confirm()?.value
+    let retry = try #require(ctx.controller.confirm())
+    await retry.value
 
     #expect(paster.pastedApplications.map(\.processIdentifier) == [
       ctx.foreground.applicationA.processIdentifier, ctx.foreground.applicationB.processIdentifier,
     ])
     #expect(paster.pastedTexts == ["next"])
     #expect(ctx.historyStore.entries.map(\.text) == ["next"])
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(!ctx.controller.panel.isVisible)
+    #expect(reader.readPIDs == [ctx.foreground.applicationA.processIdentifier])
   }
 
   @Test func confirmWithEmptyTextActsAsCancel() async {

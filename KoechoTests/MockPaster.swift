@@ -23,13 +23,13 @@ final class MockPaster: Pasting {
     pastedDelays.append(pasteDelay)
     pastedApplications.append(application)
     onPasteAttempt?()
-    if let error = errorToThrow {
-      throw error
-    }
     pasteStartedWaiter?.resume()
     pasteStartedWaiter = nil
     if suspendsPaste {
       await withCheckedContinuation { pasteContinuation = $0 }
+    }
+    if let error = errorToThrow {
+      throw error
     }
     pastedTexts.append(text)
   }

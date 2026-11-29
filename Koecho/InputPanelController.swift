@@ -6,12 +6,17 @@ import os
 
 @MainActor @Observable
 final class InputPanelController {
+  private enum ConfirmationPaste {
+    case idle
+    case waiting(openRequested: Bool)
+  }
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "InputPanelController")
   private let appState: AppState
   private let foregroundApplications: ForegroundApplications
   private let paster: any Pasting
   private let historyStore: HistoryStore
-  @ObservationIgnored private var isPastingConfirmation = false
+  @ObservationIgnored private var confirmationPaste: ConfirmationPaste = .idle
   private var processingConfirmationID: UUID?
   var isProcessingConfirmation: Bool { processingConfirmationID != nil }
   @ObservationIgnored private var textView: VoiceInputTextView?
@@ -117,6 +122,11 @@ final class InputPanelController {
   // MARK: - Panel lifecycle
 
   func showPanel() {
+    if case .waiting = confirmationPaste {
+      confirmationPaste = .waiting(openRequested: true)
+      return
+    }
+
     if appState.isInputPanelVisible {
       logger.debug("Panel already visible, refocusing")
       panel.makeKeyAndOrderFront(nil)
@@ -153,7 +163,12 @@ final class InputPanelController {
     _ confirmationID: UUID, targetApp: NSRunningApplication, autoScript: Script?
   ) async {
     defer {
-      if processingConfirmationID == confirmationID { endConfirmation() }
+      if processingConfirmationID == confirmationID {
+        let finishedPaste = confirmationPaste
+        confirmationPaste = .idle
+        endConfirmation()
+        if case .waiting(openRequested: true) = finishedPaste { showPanel() }
+      }
     }
     appState.discardScriptUndo()
     if let textView, textView.hasMarkedText() {
@@ -253,9 +268,7 @@ final class InputPanelController {
   /// record history. On paste failure, restore the text and an error message
   /// unless the target terminated, in which case reopen an empty panel.
   private func pasteAndRecord(_ text: String, to targetApp: NSRunningApplication) async {
-    isPastingConfirmation = true
-    defer { isPastingConfirmation = false }
-
+    confirmationPaste = .waiting(openRequested: false)
     resetStateAndHidePanel()
 
     do {
@@ -271,6 +284,7 @@ final class InputPanelController {
       } else {
         restorePanelAfterPasteFailure(text: text, error: error)
       }
+      confirmationPaste = .idle
       logger.error("Paste failed: \(error)")
     }
   }
@@ -292,7 +306,7 @@ final class InputPanelController {
   }
 
   func cancel() {
-    guard appState.isInputPanelVisible, !isPastingConfirmation else {
+    guard appState.isInputPanelVisible, case .idle = confirmationPaste else {
       logger.debug("cancel() ignored (not visible or confirming)")
       return
     }
