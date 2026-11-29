@@ -1863,13 +1863,13 @@
         }
       }
     },
-    "Target application has been terminated." : {
+    "Paste target application has been terminated." : {
       "extractionState" : "manual",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "対象アプリケーションが終了しています。"
+            "value" : "貼り付け先アプリケーションが終了しています。"
           }
         }
       }

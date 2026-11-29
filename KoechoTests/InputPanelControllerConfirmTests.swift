@@ -647,7 +647,7 @@ extension InputPanelControllerTests {
     case .failedToCreateCGEvent:
       String(localized: "Failed to simulate paste keystroke.")
     case .targetAppTerminated:
-      String(localized: "Target application has been terminated.")
+      String(localized: "Paste target application has been terminated.")
     }
     #expect(ctx.appState.errorMessage == errorMessage)
 

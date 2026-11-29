@@ -593,7 +593,7 @@ final class InputPanelController {
           "Enable Koecho in System Settings > Privacy & Security > Accessibility, then retry. If it is already enabled, remove and add the current Koecho again. Restart Koecho only if the permission still does not take effect."
       )
     case ClipboardPasterError.targetAppTerminated:
-      String(localized: "Target application has been terminated.")
+      String(localized: "Paste target application has been terminated.")
     case ClipboardPasterError.failedToCreateCGEvent:
       String(localized: "Failed to simulate paste keystroke.")
     default:
