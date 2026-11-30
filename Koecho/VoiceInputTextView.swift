@@ -19,8 +19,13 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   private enum FinalizedVoicePreview {
     case retainedForConfirmation(NSRange)
-    case intact(PendingVoicePreview)
-    case edited
+    case local(PendingVoicePreview)
+    case untrackedEdit
+  }
+
+  var hasDeletedVoicePreview: Bool {
+    guard case .local(let preview) = finalizedVoicePreview else { return false }
+    return preview.isDeleted
   }
 
   /// Replacement preview data drawn as underlines in `draw(_:)`.
@@ -52,8 +57,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     clearReplacementPreviews()
     suppressCallbacks {
       clearVolatileText()
-      if finalizedVoicePreview != nil, !string.utf16.elementsEqual(text.utf16) {
-        finalizedVoicePreview = .edited
+      if finalizedVoicePreview != nil, !hasDeletedVoicePreview, !string.utf16.elementsEqual(text.utf16) {
+        finalizedVoicePreview = .untrackedEdit
       }
       string = text
     }
@@ -65,17 +70,19 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     clearReplacementPreviews()
     suppressCallbacks {
       clearVolatileText()
-      if case .intact(var preview) = finalizedVoicePreview, !string.utf16.elementsEqual(text.utf16) {
+      if case .local(var preview) = finalizedVoicePreview, !preview.isDeleted,
+        !string.utf16.elementsEqual(text.utf16)
+      {
         switch edits {
         case .automatic(let batches):
           preview.applyAutomaticReplacements(batches, in: string)
-          finalizedVoicePreview = .intact(preview)
+          finalizedVoicePreview = .local(preview)
         case .manual(let matches):
           for edit in matches.reversed() {
             trackUserEdit(in: edit.range, replacement: edit.replacement)
           }
         case nil:
-          finalizedVoicePreview = .edited
+          finalizedVoicePreview = .untrackedEdit
         }
       }
       string = text
@@ -189,7 +196,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     volatileRange = nil
     finalizedVoicePreview = retainingForConfirmation
       ? .retainedForConfirmation(range)
-      : .intact(PendingVoicePreview(range: range))
+      : .local(PendingVoicePreview(range: range))
     onDisplayTextChanged?()
     return NSMaxRange(range)
   }
@@ -199,9 +206,9 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   private func trackUserEdit(in range: NSRange, replacement: String) {
-    guard case .intact(var preview) = finalizedVoicePreview else { return }
-    finalizedVoicePreview = preview.applyUserEdit(ReplacementMatch(range: range, replacement: replacement))
-      ? .intact(preview) : .edited
+    guard case .local(var preview) = finalizedVoicePreview else { return }
+    preview.applyUserEdit(ReplacementMatch(range: range, replacement: replacement))
+    finalizedVoicePreview = .local(preview)
   }
 
   func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int? {
@@ -211,9 +218,9 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     switch (finalizedVoicePreview, text.isEmpty) {
     case (.retainedForConfirmation(let previewRange), _):
       range = previewRange
-    case (.edited, _), (_, true):
+    case (.untrackedEdit, _), (_, true):
       return nil
-    case (.intact(let preview), false):
+    case (.local(let preview), false):
       guard let source = preview.sourceForConfirmation(
         with: text, in: string, reapplyingAutoReplacement: reapplyingAutoReplacement)
       else { return nil }

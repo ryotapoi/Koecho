@@ -11,6 +11,7 @@ protocol TextViewOperating: AnyObject {
   var string: String { get }
   var finalizedString: String { get }
   var volatileRange: NSRange? { get }
+  var hasDeletedVoicePreview: Bool { get }
   func hasMarkedText() -> Bool
   func replaceText(_ text: String)
   func replaceText(_ text: String, selecting range: NSRange, applying edits: EditorReplacement?)

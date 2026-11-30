@@ -309,6 +309,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       return
     }
 
+    let deletedSwitchPreview = recognitionSwitchStop != nil && textView?.hasDeletedVoicePreview == true
     discardPendingSpeech()
 
     switch currentVoiceTarget {
@@ -325,7 +326,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
     clearLocalFinalizationState()
 
-    guard !text.isEmpty else {
+    guard !text.isEmpty, !deletedSwitchPreview else {
       if !isStoppingEngine { onReplacementInput?() }
       return
     }

@@ -7,29 +7,51 @@ struct PendingVoicePreview {
     case user(ReplacementMatch)
   }
 
+  private enum Origin {
+    case original
+    case automatic(text: String, voiceRange: NSRange, edits: [Edit])
+    case userEdited
+    case userDeleted
+  }
+
   private var displayedVoiceRange: NSRange
-  private var beforeAutomaticReplacement: (text: String, voiceRange: NSRange)?
-  private var edits: [Edit] = []
+  private var origin = Origin.original
+
+  var isDeleted: Bool {
+    if case .userDeleted = origin { return true }
+    return false
+  }
 
   init(range: NSRange) {
     displayedVoiceRange = range
   }
 
-  mutating func applyUserEdit(_ edit: ReplacementMatch) -> Bool {
-    guard !affectsVoice(edit.range) else { return false }
+  mutating func applyUserEdit(_ edit: ReplacementMatch) {
+    guard !isDeleted else { return }
+    let editsVoice = affectsVoice(edit.range)
+    let hadDisplayedVoice = displayedVoiceRange.length > 0
     updateDisplayedVoiceRange(for: edit)
-    if beforeAutomaticReplacement != nil { edits.append(.user(edit)) }
-    return true
+    if editsVoice {
+      origin = hadDisplayedVoice && displayedVoiceRange.length == 0 ? .userDeleted : .userEdited
+    } else if case .automatic(let text, let range, var edits) = origin {
+      edits.append(.user(edit))
+      origin = .automatic(text: text, voiceRange: range, edits: edits)
+    }
   }
 
   mutating func applyAutomaticReplacements(_ rules: [AppliedReplacementRule], in text: String) {
-    guard !rules.isEmpty else { return }
-    if beforeAutomaticReplacement == nil {
-      beforeAutomaticReplacement = (text, displayedVoiceRange)
-    }
+    guard !rules.isEmpty, !isDeleted else { return }
+    let previousRange = displayedVoiceRange
     for rule in rules {
-      edits.append(.automatic(rule))
       for edit in rule.matches.reversed() { updateDisplayedVoiceRange(for: edit) }
+    }
+    switch origin {
+    case .original:
+      origin = .automatic(text: text, voiceRange: previousRange, edits: rules.map(Edit.automatic))
+    case .automatic(let original, let range, let edits):
+      origin = .automatic(text: original, voiceRange: range, edits: edits + rules.map(Edit.automatic))
+    case .userEdited, .userDeleted:
+      break
     }
   }
 
@@ -50,11 +72,21 @@ struct PendingVoicePreview {
   func sourceForConfirmation(
     with final: String, in displayed: String, reapplyingAutoReplacement: Bool
   ) -> (text: String?, range: NSRange)? {
-    guard let start = beforeAutomaticReplacement else { return (nil, displayedVoiceRange) }
-    let original = start.text as NSString
-    guard NSMaxRange(start.voiceRange) <= original.length else { return nil }
-    let preview = original.substring(with: start.voiceRange)
-    var confirmation = ConfirmationSource(original: start.text, voice: start.voiceRange, final: final)
+    let originalText: String
+    let originalRange: NSRange
+    let edits: [Edit]
+    switch origin {
+    case .original:
+      return (nil, displayedVoiceRange)
+    case .automatic(let text, let voiceRange, let recordedEdits):
+      (originalText, originalRange, edits) = (text, voiceRange, recordedEdits)
+    case .userEdited, .userDeleted:
+      return nil
+    }
+    let original = originalText as NSString
+    guard NSMaxRange(originalRange) <= original.length else { return nil }
+    let preview = original.substring(with: originalRange)
+    var confirmation = ConfirmationSource(original: originalText, voice: originalRange, final: final)
     for edit in edits {
       let applied: Bool
       switch edit {

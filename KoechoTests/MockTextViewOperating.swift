@@ -8,6 +8,7 @@ final class MockTextViewOperating: TextViewOperating {
   var string: String = ""
   var finalizedString: String = ""
   var volatileRange: NSRange?
+  var hasDeletedVoicePreview: Bool { false }
 
   var markedText = false
   func hasMarkedText() -> Bool { markedText }

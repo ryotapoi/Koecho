@@ -536,20 +536,25 @@ extension InputPanelControllerTests {
     }
   }
 
-  enum RecognitionSwitchEdit: CaseIterable {
-    case untouched, incorporated, edited, deleted
+  enum RecognitionSwitchEdit {
+    case untouched, incorporated, edited, partiallyDeleted, deleted, deletedWithSurroundingText
+    case deletedInStepsAfterMoving, nextUtteranceAfterDeletion
   }
 
   @Test(
     arguments: [true, false],
-    RecognitionSwitchEdit.allCases.flatMap { edit in
+    [RecognitionSwitchEdit.untouched, .incorporated, .edited, .deleted].flatMap { edit in
       RecognitionSwitchFinal.allCases.map { (edit: edit, result: $0) }
+    } + [RecognitionSwitchEdit.partiallyDeleted, .deletedWithSurroundingText, .deletedInStepsAfterMoving,
+         .nextUtteranceAfterDeletion].map { edit in
+      (edit: edit, result: RecognitionSwitchFinal.complete)
     }
   )
   func recognitionSwitchFinishesBeforeConfirmation(
     changesLanguage: Bool, speech: (edit: RecognitionSwitchEdit, result: RecognitionSwitchFinal)
   ) async throws {
     let ctx = makeController()
+    ctx.controller.panel.animationBehavior = .none
     ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
     ctx.appState.settings.script.autoRunScriptId = nil
     ctx.controller.showPanel()
@@ -588,24 +593,55 @@ extension InputPanelControllerTests {
     case .edited:
       view.insertText("edited", replacementRange: speechRange)
       view.setSelectedRange(NSRange(location: speechRange.location + "edited".utf16.count, length: 0))
-    case .deleted:
+    case .partiallyDeleted:
+      view.setSelectedRange(NSRange(location: speechRange.location, length: 1))
+      view.deleteBackward(nil)
+      view.setSelectedRange(NSRange(location: speechRange.location, length: 0))
+      try #require(view.string == "before|raftafter")
+    case .deleted, .nextUtteranceAfterDeletion:
       view.insertText("", replacementRange: speechRange)
       view.setSelectedRange(NSRange(location: speechRange.location, length: 0))
+      try #require(view.string == "before|after")
+    case .deletedWithSurroundingText:
+      view.setSelectedRange(NSRange(location: speechRange.location - 1, length: speechRange.length + 2))
+      view.deleteBackward(nil)
+      view.setSelectedRange(NSRange(location: speechRange.location - 1, length: 0))
+      try #require(view.string == "beforefter")
+    case .deletedInStepsAfterMoving:
+      view.insertText("X", replacementRange: NSRange(location: 0, length: 0))
+      let movedStart = speechRange.location + 1
+      view.setSelectedRange(NSRange(location: movedStart, length: 2))
+      view.deleteBackward(nil)
+      try #require(view.string == "Xbefore|aftafter")
+      view.setSelectedRange(NSRange(location: movedStart, length: speechRange.length - 2))
+      view.deleteBackward(nil)
+      view.insertText("typed", replacementRange: NSRange(location: movedStart, length: 0))
+      try #require(view.string == "Xbefore|typedafter")
     }
     if let final = speech.result.text {
-      engine.delegate?.voiceInput(didFinalize: final)
+      if speech.edit == .nextUtteranceAfterDeletion {
+        engine.delegate?.voiceInputDidAdvancePastPreview()
+      }
+      let finalText = speech.edit == .nextUtteranceAfterDeletion && speech.result == .complete ? "draft" : final
+      engine.delegate?.voiceInput(didFinalize: finalText)
     }
     finishStop.continuation.finish()
     await switchTask.value
 
     let expected = switch (speech.edit, speech.result) {
     case (.untouched, .none): "before|last draftafter"
-    case (.untouched, .empty), (.deleted, .none), (.deleted, .empty): "before|after"
-    case (.untouched, .complete), (.deleted, .complete): "before|whole phraseafter"
+    case (.untouched, .empty), (.deleted, _), (.nextUtteranceAfterDeletion, .none),
+      (.nextUtteranceAfterDeletion, .empty): "before|after"
+    case (.untouched, .complete): "before|whole phraseafter"
+    case (.nextUtteranceAfterDeletion, .complete): "before|draftafter"
+    case (.deletedWithSurroundingText, _): "beforefter"
+    case (.deletedInStepsAfterMoving, _): "Xbefore|typedafter"
     case (.incorporated, .none), (.incorporated, .empty): "before|draftafter"
     case (.incorporated, .complete): "before|draftwhole phraseafter"
     case (.edited, .none), (.edited, .empty): "before|editedafter"
     case (.edited, .complete): "before|editedwhole phraseafter"
+    case (.partiallyDeleted, .none), (.partiallyDeleted, .empty): "before|raftafter"
+    case (.partiallyDeleted, .complete): "before|whole phraseraftafter"
     }
     #expect(view.isEditable)
     #expect(view.volatileRange == nil)
