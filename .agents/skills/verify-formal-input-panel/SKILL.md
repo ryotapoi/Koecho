@@ -77,7 +77,13 @@ scripts/verify.py app-tests --run formal-panel-confirm --only 'KoechoTests/Input
 scripts/verify.py app-tests --run formal-voice-restart --only 'KoechoTests/VoiceInputCoordinatorTests/restartTranscriberSuccessAllowsRepeatedVolatileSpeech()'
 ```
 
-製品コードとの完全な一致を確認済みとする commit はまだない。比較の起点はパネル・クリップボードで `b7b4b673a3dba36d653752bb01ffc64907fab227`、本文編集中の音声で `01eb0ad4ef35949b1294436490b44144d4e614b4`。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。
+検査の前提と限界の範囲で、下記の不一致を除いて3モデルの動作が製品コードと一致することを確認した commit は `95085b536dbddaa7fb9d96c2d1007bf6a46fcd27`。今回の照合で差分を調べた起点はパネル・クリップボードで `b7b4b673a3dba36d653752bb01ffc64907fab227`、本文編集中の音声で `01eb0ad4ef35949b1294436490b44144d4e614b4`。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。
+
+## 照合で確認した不一致
+
+- 認識切替の停止中に手動スクリプトを受け付けると、現行のアプリは先行停止を待たず実行を始める。スクリプトが先に終わった場合、旧認識器の結果が本文へ入る経路がある。モデルは先行停止を待つ。 [手動スクリプトが進行中の認識停止を待つ](../../../backlog/backlog.md#改善)
+- 通常の本文編集中に途中表示を全削除した直後、旧認識器の結果の受け付けが終わる前に同じ音声区間の確定結果が届くと、現行のアプリは結果を本文に挿入する。モデルは削除を保持する。実際の認識器でこの通知順が起きるかは未確認。 [通常の本文編集中も、削除した発話を同じ区間の確定結果で戻さない](../../../backlog/backlog.md#改善)
+- 手動スクリプト中、現行のアプリは音声入力・言語のショートカットと自動スクリプトの選択を受け付ける。モデルはこの間の変更を扱わない。 [手動スクリプト中に受け付ける操作をモデルとそろえる](../../../backlog/backlog.md#改善)
 
 ## 検査の前提と限界
 

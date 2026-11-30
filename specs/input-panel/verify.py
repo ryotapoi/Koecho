@@ -24,6 +24,7 @@ PROPERTIES = """
 ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe DeferredOpenRecorded
 ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
 EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview EditingFinalKeepsUserText
+ManualCapturesInput ManualStartsAfterStop ManualFailureKeepsInput
 """.split()
 
 # (fault, violated rule). Each run checks only the named rule.
@@ -56,6 +57,11 @@ FAULTS = (
     ("esc-only-prompt", "CancellationHonored"),
     ("cancel-after-close", "CancellationHonored"),
     ("manual-during-confirm", "ManualExcluded"),
+    ("manual-skips-preview-capture", "ManualCapturesInput"),
+    ("manual-starts-before-stop", "ManualStartsAfterStop"),
+    ("manual-skips-switch-stop", "ManualStartsAfterStop"),
+    ("manual-drops-input-on-failure", "ManualFailureKeepsInput"),
+    ("manual-accepts-old-speech", "SpeechOwnedByRound"),
     ("restore-processed-body", "RetryRestoresBeforeScript"),
     ("empty-on-target-exit", "RetryRestoresBeforeScript"),
     ("double-send", "OneSend"),
@@ -100,6 +106,11 @@ WITNESSES = (
     ("SwitchReceivesEmptyWhileWaiting", 1, 1),
     ("SwitchFinishesWithEmpty", 1, 1),
     ("SwitchFinishesWithFinalText", 1, 1),
+    ("ManualPreviewCapturedBeforeStop", 1, 1),
+    ("ManualIgnoresSpeechWhileStopping", 1, 1),
+    ("ManualScriptStartsWithCapturedPreview", 1, 1),
+    ("ManualFailureRestoresPreview", 1, 1),
+    ("ManualTimeoutRestoresPreview", 1, 1),
     ("DeletedPreviewThenFinal", 1, 1),
     ("PreviewThenFinal", 1, 1),
     ("PreviewKeptWithoutFinal", 1, 1),
@@ -245,9 +256,10 @@ def run_suite(work, jar):
           invariants=("TypeOK",), properties=(CLIPBOARD_RULE,))
 
     action_rules = {"RetryRestoresBeforeScript", "AutoFailureSafe", "DeferredOpenRecorded",
-                    "ScriptOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace",
+                    "ScriptOwnedByRound", "SpeechOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace",
                     "EmptyFinalRespectsEdits", "SwitchStopKeepsShownPreview",
-                    "TypingKeepsShownPreview", "EditingFinalKeepsUserText"}
+                    "TypingKeepsShownPreview", "EditingFinalKeepsUserText",
+                    "ManualCapturesInput", "ManualStartsAfterStop", "ManualFailureKeepsInput"}
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
                         "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}
@@ -258,7 +270,8 @@ def run_suite(work, jar):
             kind = "action" if rule in action_rules else "temporal"
             options = dict(properties=(rule,), expected=(kind, rule))
         label = f"fault-{fault}-{rule}" if fault in {"late-script-writes", "skip-switch-stop"} else f"fault-{fault}"
-        check(work, jar, label, "InputPanel", (2 if fault in two_round_faults else 1, 1),
+        bounds = (1, 1, 3) if fault == "manual-skips-switch-stop" else (2 if fault in two_round_faults else 1, 1)
+        check(work, jar, label, "InputPanel", bounds,
               fault=fault, **options)
     for rounds in (1, 2):
         check(work, jar, f"fault-late-speech-retagged-{rounds}-rounds", "InputPanel", (rounds, 1),
@@ -272,6 +285,10 @@ def run_suite(work, jar):
         check(work, jar, f"reach-{witness}", "InputPanel", (rounds, attempts), witness=witness)
     check(work, jar, "reach-SpeechAndImeWithAuto", "InputPanel", (1, 1, 3),
           witness="SpeechAndImeWithAuto")
+    check(work, jar, "reach-ManualWaitsDuringRecognitionSwitch", "InputPanel", (1, 1, 3),
+          witness="ManualWaitsDuringRecognitionSwitch")
+    check(work, jar, "reach-ManualStartsAfterVoiceOffStop", "InputPanel", (1, 1, 3),
+          witness="ManualStartsAfterVoiceOffStop")
     for witness in CLIPBOARD_WITNESSES:
         check(work, jar, f"reach-{witness}", "Pasteboard", (2, 2), witness=witness)
 

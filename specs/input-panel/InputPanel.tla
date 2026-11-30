@@ -267,8 +267,22 @@ StartManual ==
   /\ Phase = "editing" \/ (Phase = "stopping" /\ Fault = "manual-during-confirm")
   /\ CanSampleInput
   /\ p.job = NoJob
-  /\ p' = [p EXCEPT !.panel.inputActions = @ + 1, !.panel.phase = IF Phase = "editing" THEN "manual" ELSE Phase,
-                    !.job = [owner |-> p.panel.round, kind |-> "manual"]]
+  /\ LET captured == IF Phase = "editing" /\ Fault # "manual-skips-preview-capture" THEN CommitPreview(p) ELSE p
+     IN p' = [captured EXCEPT !.panel.inputActions = @ + 1,
+               !.panel.phase = CASE Phase # "editing" -> Phase
+                                   [] Fault = "manual-starts-before-stop" -> "manual"
+                                   [] OTHER -> "manual-stopping",
+               !.panel.speech = IF Phase = "editing" /\ @ = "pending" THEN "manual-discarded" ELSE @,
+               !.staleSpeech = IF Phase = "editing" /\ p.panel.speech = "pending" THEN @ \cup {p.panel.round} ELSE @,
+               !.panel.error = "none",
+               !.job = [owner |-> p.panel.round, kind |-> "manual"]]
+
+\* ScriptExecutionService launches the process only after the speech stop.
+FinishManualStop ==
+  /\ Phase = "manual-stopping"
+  /\ (~p.switchWaiting \/ (Fault = "manual-skips-switch-stop"
+                          /\ p.panel.speech = "manual-discarded" /\ p.panel.preview = "committed"))
+  /\ p' = [p EXCEPT !.panel.phase = "manual"]
 
 \* ScriptExecutionService.execute, VoiceInputCoordinator.finishSuspension and ScriptRunner.run.
 FinishManual ==
@@ -277,7 +291,9 @@ FinishManual ==
   /\ \E outcome \in {"success", "failure", "timeout"}:
        p' = [p EXCEPT !.panel.phase = "editing", !.panel.prompt = FALSE,
                       !.panel.error = IF outcome = "success" THEN "none" ELSE outcome,
-                      !.panel.body = IF outcome = "success" THEN ManualOutput(@, p.job) ELSE @,
+                      !.panel.body = CASE outcome = "success" -> ManualOutput(@, p.job)
+                                      [] Fault = "manual-drops-input-on-failure" -> WithoutKind(@, "voice-preview")
+                                      [] OTHER -> @,
                       !.job = NoJob]
 
 \* ScriptExecutionService execution identity and applyAutoRunScript confirmation identity.
@@ -301,6 +317,9 @@ LateSpeech ==
     LET consumed == [p EXCEPT !.staleSpeech = @ \ {owner}]
     IN p' =
       CASE Fault = "late-speech-writes" /\ Phase = "editing" /\ p.panel.round # owner ->
+             [consumed EXCEPT !.panel.body = Append(@, Word(owner, "voice"))]
+        [] Fault = "manual-accepts-old-speech" /\ Phase = "editing" /\ p.panel.round = owner
+             /\ p.panel.speech = "manual-discarded" ->
              [consumed EXCEPT !.panel.body = Append(@, Word(owner, "voice"))]
         [] Fault = "late-speech-retagged"
              /\ ((MaxRounds = 1 /\ Phase = "closed") \/ p.panel.round # owner) ->
@@ -335,7 +354,7 @@ Confirm ==
 
 \* InputPanelController.cancel/dismissAsEmptyConfirm and configurePanelCallbacks.
 Escape ==
-  /\ Phase \in {"editing", "stopping", "manual", "auto"}
+  /\ Phase \in {"editing", "stopping", "manual-stopping", "manual", "auto"}
      \/ (Fault = "cancel-after-close" /\ Phase = "pasting")
   /\ IF p.panel.prompt /\ (Phase = "editing" \/ (Fault = "esc-only-prompt" /\ Phase = "stopping"))
        THEN p' = [p EXCEPT !.panel.prompt = FALSE,
@@ -344,7 +363,7 @@ Escape ==
                     !.panel.phase = "closed", !.panel.body = <<>>, !.panel.prompt = FALSE,
                     !.panel.lastExternal = NoDestination, !.switchWaiting = FALSE,
                     !.staleSpeech = IF p.panel.speech = "pending" THEN @ \cup {p.panel.round} ELSE @,
-                    !.staleJobs = IF p.job = NoJob THEN @ ELSE @ \cup {p.job},
+                    !.staleJobs = IF p.job = NoJob \/ Phase = "manual-stopping" THEN @ ELSE @ \cup {p.job},
                     !.job = NoJob, !.paste = NoPaste,
                     !.confirmation.escaped = (Confirming \/ Phase = "pasting"),
                     !.confirmation.acceptedTarget = IF Phase = "pasting" THEN @ ELSE "none",
@@ -461,13 +480,13 @@ DropDeferred ==
 Next ==
   \/ OpenWithHotkey \/ HotkeyDuringPaste \/ ChangeForeground \/ Edit \/ MarkJapanese
   \/ Speak \/ ProtectPreview \/ DeliverSpeech \/ DeleteSpeech \/ ChangeRecognition \/ FinishSwitch \/ FinishConfirmStop
-  \/ SelectScript \/ ShowPrompt \/ StartManual \/ FinishManual \/ LateScript \/ LateSpeech
+  \/ SelectScript \/ ShowPrompt \/ StartManual \/ FinishManualStop \/ FinishManual \/ LateScript \/ LateSpeech
   \/ NoTarget \/ Confirm \/ Escape \/ Collect \/ FinishAuto \/ ActivatePasteTarget
   \/ SendPaste \/ FinishPaste \/ OpenDeferred \/ DropDeferred
 
 Spec == Init /\ [][Next]_p
         /\ WF_p(FinishSwitch) /\ WF_p(FinishConfirmStop) /\ WF_p(Collect)
-        /\ WF_p(FinishManual) /\ WF_p(FinishAuto) /\ WF_p(FinishPaste)
+        /\ WF_p(FinishManualStop) /\ WF_p(FinishManual) /\ WF_p(FinishAuto) /\ WF_p(FinishPaste)
         /\ WF_p(OpenDeferred)
 
 \* Check the editor, recipient and lifecycle transitions independently of
@@ -477,7 +496,7 @@ TypeOK ==
   /\ p.panel.attempt \in 0..MaxAttempts
   /\ p.panel.inputActions \in 0..MaxInputActions
   /\ \A i \in 1..Len(p.panel.body): p.panel.body[i].kind \in Words
-  /\ p.panel.phase \in {"closed", "editing", "manual", "stopping", "auto", "pasting"}
+  /\ p.panel.phase \in {"closed", "editing", "manual-stopping", "manual", "stopping", "auto", "pasting"}
   /\ p.script \in Scripts
   /\ p.front \in FrontApps
   /\ p.confirmation.acceptedTarget \in Apps \cup {"none"}
@@ -486,6 +505,24 @@ TypeOK ==
   /\ p.paste.activatedTo \in Apps \cup {"none"}
 
 ConfirmStopWaitsForSwitch == Confirming /\ p.confirmation.stopped => ~p.switchWaiting
+
+ManualStartsAfterStop == [] [
+  (Phase # "manual" /\ p'.panel.phase = "manual") =>
+    (Phase = "manual-stopping" /\ ~p.switchWaiting)
+]_p
+
+ManualCapturesInput == [] [
+  (Phase = "editing" /\ p'.panel.phase = "manual-stopping") =>
+    IF p.panel.preview = "shown"
+    THEN /\ p'.panel.preview = "committed"
+         /\ p'.panel.body = Append(p.panel.body, Word(p.panel.round, "voice-preview"))
+    ELSE UNCHANGED <<p.panel.body, p.panel.preview>>
+]_p
+
+ManualFailureKeepsInput == [] [
+  (Phase = "manual" /\ p'.panel.phase = "editing" /\ p'.panel.error \in {"failure", "timeout"}) =>
+    UNCHANGED p.panel.body
+]_p
 
 \* ① Collect only resolved recognition. Keep each utterance once, use the
 \* complete final result in place of any committed preview, and honor deletion.
@@ -659,6 +696,19 @@ SwitchOverlapsConfirm == Phase = "stopping" /\ p.switchWaiting
 CancelWithPrompt == p.confirmation.escapedWithPrompt
 AutoRunning == Phase = "auto"
 AutoTimeout == Phase = "editing" /\ p.confirmation.autoOutcome = "timeout"
+ManualHasCapturedPreview == p.panel.speech = "manual-discarded" /\ p.panel.preview = "committed"
+                             /\ p.panel.body = <<Word(p.panel.round, "typed"), Word(p.panel.round, "voice-preview")>>
+ManualPreviewCapturedBeforeStop == Phase = "manual-stopping" /\ ManualHasCapturedPreview
+                                    /\ p.panel.round \in p.staleSpeech
+ManualIgnoresSpeechWhileStopping == Phase = "manual-stopping" /\ ManualHasCapturedPreview
+                                     /\ p.panel.round \notin p.staleSpeech
+ManualScriptStartsWithCapturedPreview == Phase = "manual" /\ ManualHasCapturedPreview
+ManualFailureRestoresPreview == Phase = "editing" /\ ManualHasCapturedPreview /\ p.panel.error = "failure"
+                                 /\ p.panel.round \in p.staleSpeech
+ManualTimeoutRestoresPreview == Phase = "editing" /\ ManualHasCapturedPreview /\ p.panel.error = "timeout"
+ManualWaitsDuringRecognitionSwitch == ManualPreviewCapturedBeforeStop /\ p.switchWaiting
+ManualStartsAfterVoiceOffStop == Phase = "manual" /\ ~p.switchWaiting /\ ~p.voice
+                                 /\ p.panel.recognitionChanged /\ ManualHasCapturedPreview
 OldScriptCanReturn == p.job # NoJob /\
   (\E job \in p.staleJobs: p.panel.round > job.owner)
 SpeechCanReturnAfterCancel == Phase = "closed" /\ p.panel.round \in p.staleSpeech
