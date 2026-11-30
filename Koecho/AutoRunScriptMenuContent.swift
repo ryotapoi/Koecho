@@ -40,7 +40,7 @@ struct AutoRunScriptMenuContent: View {
   var titleOnly = Script(name: "Title only", scriptPath: "title.sh")
   titleOnly.display = .init(name: "Title only", symbolName: "")
   settings.scripts = [both, symbolOnly, titleOnly]
-  return Menu("Auto-run") {
+  return Menu("Auto-run" as String) {
     AutoRunScriptMenuContent(scriptSettings: settings)
   }
   .frame(width: 200, height: 100)

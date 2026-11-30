@@ -4,9 +4,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
+import shutil
 import signal
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -197,9 +200,88 @@ def app_list(path):
     return tests
 
 
+CATALOG = ROOT / 'Koecho/Localizable.xcstrings'
+
+
+def derived_data():
+    workspace = ROOT / 'Koecho.xcodeproj'
+    for info in (Path.home() / 'Library/Developer/Xcode/DerivedData').glob('Koecho-*/info.plist'):
+        with info.open('rb') as file:
+            if Path(plistlib.load(file).get('WorkspacePath', '')).resolve() == workspace:
+                return info.parent
+    raise RuntimeError(f'No DerivedData for {workspace}; build first')
+
+
+def app_stringsdata(directory):
+    sources = {path.stem for path in (ROOT / 'Koecho').rglob('*.swift')}
+    objects = directory / 'Build/Intermediates.noindex/Koecho.build/Debug/Koecho.build/Objects-normal'
+    # Objects of deleted sources outlive them and would keep their strings from turning stale.
+    return sorted(path for path in objects.glob('*/*.stringsdata')
+                  if path.stem in sources or path.stem.startswith(('Generated', 'Extracted')))
+
+
+def xcode_json(value, indent=''):
+    inner = indent + '  '
+    if isinstance(value, dict):
+        rows = [inner + json.dumps(k, ensure_ascii=False) + ' : ' + xcode_json(v, inner) for k, v in value.items()]
+        return '{\n' + ',\n'.join(rows) + '\n' + indent + '}'
+    return json.dumps(value, ensure_ascii=False)
+
+
+def xcode_catalog_text(catalog):
+    order = subprocess.run(['xcrun', 'swift', str(ROOT / 'scripts/xcstrings_key_order.swift')],
+                           input=json.dumps(list(catalog['strings'])), check=True, capture_output=True,
+                           text=True, timeout=300).stdout
+    strings = {key: catalog['strings'][key] for key in json.loads(order)}
+    return xcode_json({**catalog, 'strings': strings})
+
+
+def catalog_problems(before, after):
+    strings = after['strings']
+    old, new = set(before['strings']), set(strings)
+    problems = {
+        'added': sorted(new - old),
+        'removed': sorted(old - new),
+        'changed': sorted(k for k in old & new if before['strings'][k] != strings[k]),
+        'stale': sorted(k for k, v in strings.items() if v.get('extractionState') == 'stale'),
+        'untranslated': sorted(k for k, v in strings.items() if v.get('shouldTranslate', True)
+                               and 'ja' not in v.get('localizations', {})),
+    }
+    return {key: value for key, value in problems.items() if value}
+
+
+def check_catalog():
+    """Rewrite the catalog as an Xcode build would, then require it unchanged, translated and free of stale keys.
+
+    Xcode rewrites the file only when its content changes, so formatting alone is not a problem.
+    """
+    files = app_stringsdata(derived_data())
+    if not files:
+        raise RuntimeError('No stringsdata for the Koecho target; build first')
+    text = CATALOG.read_text()
+    with tempfile.TemporaryDirectory() as directory:
+        synced = Path(directory) / CATALOG.name
+        shutil.copyfile(CATALOG, synced)
+        command = ['xcrun', 'xcstringstool', 'sync', str(synced)]
+        for path in files:
+            command.extend(['--stringsdata', str(path)])
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=120)
+        after = json.loads(synced.read_text())
+    problems = catalog_problems(json.loads(text), after)
+    if json.loads(text) != after:
+        CATALOG.write_text(xcode_catalog_text(after))
+    result = {'catalog': str(CATALOG.relative_to(ROOT)), 'success': not problems}
+    if problems:
+        result['problems'] = problems
+        result['fix'] = ('Localizable.xcstrings now holds what an Xcode build writes. Delete stale keys, add ja to '
+                         'untranslated keys (or set shouldTranslate to false), rerun until it passes, and commit '
+                         'the catalog with the change that altered the strings.')
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['build', 'app-tests', 'app-list', 'package-tests',
+    parser.add_argument('action', choices=['build', 'strings', 'app-tests', 'app-list', 'package-tests',
                                          'package-list', 'results', 'log', 'cleanup-hosted-defaults'])
     parser.add_argument('--record', type=Path, action='append', default=[])
     parser.add_argument('--run')
@@ -220,6 +302,10 @@ def main():
     if ns.action == 'results':
         print(json.dumps(xcresult(ns.path, 'test-details' if ns.test_id else 'summary', ns.test_id), indent=2))
         return
+    if ns.action == 'strings':
+        result = check_catalog()
+        print(json.dumps(result, indent=2))
+        raise SystemExit(0 if result['success'] else 1)
     if ns.action == 'log':
         matches = [(n, line.rstrip()) for n, line in enumerate(ns.path.open(), 1)
                    if re.search(ns.pattern, line, re.IGNORECASE)]
@@ -279,7 +365,10 @@ def main():
         result['hosted_defaults'] = cleanup
         result['success'] = result['success'] and cleanup['success']
     try:
-        if ns.action == 'app-list':
+        if ns.action == 'build' and result['success']:
+            result['strings'] = check_catalog()
+            result['success'] = result['strings']['success']
+        elif ns.action == 'app-list':
             tests = app_list(evidence / 'tests.json')
             save(evidence / 'test-list.json', tests)
             result['discovery'] = {'total': len(tests), 'targets': sorted({t['target'] for t in tests}),

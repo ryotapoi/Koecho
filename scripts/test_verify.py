@@ -148,5 +148,22 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual(failed['exit_code'], 7)
 
 
+class CatalogTests(unittest.TestCase):
+    def test_catalog_problems_require_synced_translated_and_non_stale_strings(self):
+        ja = {'localizations': {'ja': {'stringUnit': {'state': 'translated', 'value': 'x'}}}}
+        before = {'strings': {'Kept': ja, 'Gone': ja, 'Brand': {'shouldTranslate': False}}}
+        after = {'strings': {'Kept': ja, 'Gone': {**ja, 'extractionState': 'stale'},
+                             'Brand': {'shouldTranslate': False}, 'New': {}}}
+        self.assertEqual(verify.catalog_problems(before, after), {
+            'added': ['New'], 'changed': ['Gone'], 'stale': ['Gone'], 'untranslated': ['New']})
+        self.assertEqual(verify.catalog_problems(before, before), {})
+
+    def test_catalog_text_matches_xcode_formatting(self):
+        with patch.object(verify.subprocess, 'run', return_value=Mock(stdout='["a", "B"]')):
+            text = verify.xcode_catalog_text({'sourceLanguage': 'en', 'strings': {'B': {'x': 'é'}, 'a': {}}})
+        self.assertEqual(text, '{\n  "sourceLanguage" : "en",\n  "strings" : {\n    "a" : {\n\n    },\n'
+                               '    "B" : {\n      "x" : "é"\n    }\n  }\n}')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -8,7 +8,7 @@ XcodeBuildMCP は使用しない。通常 build は公式 Xcode MCP の `BuildPr
 
 `XcodeListSchemes`、`XcodeListRunDestinations`、`XcodeListTestPlans` で Koecho / My Mac / 対象 plan を確認する。他作業の workspace の scheme・destination を切り替えない。共有 scheme は Debug、App と UI tests を含み、test plan は自動生成される。Package tests は別実行。`RunAllTests` は通常 gate には使わない。
 
-- build: `BuildProject`。成否と `errors` を確認する。
+- build: `BuildProject`。成否と `errors` を確認し、続けて `scripts/verify.py strings` を実行する（CLI の `build` は同じ検査を含む）。
 - build log: `GetBuildLog` の severity / pattern / glob で絞る。`totalFound`、`truncated`、`buildIsRunning` を確認し、上限に達した場合は `fullLogPath` の全件ファイルを検索する。
 - テスト一覧: `GetTestList`。`counts`、`totalTests`、`truncated` を確認し、100件上限を超えた一覧は `fullTestListPath` から対象と ID を取得する。
 - 選択テスト: `RunSomeTests` へ取得した `targetName` と `identifier` をそのまま渡す。Swift Testing の末尾 `()` も省略しない。`counts.passed > 0`、failed / skipped / notRun が 0、期待対象と件数を確認する。0件、失敗、timeout は成功ではない。全失敗は `fullSummaryPath`、console、xcresult から取得し、表示された先頭100件だけで判断しない。
@@ -21,6 +21,7 @@ repository root から実行する。run 名は毎回未使用の一つのディ
 
 ```sh
 scripts/verify.py build --run build-check
+scripts/verify.py strings
 scripts/verify.py app-list --run app-discovery
 scripts/verify.py app-tests --run app-all
 scripts/verify.py app-tests --run app-focused --only 'KoechoTests/AppStartupSettingsTests/hostedStartupIsolatesSettingsBeforeNormalization()'

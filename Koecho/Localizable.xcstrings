@@ -11,17 +11,6 @@
         }
       }
     },
-    "  None" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "  なし"
-          }
-        }
-      }
-    },
     "%@ (%lld)" : {
       "localizations" : {
         "en" : {
@@ -74,17 +63,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "✓ %@"
-          }
-        }
-      }
-    },
-    "✓ None" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "✓ なし"
           }
         }
       }
@@ -738,17 +716,6 @@
         }
       }
     },
-    "Icon" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アイコン"
-          }
-        }
-      }
-    },
     "Icon: %@" : {
       "localizations" : {
         "ja" : {
@@ -795,19 +762,8 @@
         }
       }
     },
-    "Key" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "キー"
-          }
-        }
-      }
-    },
     "Koecho" : {
-
+      "shouldTranslate" : false
     },
     "Koecho could not read your history. It is protected and new entries are not being recorded." : {
       "localizations" : {
@@ -931,34 +887,12 @@
         }
       }
     },
-    "Mode" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モード"
-          }
-        }
-      }
-    },
     "Modifier Key" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "修飾キー"
-          }
-        }
-      }
-    },
-    "Name" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名前"
           }
         }
       }
@@ -1091,7 +1025,7 @@
       }
     },
     "OK" : {
-
+      "shouldTranslate" : false
     },
     "On" : {
       "localizations" : {
@@ -1120,6 +1054,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Option"
+          }
+        }
+      }
+    },
+    "Paste target application has been terminated." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼り付け先アプリケーションが終了しています。"
           }
         }
       }
@@ -1739,17 +1684,6 @@
         }
       }
     },
-    "Shortcut key" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ショートカットキー"
-          }
-        }
-      }
-    },
     "Shortcut Key" : {
       "localizations" : {
         "ja" : {
@@ -1801,17 +1735,6 @@
         }
       }
     },
-    "Some settings could not be loaded" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一部の設定を読み込めませんでした"
-          }
-        }
-      }
-    },
     "Speech recognition error: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1859,17 +1782,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "タップモード"
-          }
-        }
-      }
-    },
-    "Paste target application has been terminated." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "貼り付け先アプリケーションが終了しています。"
           }
         }
       }
@@ -1998,17 +1910,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音声"
-          }
-        }
-      }
-    },
-    "Voice input" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声入力"
           }
         }
       }
