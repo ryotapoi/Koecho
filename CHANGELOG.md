@@ -4,6 +4,21 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.1.1 — 2026-11-30
+
+### Bug Fixes
+
+- Confirming right after switching the recognition language or turning voice input on or off now waits for recognition to stop, so the last words you spoke are included in the pasted text.
+- With an automatic script selected, confirming now waits for the final speech result before running the script, so the script receives everything you said.
+- After you confirm, the input panel no longer accepts text edits, voice on/off, manual scripts, or a different automatic script until it closes. The text is pasted into the app that was frontmost when you confirmed.
+- Pressing Escape while confirmation waits for speech to stop now cancels the input, even when the script prompt field is open.
+- Opening the input panel while the previous text is still being pasted now waits until the paste finishes.
+- If pasting fails after an automatic script ran, the panel shows the text from before the script, so confirming again runs the script once on that text.
+- Speech you deleted from the panel no longer comes back when recognition delivers its final result during confirmation, voice off, or a language switch.
+- Turning voice input off or switching languages no longer discards the speech preview when the recognizer returns no final result. Previews the recognizer withdraws are removed before an automatic script runs.
+- Speech previews resume when recognition restarts while you are typing.
+- Error messages now refer to the "paste target application" when it is missing or has quit.
+
 ## 2.1.0 — 2026-11-27
 
 ### What's New
