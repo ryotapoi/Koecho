@@ -6,12 +6,14 @@ struct GeneralSettingsView: View {
   let appState: AppState
   @Bindable var paste: PasteSettings
   @Bindable var volumeDucking: VolumeDuckingSettings
+  let onChangeRecognition: @MainActor (InputPanelState.RecognitionChange) async -> Void
   let onSpeechLocalesChanged: @MainActor () async -> Void
 
   var body: some View {
     Form {
       VoiceInputSection(
         appState: appState,
+        onChangeRecognition: onChangeRecognition,
         onSpeechLocalesChanged: onSpeechLocalesChanged
       )
       VolumeDuckingSection(volumeDucking: volumeDucking)
@@ -30,10 +32,12 @@ struct GeneralSettingsView: View {
   let defaults = UserDefaults(suiteName: "preview-general-default")!
   let settings = KoechoCore.Settings(defaults: defaults)
   settings.voiceInput.isVoiceInputEnabled = true
+  let appState = AppState(settings: settings)
   return GeneralSettingsView(
-    appState: AppState(settings: settings),
+    appState: appState,
     paste: settings.paste,
     volumeDucking: settings.volumeDucking,
+    onChangeRecognition: { appState.changeRecognition($0) },
     onSpeechLocalesChanged: {}
   )
   .frame(width: 500, height: 600)

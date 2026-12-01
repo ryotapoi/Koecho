@@ -297,6 +297,7 @@ extension InputPanelControllerTests {
     let noSelection = menu.selection(for: nil)
     let settingsToggle = VoiceInputSection(
       appState: ctx.appState,
+      onChangeRecognition: ctx.controller.changeRecognition,
       onSpeechLocalesChanged: {}
     ).voiceInputEnabled
 

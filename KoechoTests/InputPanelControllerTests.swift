@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import SwiftUI
 import Testing
 
 @testable import Koecho
@@ -145,6 +146,7 @@ struct InputPanelControllerTests {
       engines.append(engine)
       return engine
     })
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
     ctx.controller.showPanel()
     await Task.yield()
     let textView = try #require(findVoiceInputTextView(in: ctx.controller))
@@ -161,8 +163,7 @@ struct InputPanelControllerTests {
       stopStarted.continuation.yield(())
       for await _ in finishStop.stream { break }
     }
-    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "en-US"
-    let switchTask = Task { await ctx.controller.switchEngine() }
+    let switchTask = Task { await ctx.controller.selectLanguage("en-US") }
     for await _ in stopStarted.stream { break }
     #expect(oldEngine.state == .stopping)
     ctx.controller.panel.onEscape?()
@@ -233,9 +234,8 @@ struct InputPanelControllerTests {
       stopStarted.continuation.yield(())
       for await _ in finishStop.stream { break }
     }
-    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "en-US"
     let countBeforeSwitch = engines.count
-    let switchTask = Task { await ctx.controller.switchEngine() }
+    let switchTask = Task { await ctx.controller.selectLanguage("en-US") }
     for await _ in stopStarted.stream { break }
     #expect(engines.count == countBeforeSwitch)
     finishStop.continuation.yield(())
@@ -304,6 +304,140 @@ struct InputPanelControllerTests {
   }
 
   // MARK: - Voice Input Off Mode
+
+  @Test(arguments: [true, false])
+  func recognitionSettingsChangeTheOpenPanel(fromSettings: Bool) async throws {
+    var voiceInput: VoiceInputSettings?
+    var engines: [MockVoiceInputEngine] = []
+    var locales: [String?] = []
+    let ctx = makeController(makeEngine: {
+      let engine = MockVoiceInputEngine()
+      engines.append(engine)
+      locales.append(voiceInput?.speechAnalyzerLocale)
+      return engine
+    })
+    let settings = ctx.appState.settings.voiceInput
+    voiceInput = settings
+    settings.speechAnalyzerLocale = "ja-JP"
+    settings.isVoiceInputEnabled = true
+    let changeFinished = AsyncStream<Void>.makeStream()
+    let section = VoiceInputSection(
+      appState: ctx.appState,
+      onChangeRecognition: { change in
+        await ctx.controller.changeRecognition(change)
+        changeFinished.continuation.yield(())
+      },
+      onSpeechLocalesChanged: {}
+    )
+    var completions = changeFinished.stream.makeAsyncIterator()
+    let finishStop = AsyncStream<Void>.makeStream()
+    defer {
+      finishStop.continuation.finish()
+      changeFinished.continuation.finish()
+      ctx.controller.cancel()
+    }
+
+    ctx.controller.showPanel()
+    await Task.yield()
+    let firstEngine = try #require(engines.last)
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    try #require(firstEngine.state == .listening)
+    textView.replaceText("", selecting: NSRange(location: 0, length: 0))
+    ctx.appState.setInputText("")
+    ctx.controller.voiceCoordinator.handleCursorMoved(0)
+    firstEngine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    firstEngine.onStop = {
+      for await _ in finishStop.stream { break }
+    }
+
+    let disableTask: Task<Void, Never>?
+    if fromSettings {
+      section.voiceInputEnabled.wrappedValue = false
+      disableTask = nil
+    } else {
+      disableTask = Task.immediate { @MainActor in await ctx.controller.toggleVoiceInput() }
+    }
+
+    #expect(!section.voiceInputEnabled.wrappedValue)
+    #expect(firstEngine.state == .stopping)
+    #expect(textView.string == "draft")
+    firstEngine.delegate?.voiceInput(didFinalize: "whole")
+    #expect(textView.finalizedString == "whole")
+    finishStop.continuation.finish()
+    if let disableTask { await disableTask.value } else { _ = await completions.next() }
+    #expect(firstEngine.state == .idle)
+    #expect(firstEngine.stopCallCount == 1)
+    firstEngine.delegate?.voiceInput(didUpdateVolatile: "late preview")
+    firstEngine.delegate?.voiceInput(didFinalize: "late final")
+    #expect(textView.string == "whole")
+    #expect(ctx.appState.inputText == "whole")
+
+    let engineCount = engines.count
+    if fromSettings {
+      section.speechAnalyzerLocale.wrappedValue = "en-US"
+      _ = await completions.next()
+    } else {
+      await ctx.controller.selectLanguage("en-US")
+    }
+    #expect(section.speechAnalyzerLocale.wrappedValue == "en-US")
+    #expect(engines.count == engineCount)
+    #expect(firstEngine.state == .idle)
+
+    if fromSettings {
+      section.voiceInputEnabled.wrappedValue = true
+      _ = await completions.next()
+    } else {
+      await ctx.controller.toggleVoiceInput()
+    }
+    #expect(section.voiceInputEnabled.wrappedValue)
+    #expect(engines.count == engineCount + 1)
+    let secondEngine = try #require(engines.last)
+    #expect(secondEngine.state == .listening)
+    #expect(locales.last == "en-US")
+    secondEngine.delegate?.voiceInput(didFinalize: "resumed")
+    #expect(ctx.appState.inputText.contains("resumed"))
+
+    secondEngine.delegate?.voiceInput(didUpdateVolatile: "kept preview")
+    let displayed = textView.string
+    try #require(displayed.contains("kept preview"))
+    if fromSettings {
+      section.speechAnalyzerLocale.wrappedValue = "ja-JP"
+      _ = await completions.next()
+    } else {
+      await ctx.controller.selectLanguage("ja-JP")
+    }
+    #expect(section.speechAnalyzerLocale.wrappedValue == "ja-JP")
+    #expect(secondEngine.state == .idle)
+    #expect(engines.count == engineCount + 2)
+    let thirdEngine = try #require(engines.last)
+    #expect(thirdEngine.state == .listening)
+    #expect(locales.last == "ja-JP")
+    secondEngine.delegate?.voiceInput(didFinalize: "late final")
+    #expect(ctx.appState.inputText == displayed)
+    thirdEngine.delegate?.voiceInput(didFinalize: "switched")
+    #expect(ctx.appState.inputText.contains("switched"))
+  }
+
+  @Test func settingsLocaleSpellingCorrectionDoesNotRestartRecognition() async throws {
+    let ctx = makeController()
+    let settings = ctx.appState.settings.voiceInput
+    settings.speechAnalyzerLocale = "en-US"
+    let section = VoiceInputSection(
+      appState: ctx.appState, onChangeRecognition: ctx.controller.changeRecognition,
+      onSpeechLocalesChanged: {}
+    )
+    defer { ctx.controller.cancel() }
+    ctx.controller.showPanel()
+    await Task.yield()
+    let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
+    try #require(engine.state == .listening)
+
+    section.speechAnalyzerLocale.wrappedValue = "en_US"
+
+    #expect(section.speechAnalyzerLocale.wrappedValue == "en_US")
+    #expect(engine.stopCallCount == 0)
+    #expect(engine.state == .listening)
+  }
 
   @Test func showPanelWithVoiceOffSkipsDucking() {
     let ducker = MockVolumeDucker()

@@ -94,7 +94,9 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private func finishStop(_ stop: VoiceSessionState.Stop) {
     guard recognition.transition(.finishStop(stop.id)) else { return }
     stopTask = nil
-    guard case .recognition = stop, appState.inputPanel.isEditing else { return }
+    guard case .recognition = stop else { return }
+    engine.delegate = nil
+    guard appState.inputPanel.isEditing else { return }
 
     finalizeRemainingVolatile()
     if let textView { appState.setInputText(textView.finalizedString) }

@@ -6,16 +6,19 @@ struct SettingsView: View {
   let appState: AppState
   private var settings: KoechoCore.Settings { appState.settings }
   let historyStore: HistoryStore
+  let onChangeRecognition: @MainActor (InputPanelState.RecognitionChange) async -> Void
   let onSpeechLocalesChanged: @MainActor () async -> Void
   @State private var selection: SettingsPage = .general
 
   init(
     appState: AppState,
     historyStore: HistoryStore,
+    onChangeRecognition: @escaping @MainActor (InputPanelState.RecognitionChange) async -> Void,
     onSpeechLocalesChanged: @escaping @MainActor () async -> Void = {}
   ) {
     self.appState = appState
     self.historyStore = historyStore
+    self.onChangeRecognition = onChangeRecognition
     self.onSpeechLocalesChanged = onSpeechLocalesChanged
   }
 
@@ -34,6 +37,7 @@ struct SettingsView: View {
           appState: appState,
           paste: settings.paste,
           volumeDucking: settings.volumeDucking,
+          onChangeRecognition: onChangeRecognition,
           onSpeechLocalesChanged: onSpeechLocalesChanged
         )
       case .shortcuts:
@@ -95,6 +99,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     .appendingPathComponent("preview-settings")
   try? FileManager.default.removeItem(at: dir)
   let store = HistoryStore(directoryURL: dir)
-  return SettingsView(appState: AppState(settings: settings), historyStore: store)
-    .frame(width: 700, height: 500)
+  let appState = AppState(settings: settings)
+  return SettingsView(
+    appState: appState,
+    historyStore: store,
+    onChangeRecognition: { appState.changeRecognition($0) }
+  )
+  .frame(width: 700, height: 500)
 }

@@ -6,12 +6,20 @@ import SwiftUI
 struct VoiceInputSection: View {
   let appState: AppState
   private var voiceInput: VoiceInputSettings { appState.settings.voiceInput }
+  let onChangeRecognition: @MainActor (InputPanelState.RecognitionChange) async -> Void
   let onSpeechLocalesChanged: @MainActor () async -> Void
 
   var voiceInputEnabled: Binding<Bool> {
     Binding(
       get: { voiceInput.isVoiceInputEnabled },
-      set: { enabled in appState.changeRecognition(.enabled(enabled)) }
+      set: { changeRecognition(.enabled($0)) }
+    )
+  }
+
+  var speechAnalyzerLocale: Binding<String> {
+    Binding(
+      get: { voiceInput.speechAnalyzerLocale },
+      set: { changeRecognition(.language($0)) }
     )
   }
 
@@ -21,10 +29,7 @@ struct VoiceInputSection: View {
       Toggle("Enable voice input", isOn: voiceInputEnabled)
         .disabled(!appState.inputPanel.canChangeRecognition)
       SpeechAnalyzerLanguageSection(
-        selection: Binding(
-          get: { voiceInput.speechAnalyzerLocale },
-          set: { appState.changeRecognition(.language($0)) }
-        ),
+        selection: speechAnalyzerLocale,
         isSelectionDisabled: !appState.inputPanel.canChangeRecognition,
         onSpeechLocalesChanged: onSpeechLocalesChanged
       )
@@ -35,6 +40,12 @@ struct VoiceInputSection: View {
         deviceName: $voiceInput.audioInputDeviceName,
         isVoiceInputEnabled: voiceInput.isVoiceInputEnabled
       )
+    }
+  }
+
+  private func changeRecognition(_ change: InputPanelState.RecognitionChange) {
+    Task.immediate { @MainActor in
+      await onChangeRecognition(change)
     }
   }
 }
@@ -56,12 +67,16 @@ private struct SpeechAnalyzerLanguageSection: View {
           .controlSize(.small)
       } else {
         VStack(alignment: .leading, spacing: 4) {
-          if manager.reservedLocales.isEmpty {
+          let reservedLocales = manager.reservedLocales
+          if reservedLocales.isEmpty {
             Text("No languages downloaded")
               .foregroundStyle(.secondary)
           } else {
-            Picker("Language", selection: $selection) {
-              ForEach(manager.reservedLocales) { locale in
+            Picker(
+              "Language",
+              selection: speechAnalyzerPickerSelection($selection, locales: reservedLocales)
+            ) {
+              ForEach(reservedLocales) { locale in
                 Text(locale.displayLabel).tag(locale.identifier)
               }
             }
@@ -88,8 +103,8 @@ private struct SpeechAnalyzerLanguageSection: View {
       }
     }
     .task {
-      await loadInitialSpeechAnalyzerSelection(selection: $selection) { initialSelection in
-        await manager.loadLocales(currentSelection: initialSelection)
+      await updateSpeechAnalyzerSelection(selection: $selection) { currentSelection in
+        await manager.loadLocales(currentSelection: currentSelection)
       }
     }
     .task(id: selection) {
@@ -103,8 +118,8 @@ private struct SpeechAnalyzerLanguageSection: View {
       isPresented: $isManageSheetPresented,
       onDismiss: {
         Task {
-          if let corrected = await manager.refreshReservedList(currentSelection: selection) {
-            selection = corrected
+          await updateSpeechAnalyzerSelection(selection: $selection) { currentSelection in
+            await manager.refreshReservedList(currentSelection: currentSelection)
           }
         }
       }
@@ -118,13 +133,28 @@ private struct SpeechAnalyzerLanguageSection: View {
 }
 
 @MainActor
-func loadInitialSpeechAnalyzerSelection(
+func speechAnalyzerPickerSelection(
+  _ selection: Binding<String>, locales: [LocaleItem]
+) -> Binding<String> {
+  Binding(
+    get: {
+      let identifier = selection.wrappedValue
+      guard !locales.contains(where: { $0.identifier == identifier }) else { return identifier }
+      let key = SpeechLocale.normalizationKey(identifier)
+      return locales.first(where: { $0.normalizedKey == key })?.identifier ?? identifier
+    },
+    set: { selection.wrappedValue = $0 }
+  )
+}
+
+@MainActor
+func updateSpeechAnalyzerSelection(
   selection: Binding<String>,
-  load: @MainActor (String) async -> String?
+  reload: @MainActor (String) async -> String?
 ) async {
-  let initialSelection = selection.wrappedValue
-  let corrected = await load(initialSelection)
-  guard !Task.isCancelled, selection.wrappedValue == initialSelection,
+  let requestedSelection = selection.wrappedValue
+  let corrected = await reload(requestedSelection)
+  guard !Task.isCancelled, selection.wrappedValue == requestedSelection,
     let corrected
   else { return }
   selection.wrappedValue = corrected
@@ -279,8 +309,13 @@ private struct AudioInputDeviceSection: View {
   let defaults = UserDefaults(suiteName: "preview-voiceInput-enabled")!
   let settings = KoechoCore.Settings(defaults: defaults)
   settings.voiceInput.isVoiceInputEnabled = true
+  let appState = AppState(settings: settings)
   return Form {
-    VoiceInputSection(appState: AppState(settings: settings), onSpeechLocalesChanged: {})
+    VoiceInputSection(
+      appState: appState,
+      onChangeRecognition: { appState.changeRecognition($0) },
+      onSpeechLocalesChanged: {}
+    )
   }
   .formStyle(.grouped)
   .frame(width: 450, height: 200)
@@ -290,8 +325,13 @@ private struct AudioInputDeviceSection: View {
   let defaults = UserDefaults(suiteName: "preview-voiceInput-off")!
   let settings = KoechoCore.Settings(defaults: defaults)
   settings.voiceInput.isVoiceInputEnabled = false
+  let appState = AppState(settings: settings)
   return Form {
-    VoiceInputSection(appState: AppState(settings: settings), onSpeechLocalesChanged: {})
+    VoiceInputSection(
+      appState: appState,
+      onChangeRecognition: { appState.changeRecognition($0) },
+      onSpeechLocalesChanged: {}
+    )
   }
   .formStyle(.grouped)
   .frame(width: 450, height: 200)

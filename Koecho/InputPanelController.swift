@@ -270,19 +270,32 @@ final class InputPanelController {
     }
   }
 
-  func switchEngine() async {
-    guard appState.inputPanel.isEditing else { return }
-    await voiceCoordinator.switchEngine()
+  func changeRecognition(_ change: InputPanelState.RecognitionChange) async {
+    let voiceInput = appState.settings.voiceInput
+    let changesEngine =
+      switch change {
+      case .enabled(let enabled):
+        enabled != voiceInput.isVoiceInputEnabled
+      case .language(let identifier):
+        voiceInput.isVoiceInputEnabled
+          && SpeechLocale.normalizationKey(identifier)
+            != SpeechLocale.normalizationKey(voiceInput.speechAnalyzerLocale)
+      }
+    guard appState.changeRecognition(change), appState.inputPanel.isEditing, changesEngine
+    else { return }
+    if voiceInput.isVoiceInputEnabled {
+      await voiceCoordinator.switchEngine()
+    } else {
+      await voiceCoordinator.disableEngine()
+    }
   }
 
   func selectLanguage(_ identifier: String) async {
-    guard SpeechLocale.normalizationKey(identifier)
-        != SpeechLocale.normalizationKey(appState.settings.voiceInput.speechAnalyzerLocale),
-      appState.changeRecognition(.language(identifier))
+    guard
+      SpeechLocale.normalizationKey(identifier)
+        != SpeechLocale.normalizationKey(appState.settings.voiceInput.speechAnalyzerLocale)
     else { return }
-    if appState.settings.voiceInput.isVoiceInputEnabled {
-      await switchEngine()
-    }
+    await changeRecognition(.language(identifier))
   }
 
   private func cycleLanguage() async {
@@ -296,14 +309,7 @@ final class InputPanelController {
 
   func toggleVoiceInput() async {
     guard appState.inputPanel.isEditing else { return }
-
-    let enabled = !appState.settings.voiceInput.isVoiceInputEnabled
-    guard appState.changeRecognition(.enabled(enabled)) else { return }
-    if enabled {
-      await voiceCoordinator.switchEngine()
-    } else {
-      await voiceCoordinator.disableEngine()
-    }
+    await changeRecognition(.enabled(!appState.settings.voiceInput.isVoiceInputEnabled))
   }
 
   // MARK: - Text editing

@@ -123,6 +123,7 @@ struct KoechoApp: App {
       SettingsView(
         appState: appState,
         historyStore: historyStore,
+        onChangeRecognition: { await changeRecognition($0) },
         onSpeechLocalesChanged: { await refreshDownloadedLocales() }
       )
         .onDisappear { Task { await refreshDownloadedLocales() } }
@@ -216,6 +217,14 @@ struct KoechoApp: App {
     }
   }
 
+  private func changeRecognition(_ change: InputPanelState.RecognitionChange) async {
+    if let panelController {
+      await panelController.changeRecognition(change)
+    } else {
+      appState.changeRecognition(change)
+    }
+  }
+
   private func refreshDownloadedLocales() async {
     let manager = SpeechAnalyzerLocaleManager()
     let items = await manager.refreshMenuLocales()
@@ -230,10 +239,7 @@ struct KoechoApp: App {
     if manager.findNormalizedMatch(for: current, in: items) == nil,
       let corrected = manager.correctSelection(currentSelection: current, items: items)
     {
-      await panelController?.selectLanguage(corrected)
-      if panelController == nil {
-        appState.changeRecognition(.language(corrected))
-      }
+      await changeRecognition(.language(corrected))
     }
   }
 

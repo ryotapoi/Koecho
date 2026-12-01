@@ -1,5 +1,6 @@
 import Foundation
 import KoechoCore
+import KoechoPlatform
 import SwiftUI
 import Testing
 
@@ -7,6 +8,26 @@ import Testing
 
 @MainActor
 struct InitialSpeechAnalyzerSelectionTests {
+  @Test func pickerResolvesAnExternallySelectedLocaleAliasWithoutRewritingIt() {
+    var storedIdentifier = "ja-JP"
+    let selection = Binding(get: { storedIdentifier }, set: { storedIdentifier = $0 })
+    let locales = ["ja-JP", "en-US"].map {
+      LocaleItem(
+        identifier: $0, displayName: $0, normalizedKey: SpeechLocale.normalizationKey($0),
+        isReserved: true)
+    }
+    let pickerSelection = speechAnalyzerPickerSelection(selection, locales: locales)
+
+    #expect(pickerSelection.wrappedValue == "ja-JP")
+
+    selection.wrappedValue = "en_US"
+    #expect(pickerSelection.wrappedValue == "en-US")
+    #expect(selection.wrappedValue == "en_US")
+
+    pickerSelection.wrappedValue = "ja-JP"
+    #expect(selection.wrappedValue == "ja-JP")
+  }
+
   @Test(arguments: ["en-US", String?.none])
   func unchangedSelectionAppliesOnlyCorrection(_ correction: String?) async throws {
     let suiteName = "initial-speech-selection-\(UUID().uuidString)"
@@ -19,7 +40,7 @@ struct InitialSpeechAnalyzerSelectionTests {
       set: { settings.speechAnalyzerLocale = $0 }
     )
 
-    await loadInitialSpeechAnalyzerSelection(selection: selection) { initialSelection in
+    await updateSpeechAnalyzerSelection(selection: selection) { initialSelection in
       #expect(initialSelection == "en_US")
       return correction
     }
@@ -45,8 +66,8 @@ struct InitialSpeechAnalyzerSelectionTests {
     var loadTask: Task<Void, Never>?
     await withCheckedContinuation { started in
       loadTask = Task {
-        await loadInitialSpeechAnalyzerSelection(selection: selection) { initialSelection in
-          #expect(initialSelection == "en_US")
+        await updateSpeechAnalyzerSelection(selection: selection) { currentSelection in
+          #expect(currentSelection == "en_US")
           return await withCheckedContinuation { continuation in
             result = continuation
             started.resume()
