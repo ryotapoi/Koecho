@@ -4,10 +4,10 @@ EXTENDS Integers, Sequences, FiniteSets
 CONSTANTS MaxRounds, MaxEdits, MaxRestarts, Fault
 
 VARIABLES round, body, intents, cursor, preview, delivery, waiting,
-          releasedAt, restartWanted, starts, pending, reply
+          releasedAt, restartWanted, starts, pending, reply, activated, stale
 
 vars == <<round, body, intents, cursor, preview, delivery, waiting,
-          releasedAt, restartWanted, starts, pending, reply>>
+          releasedAt, restartWanted, starts, pending, reply, activated, stale>>
 
 Words == {"speech", "more"}
 NoPreview == ""
@@ -17,7 +17,7 @@ InsertKinds == {"key", "local", "final"}
 Kinds == InsertKinds \cup {"edit", "delete"}
 \* These marks only establish ordering in reachability witnesses.
 Replies == {"none", "local-during-restart", "before-preview", "before-local", "after-local",
-            "after-final", "failure", "retry", "old-success"}
+            "after-final", "failure", "retry", "old-success", "stale-preview", "stale-final"}
 
 Intent(kind, text, target, slot) ==
     [kind |-> kind, text |-> text, target |-> target, slot |-> slot]
@@ -39,6 +39,8 @@ TypeOK ==
     /\ starts \in 0..MaxRestarts
     /\ pending \in [1..MaxRounds -> NoRestart..MaxEdits]
     /\ reply \in Replies
+    /\ activated \in [1..MaxRounds -> BOOLEAN]
+    /\ stale \in BOOLEAN
 
 Init ==
     /\ round = 1
@@ -53,6 +55,8 @@ Init ==
     /\ starts = 0
     /\ pending = [r \in 1..MaxRounds |-> NoRestart]
     /\ reply = "none"
+    /\ activated = [r \in 1..MaxRounds |-> FALSE]
+    /\ stale = FALSE
 
 \* Independent expectations: replay which input identities survive the user's
 \* edits, then derive their text and ordering from the original intent records.
@@ -94,6 +98,9 @@ BodyFollowsEdits == body = ExpectedBody
 WaitFollowsEvents == waiting = ShouldWait
 PreviewSuppressed == delivery.word # NoPreview /\ ~delivery.allowed => preview = NoPreview
 PreviewResumes == delivery.word # NoPreview /\ delivery.allowed => preview = delivery.word
+\* Results from the recognizer session that was running at the capture never
+\* reach the editor. No newer session exists until a restart activates one.
+StaleSpeechHidden == stale => preview = NoPreview
 
 \* The editor changes the body at each accepted action. Intent records are
 \* captured independently of these writes, including in deliberate fault runs.
@@ -162,24 +169,27 @@ EditorAction(kind, target, front) ==
                    THEN IF pending[round] # NoRestart /\ delivery.word # NoPreview
                         THEN "local-during-restart" ELSE "none"
                    ELSE reply
-       /\ UNCHANGED <<round, releasedAt, starts, pending>>
+       /\ stale' = (stale \/ local)
+       /\ UNCHANGED <<round, releasedAt, starts, pending, activated>>
 
 \* VoiceInputCoordinator.voiceInput(didUpdateVolatile:) and
 \* VoiceInputTextView.setVolatileText, via SpeechAnalyzerEngine.startResultTask.
 ReceivePreview(word) ==
+    /\ ~stale
     /\ delivery' = [word |-> word, allowed |-> ~ShouldWait]
     /\ preview' = IF (waiting /\ Fault # "show-while-waiting")
                          \/ (~waiting /\ Fault = "drop-repeated-preview"
                              /\ \E i \in 1..Len(body) : body[i].text = word)
                    THEN NoPreview ELSE word
     /\ UNCHANGED <<round, body, intents, cursor, waiting, releasedAt,
-                    restartWanted, starts, pending, reply>>
+                    restartWanted, starts, pending, reply, activated, stale>>
 
 \* VoiceInputCoordinator.voiceInput(didFinalize:), insertFinalizedText and
 \* VoiceInputTextView.insertFinalizedText. An empty result still clears the wait.
 ReceiveFinal(word) ==
     LET intent == Intent("final", word, 0, cursor)
-    IN /\ Len(intents) < MaxEdits
+    IN /\ ~stale
+       /\ Len(intents) < MaxEdits
        /\ intents' = Append(intents, intent)
        /\ body' = Insert(IF word = "" THEN body ELSE BeforeFinal, Token(Len(intents'), word), intent)
        /\ waiting' = IF (Fault = "ignore-nonempty-final" /\ word # "")
@@ -189,7 +199,22 @@ ReceiveFinal(word) ==
        /\ preview' = NoPreview
        /\ delivery' = NoDelivery
        /\ reply' = "none"
-       /\ UNCHANGED <<round, releasedAt, restartWanted, starts, pending>>
+       /\ UNCHANGED <<round, releasedAt, restartWanted, starts, pending, activated, stale>>
+
+\* A result tagged with the recognizer session that was running when the
+\* preview became body. It is discarded without touching the editor or the
+\* wait. The session can still emit until a restart activates a newer one.
+\* Faults accept it as an editor write or as a wait release.
+ReceiveStale(word, final) ==
+    /\ stale
+    /\ reply' = IF final THEN "stale-final" ELSE "stale-preview"
+    /\ body' = IF final /\ word # "" /\ Fault = "accept-stale-final"
+               THEN Insert(body, Token(Len(intents) + 1, word), Intent("final", word, 0, cursor))
+               ELSE body
+    /\ waiting' = IF final /\ Fault = "release-on-stale-final" THEN FALSE ELSE waiting
+    /\ preview' = IF ~final /\ Fault = "show-stale-preview" THEN word ELSE preview
+    /\ UNCHANGED <<round, intents, cursor, delivery, releasedAt, restartWanted,
+                    starts, pending, activated, stale>>
 
 \* VoiceInputCoordinator.restartTranscriberIfNeeded requests a restart.
 \* SpeechAnalyzerEngine.restartTranscriber can suspend after the request.
@@ -203,7 +228,17 @@ StartRestart ==
     /\ reply' = IF reply = "failure" THEN "retry" ELSE "none"
     /\ waiting' = IF Fault = "release-on-start" THEN FALSE ELSE waiting
     /\ delivery' = NoDelivery
-    /\ UNCHANGED <<round, body, intents, cursor, preview, releasedAt>>
+    /\ UNCHANGED <<round, body, intents, cursor, preview, releasedAt, activated, stale>>
+
+\* SpeechAnalyzerEngine.restartTranscriber activates the new session before it
+\* returns. Results from that session can arrive before the completion.
+ActivateRestart(r) ==
+    /\ pending[r] # NoRestart
+    /\ ~activated[r]
+    /\ activated' = [activated EXCEPT ![r] = TRUE]
+    /\ stale' = FALSE
+    /\ UNCHANGED <<round, body, intents, cursor, preview, delivery, waiting,
+                    releasedAt, restartWanted, starts, pending, reply>>
 
 \* The completion returns to VoiceInputCoordinator.restartTranscriberIfNeeded
 \* after await. The request's round (lifecycleID in Swift) still owns it.
@@ -216,7 +251,9 @@ FinishRestart(r, success) ==
                      [] startedBeforeLocal -> Fault # "ignore-started-before-local"
                      [] OTHER -> Fault # "ignore-started-after-local"
     IN /\ pending[r] # NoRestart
+       /\ success => activated[r]
        /\ pending' = [pending EXCEPT ![r] = NoRestart]
+       /\ activated' = [activated EXCEPT ![r] = FALSE]
        /\ waiting' = CASE current /\ success /\ overtakenByFinal /\ Fault = "wait-again-after-final" -> TRUE
                         [] release -> FALSE
                         [] OTHER -> waiting
@@ -228,7 +265,7 @@ FinishRestart(r, success) ==
                      [] startedBeforeLocal -> "before-local"
                      [] OTHER -> "after-local"
        /\ delivery' = NoDelivery
-       /\ UNCHANGED <<round, body, intents, cursor, preview, restartWanted, starts>>
+       /\ UNCHANGED <<round, body, intents, cursor, preview, restartWanted, starts, stale>>
 
 \* InputPanelController.showPanel and VoiceInputCoordinator.prepareForShow /
 \* resetState establish a fresh round. An older completion is still deliverable.
@@ -245,7 +282,8 @@ OpenNextRound ==
     /\ restartWanted' = FALSE
     /\ starts' = 0
     /\ reply' = "none"
-    /\ UNCHANGED pending
+    /\ stale' = FALSE
+    /\ UNCHANGED <<pending, activated>>
 
 Next ==
     \/ EditorAction("key", 0, FALSE)
@@ -254,7 +292,9 @@ Next ==
            EditorAction(kind, id, FALSE)
     \/ \E word \in Words : ReceivePreview(word)
     \/ \E word \in Words \cup {""} : ReceiveFinal(word)
+    \/ \E word \in Words \cup {""}, final \in BOOLEAN : ReceiveStale(word, final)
     \/ StartRestart
+    \/ \E r \in 1..round : ActivateRestart(r)
     \/ \E r \in 1..round, success \in BOOLEAN : FinishRestart(r, success)
     \/ OpenNextRound
 
@@ -305,6 +345,11 @@ EditSurvivesFinal ==
         change \in Changes(id, "edit") /\ LastFinal > change
         /\ intents[LastFinal].text # ""
         /\ \E i \in 1..Len(body) : body[i] = Token(id, "edited")
+StaleFinalDiscarded ==
+    reply = "stale-final" /\ stale /\ waiting /\ LastLocal = Len(intents) /\ LastLocal > 0
+FreshFinalAfterCapture ==
+    LastLocal > 0 /\ LastFinal > LastLocal /\ intents[LastFinal].text # "" /\ ~stale
+    /\ pending[round] # NoRestart
 DeletionSurvivesFinal ==
     \E change \in Indexes :
         intents[change].kind = "delete" /\ LastFinal > change

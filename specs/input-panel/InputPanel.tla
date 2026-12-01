@@ -135,6 +135,8 @@ Speak ==
 
 \* Editing or moving the cursor can turn a displayed preview into user text.
 \* Distinguish it from a preview committed internally for an automatic script.
+\* The pending result then belongs to the recognizer session that was running
+\* at the capture, and ReceiveFinal discards it.
 ProtectPreview ==
   /\ Phase = "editing"
   /\ CanSampleInput
@@ -151,7 +153,7 @@ ProtectPreview ==
 \* the whole final result, including an extension beyond the preview.
 \* Keep the recognition outcome independent of the editor write.
 ApplyFinal(body, round, preview) ==
-  LET committed == preview \in {"committed", "local"}
+  LET committed == preview = "committed"
       final == Word(round, IF Fault = "truncate-final" /\ committed
                            THEN "voice-short" ELSE "voice")
   IN CASE ~committed \/ Fault = "append-final-after-preview" ->
@@ -161,15 +163,19 @@ ApplyFinal(body, round, preview) ==
        [] OTHER -> [i \in 1..Len(body) |->
                       IF body[i].kind = PreviewKind(preview) THEN final ELSE body[i]]
 
+\* A result from the session that was running when the user captured the
+\* preview is discarded in every phase, whenever it arrives.
 ReceiveFinal(s) ==
-  LET editorInput == Phase = "editing" /\ s.panel.preview \in UserKeptPreviews
+  LET captured == s.panel.preview \in UserKeptPreviews
       final == Word(s.panel.round, "voice")
   IN [s EXCEPT !.panel.speech = IF Phase = "editing" THEN "delivered" ELSE "late",
-       !.panel.body = CASE editorInput ->
-                            Append(IF Fault = "replace-user-text-on-editing-final" THEN WithoutVoice(@) ELSE @, final)
+       !.panel.body = CASE captured ->
+                            CASE Fault = "replace-user-text-on-editing-final" /\ Phase = "editing" ->
+                                   Append(WithoutVoice(@), final)
+                              [] Fault = "append-final-after-capture" -> Append(@, final)
+                              [] OTHER -> @
                        [] Phase \in {"editing", "manual", "stopping"}
                           /\ (s.panel.preview # "deleted" \/ Fault = "restore-deleted-speech")
-                          /\ s.panel.preview # "edited"
                           /\ (Fault # "lose-speech" \/ Phase # "stopping"
                               \/ s.confirmation.expectedScript = "off")
                           -> ApplyFinal(@, s.panel.round, s.panel.preview)
@@ -197,10 +203,7 @@ DeliverSpeech ==
 DeleteSpeech ==
   /\ Phase = "editing"
   /\ (p.panel.preview = "shown" \/ Len(VoiceWords(p.panel.body)) > 0)
-  /\ IF p.panel.speech = "delivered" /\ p.panel.preview \in UserKeptPreviews
-        THEN \/ p' = [p EXCEPT !.panel.body = WithoutKind(@, "voice"), !.panel.speech = "user-text-only"]
-             \/ p' = [p EXCEPT !.panel.body = WithoutKind(@, PreviewKind(p.panel.preview)), !.panel.preview = "none"]
-        ELSE p' = [p EXCEPT !.panel.preview = "deleted", !.panel.body = WithoutVoice(@)]
+  /\ p' = [p EXCEPT !.panel.preview = "deleted", !.panel.body = WithoutVoice(@)]
 
 \* An outstanding result is delivered, including at completion, or discarded
 \* by the recognizer before it returns (error or timeout).
@@ -420,18 +423,22 @@ FinishAuto ==
                        !.confirmation = [Confirmation EXCEPT !.autoOutcome = outcome]]
 
 \* ClipboardPaster.paste requests activation and waits before sending.
+\* The system can refuse the request and leave the foreground unchanged.
 ActivatePasteTarget ==
   /\ p.paste.owner # 0
   /\ p.paste.activatedTo = "none"
   /\ LET target == IF Fault = "activate-new-foreground" /\ p.front \in Apps
                    THEN p.front ELSE p.paste.target
-     IN p' = [FocusChanges(target) EXCEPT !.paste.activatedTo = target]
+     IN \/ p' = [FocusChanges(target) EXCEPT !.paste.activatedTo = target]
+        \/ p' = [p EXCEPT !.paste.activatedTo = target]
 
 \* CGEventClient.simulatePaste posts to the system; it has no recipient argument.
-\* Foreground changes after activation can redirect the event.
+\* ClipboardPaster.paste sends only while the target is frontmost. A foreground
+\* change between that check and the event delivery is accepted.
 SendPaste ==
   /\ p.paste.owner # 0
   /\ p.paste.activatedTo # "none"
+  /\ (p.front = p.paste.target \/ Fault = "send-without-front-check")
   /\ (~p.paste.sent \/ Fault = "double-send")
   /\ p' = [p EXCEPT !.paste.sent = TRUE, !.confirmation.sends = @ + 1,
                     !.confirmation.postedTo = p.front]
@@ -450,7 +457,9 @@ FinishPaste ==
                        IF Len(p.paste.requests) > 0 /\ Fault # "forget-open-request"
                        THEN Head(p.paste.requests) ELSE 0,
                      !.panel.phase = IF Phase = "pasting" THEN "closed" ELSE Phase]
-        ELSE \E outcome \in {"failure", "timeout", "terminated"}:
+        ELSE \E outcome \in {"failure", "timeout", "terminated"} \cup
+                          (IF p.paste.activatedTo # "none" /\ p.front # p.paste.target
+                           THEN {"not-frontmost"} ELSE {}):
           LET destination == Destination(p.paste.owner, p.paste.target)
           IN p' = IF Fault = "stale-paste-target" /\ p.panel.round # p.paste.owner
              THEN [released EXCEPT !.panel.lastExternal = Destination(p.panel.round, destination.app)]
@@ -525,7 +534,8 @@ ManualFailureKeepsInput == [] [
 ]_p
 
 \* ① Collect only resolved recognition. Keep each utterance once, use the
-\* complete final result in place of any committed preview, and honor deletion.
+\* complete final result in place of an internally committed preview, keep a
+\* preview the user captured instead of its final result, and honor deletion.
 \* Commit marked Japanese text. Otherwise input is lost, duplicated or revived.
 SpeechPreserved ==
   /\ Len(CurrentVoiceWords(p.panel.body)) <= 1
@@ -537,12 +547,8 @@ SpeechPreserved ==
        /\ Len(CurrentVoiceWords(c.beforeScript)) <= 1
        /\ c.expectedIME => HasWord(c.beforeScript, "ime")
        /\ c.deletedSpeech => voice = <<>>
-       /\ (~c.deletedSpeech /\ c.speechAtCollection = "delivered") =>
-            voice = (IF p.panel.preview \in UserKeptPreviews THEN kept ELSE <<>>)
-                    \o <<Word(p.panel.round, "voice")>>
-       /\ (~c.deletedSpeech /\ c.speechAtCollection = "late") =>
-            voice = IF p.panel.preview = "edited" THEN kept ELSE <<Word(p.panel.round, "voice")>>
-       /\ (~c.deletedSpeech /\ c.speechAtCollection = "user-text-only") => voice = kept
+       /\ (~c.deletedSpeech /\ c.speechAtCollection \in {"delivered", "late"}) =>
+            voice = IF p.panel.preview \in UserKeptPreviews THEN kept ELSE <<Word(p.panel.round, "voice")>>
        /\ c.speechAtCollection = "empty-final" =>
             voice = IF p.panel.preview \in UserKeptPreviews THEN kept ELSE <<>>
        /\ (~c.deletedSpeech /\ c.expectedPreview
@@ -552,7 +558,7 @@ SpeechPreserved ==
 \* ① Replacing a committed preview also preserves its position and every
 \* other word. Check the transition independently of the collected snapshot.
 FinalReplacesPreview ==
-  ((p.panel.preview = "committed" \/ (p.panel.preview = "local" /\ Phase = "stopping"))
+  (p.panel.preview = "committed"
    /\ p.panel.speech = "pending" /\
    p'.panel.speech \in {"delivered", "late"} /\ Phase \in {"editing", "manual", "stopping"}) =>
     LET previous == p.panel.body
@@ -586,10 +592,10 @@ TypingKeepsShownPreview == [] [
     /\ p'.panel.body = p.panel.body \o <<Word(p.panel.round, "voice-local"), Word(p.panel.round, "edit")>>
 ]_p
 
-EditingFinalKeepsUserText == [] [
-  (Phase = "editing" /\ p.panel.preview \in UserKeptPreviews /\ p.panel.speech = "pending"
-   /\ p'.panel.speech = "delivered") =>
-    p'.panel.body = Append(p.panel.body, Word(p.panel.round, "voice"))
+CapturedPreviewIgnoresFinal == [] [
+  (p.panel.preview \in UserKeptPreviews /\ p.panel.speech = "pending"
+   /\ p'.panel.speech \in {"delivered", "late"}) =>
+    UNCHANGED p.panel.body
 ]_p
 
 \* ② Each actual word and the remembered external app belong to this round.
@@ -611,12 +617,13 @@ PreviousRoundTargetUnchanged == [][OldPasteKeepsDestination]_p
 ReturnsToInput == ~Ready ~> Ready
 
 \* A Bind the current or most recent external app at confirm. Request its
-\* activation before sending. The system can deliver the key to a different app.
+\* activation before sending, and send only while it is frontmost.
 PasteTargetAtConfirm ==
   p.paste.owner # 0 =>
     /\ p.paste.target = p.confirmation.acceptedTarget
     /\ p.paste.activatedTo \in {"none", p.confirmation.acceptedTarget}
     /\ (p.paste.sent => p.paste.activatedTo = p.confirmation.acceptedTarget)
+    /\ (p.paste.sent => p.confirmation.postedTo = p.confirmation.acceptedTarget)
 
 \* C Esc cancels the round while the panel is open, including with a
 \* script prompt visible. Once closed, it cannot abort or restart the
@@ -750,9 +757,9 @@ SwitchFinishesWithEmpty == SwitchEmptyRemovesShownPreview /\ ~p.switchWaiting
 SwitchFinishesWithFinalText == Phase = "editing" /\ p.panel.recognitionChanged /\ ~p.switchWaiting
                               /\ p.panel.speech = "delivered"
                               /\ p.panel.body = <<Word(p.panel.round, "typed"), Word(p.panel.round, "voice")>>
-FocusChangesAfterActivation == p.confirmation.postedTo \in Apps /\
-  p.confirmation.postedTo # p.paste.activatedTo /\ p.paste.sent /\
-  p.paste.activatedTo = p.confirmation.acceptedTarget
+NotFrontmostRestores == Phase = "editing" /\ p.panel.error = "not-frontmost" /\ p.panel.body # <<>>
+RefusedActivationRestores == NotFrontmostRestores /\ p.front = "koecho"
+FocusChangeBeforeSendRestores == NotFrontmostRestores /\ p.front \in Apps
 PreviewKeptWithoutFinal == p.confirmation.collected /\ p.confirmation.expectedPreview /\
   p.panel.speech = "unavailable" /\
   VoiceWords(p.confirmation.beforeScript) = <<Word(p.panel.round, "voice-preview")>>
@@ -777,10 +784,11 @@ EmptyFinalKeepsTypedAndLocalText == EmptyFinalCollected /\ p.panel.preview = "lo
                                    /\ p.confirmation.beforeScript = <<Word(p.panel.round, "typed"),
                                         Word(p.panel.round, "voice-local"), Word(p.panel.round, "edit")>>
 
-EditingFinalCollectedAfter(preview) == p.confirmation.collected /\ p.confirmation.speechAtCollection = "delivered"
-                                       /\ p.panel.preview = preview
-                                       /\ p.confirmation.beforeScript = <<Word(p.panel.round, "typed"),
-                                             Word(p.panel.round, PreviewKind(preview)), Word(p.panel.round, "voice")>>
-EditingFinalCollectedAfterLocal == EditingFinalCollectedAfter("local")
-EditingFinalCollectedAfterEdit == EditingFinalCollectedAfter("edited")
+CapturedFinalIgnored(speech, preview) == p.confirmation.collected /\ p.confirmation.speechAtCollection = speech
+                                         /\ p.panel.preview = preview
+                                         /\ p.confirmation.beforeScript = <<Word(p.panel.round, "typed"),
+                                               Word(p.panel.round, PreviewKind(preview))>>
+EditingFinalIgnoredAfterLocal == CapturedFinalIgnored("delivered", "local")
+EditingFinalIgnoredAfterEdit == CapturedFinalIgnored("delivered", "edited")
+LateFinalIgnoredAfterLocal == CapturedFinalIgnored("late", "local")
 =============================================================================

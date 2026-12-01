@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0039-discard-results-from-captured-recognizer.md
 ---
 
 # 音声認識結果を文字列の一致で削除しない

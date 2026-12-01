@@ -23,7 +23,7 @@ EditingLocked RecognitionLocked ScriptSelectionLocked NoOpenDuringPaste SinglePe
 PROPERTIES = """
 ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe DeferredOpenRecorded
 ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
-EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview EditingFinalKeepsUserText
+EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview CapturedPreviewIgnoresFinal
 ManualCapturesInput ManualStartsAfterStop ManualFailureKeepsInput
 """.split()
 
@@ -45,7 +45,8 @@ FAULTS = (
     ("drop-switch-preview-without-final", "SwitchStopKeepsShownPreview"),
     ("keep-switch-preview-after-empty", "EmptyFinalRespectsEdits"),
     ("edit-leaves-preview-unowned", "TypingKeepsShownPreview"),
-    ("replace-user-text-on-editing-final", "EditingFinalKeepsUserText"),
+    ("replace-user-text-on-editing-final", "CapturedPreviewIgnoresFinal"),
+    ("append-final-after-capture", "CapturedPreviewIgnoresFinal"),
     ("stale-paste-restore", "PreviousRoundIsolated"),
     ("stale-paste-target", "PreviousRoundTargetUnchanged"),
     ("late-script-writes", "PreviousRoundIsolated"),
@@ -54,6 +55,7 @@ FAULTS = (
     ("use-opening-app", "PasteTargetAtConfirm"),
     ("resample-target", "PasteTargetAtConfirm"),
     ("activate-new-foreground", "PasteTargetAtConfirm"),
+    ("send-without-front-check", "PasteTargetAtConfirm"),
     ("esc-only-prompt", "CancellationHonored"),
     ("cancel-after-close", "CancellationHonored"),
     ("manual-during-confirm", "ManualExcluded"),
@@ -121,9 +123,11 @@ WITNESSES = (
     ("EmptyFinalKeepsEditedPreview", 1, 1),
     ("EmptyFinalKeepsPreviewDeleted", 1, 1),
     ("EmptyFinalKeepsTypedAndLocalText", 1, 1),
-    ("EditingFinalCollectedAfterLocal", 1, 1),
-    ("EditingFinalCollectedAfterEdit", 1, 1),
-    ("FocusChangesAfterActivation", 1, 1),
+    ("EditingFinalIgnoredAfterLocal", 1, 1),
+    ("EditingFinalIgnoredAfterEdit", 1, 1),
+    ("LateFinalIgnoredAfterLocal", 1, 1),
+    ("RefusedActivationRestores", 1, 1),
+    ("FocusChangeBeforeSendRestores", 1, 1),
     ("NoTargetKeepsEditor", 1, 1),
     ("KoechoUsesLatestExternal", 1, 1),
 )
@@ -134,7 +138,8 @@ CLIPBOARD_WITNESSES = (
 )
 CLIPBOARD_RULE = "RestoreSkipsChangedClipboard"
 VOICE_BOUNDS = (2, 3, 2)
-VOICE_RULES = ("TypeOK", "BodyFollowsEdits", "WaitFollowsEvents", "PreviewSuppressed", "PreviewResumes")
+VOICE_RULES = ("TypeOK", "BodyFollowsEdits", "WaitFollowsEvents", "PreviewSuppressed", "PreviewResumes",
+               "StaleSpeechHidden")
 VOICE_FAULTS = (
     ("omit-key", "BodyFollowsEdits"),
     ("double-key", "BodyFollowsEdits"),
@@ -155,13 +160,16 @@ VOICE_FAULTS = (
     ("release-on-failure", "WaitFollowsEvents"),
     ("release-on-old-success", "WaitFollowsEvents"),
     ("wait-again-after-final", "WaitFollowsEvents"),
+    ("accept-stale-final", "BodyFollowsEdits"),
+    ("release-on-stale-final", "WaitFollowsEvents"),
+    ("show-stale-preview", "StaleSpeechHidden"),
 )
 VOICE_WITNESSES = (
     "KeyFinalizesPreview", "CursorFinalizesAtFront", "PendingKeepsWaiting",
     "FailedRestartKeepsWaiting", "RetryRestartsWaiting", "OldCompletionKeepsWaiting",
     "RestartStartedBeforeLocal", "RestartStartedAfterLocal", "FinalArrivesFirst",
     "EmptyFinalArrivesFirst", "RestartAfterFinalStaysOpen", "AnotherLocalWaits", "RepeatedSpeech",
-    "EditSurvivesFinal", "DeletionSurvivesFinal",
+    "EditSurvivesFinal", "DeletionSurvivesFinal", "StaleFinalDiscarded", "FreshFinalAfterCapture",
 )
 BOUND_NAMES = {
     "InputPanel": ("MaxRounds", "MaxAttempts", "MaxInputActions"),
@@ -258,7 +266,7 @@ def run_suite(work, jar):
     action_rules = {"RetryRestoresBeforeScript", "AutoFailureSafe", "DeferredOpenRecorded",
                     "ScriptOwnedByRound", "SpeechOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace",
                     "EmptyFinalRespectsEdits", "SwitchStopKeepsShownPreview",
-                    "TypingKeepsShownPreview", "EditingFinalKeepsUserText",
+                    "TypingKeepsShownPreview", "CapturedPreviewIgnoresFinal",
                     "ManualCapturesInput", "ManualStartsAfterStop", "ManualFailureKeepsInput"}
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
