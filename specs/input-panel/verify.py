@@ -139,7 +139,7 @@ CLIPBOARD_WITNESSES = (
 CLIPBOARD_RULE = "RestoreSkipsChangedClipboard"
 VOICE_BOUNDS = (2, 3, 2)
 VOICE_RULES = ("TypeOK", "BodyFollowsEdits", "WaitFollowsEvents", "PreviewSuppressed", "PreviewResumes",
-               "StaleSpeechHidden")
+               "StaleSpeechHidden", "ResumeNeedsNewSession")
 VOICE_FAULTS = (
     ("omit-key", "BodyFollowsEdits"),
     ("double-key", "BodyFollowsEdits"),
@@ -152,7 +152,6 @@ VOICE_FAULTS = (
     ("drop-repeated-final", "BodyFollowsEdits"),
     ("drop-repeated-preview", "PreviewResumes"),
     ("show-while-waiting", "PreviewSuppressed"),
-    ("ignore-started-before-local", "WaitFollowsEvents"),
     ("ignore-started-after-local", "WaitFollowsEvents"),
     ("ignore-nonempty-final", "WaitFollowsEvents"),
     ("ignore-empty-final", "WaitFollowsEvents"),
@@ -163,11 +162,12 @@ VOICE_FAULTS = (
     ("accept-stale-final", "BodyFollowsEdits"),
     ("release-on-stale-final", "WaitFollowsEvents"),
     ("show-stale-preview", "StaleSpeechHidden"),
+    ("keep-restart-on-capture", "ResumeNeedsNewSession"),
 )
 VOICE_WITNESSES = (
     "KeyFinalizesPreview", "CursorFinalizesAtFront", "PendingKeepsWaiting",
     "FailedRestartKeepsWaiting", "RetryRestartsWaiting", "OldCompletionKeepsWaiting",
-    "RestartStartedBeforeLocal", "RestartStartedAfterLocal", "FinalArrivesFirst",
+    "CaptureAbortsRestart", "RestartStartedAfterLocal", "FinalArrivesFirst",
     "EmptyFinalArrivesFirst", "RestartAfterFinalStaysOpen", "AnotherLocalWaits", "RepeatedSpeech",
     "EditSurvivesFinal", "DeletionSurvivesFinal", "StaleFinalDiscarded", "FreshFinalAfterCapture",
 )

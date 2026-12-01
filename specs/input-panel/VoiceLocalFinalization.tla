@@ -16,7 +16,7 @@ NoRestart == -1
 InsertKinds == {"key", "local", "final"}
 Kinds == InsertKinds \cup {"edit", "delete"}
 \* These marks only establish ordering in reachability witnesses.
-Replies == {"none", "local-during-restart", "before-preview", "before-local", "after-local",
+Replies == {"none", "aborted", "before-local", "after-local",
             "after-final", "failure", "retry", "old-success", "stale-preview", "stale-final"}
 
 Intent(kind, text, target, slot) ==
@@ -101,6 +101,8 @@ PreviewResumes == delivery.word # NoPreview /\ delivery.allowed => preview = del
 \* Results from the recognizer session that was running at the capture never
 \* reach the editor. No newer session exists until a restart activates one.
 StaleSpeechHidden == stale => preview = NoPreview
+\* Display resumes only after a session newer than the capture exists.
+ResumeNeedsNewSession == stale => waiting
 
 \* The editor changes the body at each accepted action. Intent records are
 \* captured independently of these writes, including in deliberate fault runs.
@@ -166,11 +168,16 @@ EditorAction(kind, target, front) ==
        /\ preview' = NoPreview
        /\ delivery' = NoDelivery
        /\ reply' = IF local
-                   THEN IF pending[round] # NoRestart /\ delivery.word # NoPreview
-                        THEN "local-during-restart" ELSE "none"
+                   THEN IF pending[round] # NoRestart THEN "aborted" ELSE "none"
                    ELSE reply
        /\ stale' = (stale \/ local)
-       /\ UNCHANGED <<round, releasedAt, starts, pending, activated>>
+       \* A capture abandons the restart in progress, whose session may already
+       \* be the one that showed the captured preview. Its completion is ignored.
+       /\ pending' = IF local /\ Fault # "keep-restart-on-capture"
+                     THEN [pending EXCEPT ![round] = NoRestart] ELSE pending
+       /\ activated' = IF local /\ Fault # "keep-restart-on-capture"
+                       THEN [activated EXCEPT ![round] = FALSE] ELSE activated
+       /\ UNCHANGED <<round, releasedAt, starts>>
 
 \* VoiceInputCoordinator.voiceInput(didUpdateVolatile:) and
 \* VoiceInputTextView.setVolatileText, via SpeechAnalyzerEngine.startResultTask.
@@ -248,7 +255,8 @@ FinishRestart(r, success) ==
         overtakenByFinal == LastLocal > 0 /\ LastFinal > LastLocal /\ pending[r] < LastFinal
         release == CASE ~current -> success /\ Fault = "release-on-old-success"
                      [] ~success -> Fault = "release-on-failure"
-                     [] startedBeforeLocal -> Fault # "ignore-started-before-local"
+                     \* Reached only when a capture keeps the earlier restart (fault).
+                     [] startedBeforeLocal -> TRUE
                      [] OTHER -> Fault # "ignore-started-after-local"
     IN /\ pending[r] # NoRestart
        /\ success => activated[r]
@@ -261,7 +269,6 @@ FinishRestart(r, success) ==
        /\ reply' = CASE ~current -> IF success THEN "old-success" ELSE "none"
                      [] ~success -> "failure"
                      [] overtakenByFinal -> "after-final"
-                     [] startedBeforeLocal /\ reply = "local-during-restart" -> "before-preview"
                      [] startedBeforeLocal -> "before-local"
                      [] OTHER -> "after-local"
        /\ delivery' = NoDelivery
@@ -315,9 +322,8 @@ RetryRestartsWaiting ==
     waiting /\ starts = 2 /\ reply = "retry" /\ pending[round] # NoRestart
 OldCompletionKeepsWaiting ==
     round > 1 /\ waiting /\ reply = "old-success" /\ delivery.word # NoPreview /\ preview = NoPreview
-RestartStartedBeforeLocal ==
-    LastLocal > 0 /\ LastLocal = Len(intents) /\ reply = "before-preview"
-    /\ preview # NoPreview /\ ~waiting
+CaptureAbortsRestart ==
+    reply = "aborted" /\ waiting /\ stale /\ pending[round] = NoRestart /\ starts = 1
 RestartStartedAfterLocal ==
     LastFinal < LastLocal /\ reply = "after-local" /\ preview # NoPreview /\ ~waiting
 FinalArrivesFirst ==
