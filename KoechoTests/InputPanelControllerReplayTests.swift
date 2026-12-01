@@ -117,4 +117,39 @@ extension InputPanelControllerTests {
     ctx.controller.voiceCoordinator.voiceInput(didFinalize: "ありがとう")
     #expect(ctx.appState.inputText.contains("ありがとう"))
   }
+
+  @Test func deletingSpeechDuringEditingDiscardsOldSessionResults() async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    let speechRange = NSRange(location: "before|".utf16.count, length: "draft".utf16.count)
+    textView.setSelectedRange(NSRange(location: speechRange.location, length: 0))
+
+    let oldSession = engine.recognitionSessionID
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(textView.string == "before|draftafter")
+    textView.insertText("", replacementRange: speechRange)
+    try #require(textView.string == "before|after")
+    try #require(engine.recognitionSessionID == oldSession)
+
+    engine.delegate?.voiceInput(didFinalize: "draft")
+    #expect(textView.string == "before|after")
+    engine.delegate?.voiceInputDidAdvancePastPreview()
+    engine.delegate?.voiceInput(didFinalize: "next utterance")
+    #expect(textView.string == "before|after")
+
+    let restart = try #require(ctx.controller.voiceCoordinator.restartTranscriberTask)
+    await restart.value
+    try #require(engine.recognitionSessionID != oldSession)
+    engine.delegate?.voiceInput(didFinalize: "draft")
+    #expect(textView.string == "before|draftafter")
+
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+    #expect(ctx.paster.pastedTexts == ["before|draftafter"])
+  }
 }
