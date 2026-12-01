@@ -7,13 +7,14 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   var onTextChanged: ((String) -> Void)?
   var onTextCommitted: (() -> Void)?
   var onAddReplacementRule: ((String) -> Void)?
-  var onCursorMoved: ((Int) -> Void)?
+  var onCursorMoved: ((Int, Bool) -> Void)?
   /// Called when volatile text is finalized by keyboard input.
   var onVolatileFinalized: (() -> Void)?
 
   /// Programmatic storage edits must not flow back through `onTextChanged`.
   /// Keep this state private so every storage mutation uses the same guard.
   private var isSuppressingCallbacks = false
+  private var selectionStartPosition: Int?
 
   /// SpeechAnalyzer mode: range of volatile (unconfirmed) text in the text storage.
   private(set) var volatileRange: NSRange?
@@ -549,9 +550,17 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool
   ) {
     resetCaretReplacementPreview()
+    let previousPosition = selectedRange().location
     super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
-    if !stillSelectingFlag, !isSuppressingCallbacks {
-      onCursorMoved?(selectedRange().location)
+    if !isSuppressingCallbacks {
+      if stillSelectingFlag {
+        selectionStartPosition = selectionStartPosition ?? previousPosition
+      } else {
+        let position = selectedRange().location
+        let moved = position != (selectionStartPosition ?? previousPosition)
+        selectionStartPosition = nil
+        onCursorMoved?(position, moved)
+      }
     }
     if !stillSelectingFlag { refreshCaretReplacementPreview() }
   }

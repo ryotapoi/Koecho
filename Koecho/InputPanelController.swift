@@ -474,9 +474,9 @@ final class InputPanelController {
       self.appState.advanceInputPanel(.discardRestoredInput(ifChangedTo: view.finalizedString))
       self.replacementService.refreshCandidates()
     }
-    view.onCursorMoved = { [weak self] position in
+    view.onCursorMoved = { [weak self] position, didMove in
       guard let self, self.appState.inputPanel.isEditing else { return }
-      self.voiceCoordinator.handleCursorMoved(position)
+      self.voiceCoordinator.handleCursorMoved(position, didMove: didMove)
     }
     view.onVolatileFinalized = { [weak self] in
       self?.voiceCoordinator.recordLocalFinalization()

@@ -37,7 +37,7 @@ struct VoiceInputTextViewTests {
     var textChanges = 0
     var cursorMoves = 0
     textView.onTextChanged = { _ in textChanges += 1 }
-    textView.onCursorMoved = { _ in cursorMoves += 1 }
+    textView.onCursorMoved = { _, _ in cursorMoves += 1 }
     let speech = String(repeating: "\nSpoken 😀 line", count: 40) + " end"
     if finalized {
       #expect(textView.insertFinalizedText("." + speech, at: insertionPoint) == speech)
@@ -108,7 +108,7 @@ struct VoiceInputTextViewTests {
     var textChanged = 0
     var cursorMoved = 0
     textView.onTextChanged = { _ in textChanged += 1 }
-    textView.onCursorMoved = { _ in cursorMoved += 1 }
+    textView.onCursorMoved = { _, _ in cursorMoved += 1 }
 
     textView.replaceText("😀one", selecting: NSRange(location: 2, length: 3))
 
@@ -135,7 +135,11 @@ struct VoiceInputTextViewTests {
     let textView = makeTextView()
     textView.string = "😀hello"
     var positions: [Int] = []
-    textView.onCursorMoved = { positions.append($0) }
+    var movements: [Bool] = []
+    textView.onCursorMoved = { position, didMove in
+      positions.append(position)
+      movements.append(didMove)
+    }
     let selection = NSValue(range: NSRange(location: 2, length: 0))
 
     textView.setSelectedRanges([selection], affinity: .downstream, stillSelecting: true)
@@ -143,13 +147,14 @@ struct VoiceInputTextViewTests {
 
     textView.setSelectedRanges([selection], affinity: .downstream, stillSelecting: false)
     #expect(positions == [2])
+    #expect(movements == [true])
   }
 
   @Test func singleSelectionRangeStillNotifiesCursorOnce() {
     let textView = makeTextView()
     textView.string = "hello"
     var positions: [Int] = []
-    textView.onCursorMoved = { positions.append($0) }
+    textView.onCursorMoved = { position, _ in positions.append(position) }
 
     textView.setSelectedRange(
       NSRange(location: 3, length: 0), affinity: .downstream, stillSelecting: false)

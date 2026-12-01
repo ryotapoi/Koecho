@@ -49,11 +49,12 @@ private final class PreparationDelegate: VoiceInputDelegate {
   var statuses: [VoiceInputEngineStatus?] = []
   var errors: [VoiceInputEngineError] = []
   var notices: [VoiceInputEngineNotice?] = []
+  var activatedRestarts: [UUID] = []
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?) { notices.append(notice) }
   func voiceInput(didFinalize text: String) {}
   func voiceInput(didUpdateVolatile text: String) {}
   func voiceInputDidAdvancePastPreview() {}
-  func voiceInputDidActivateRestart(_ session: UUID) {}
+  func voiceInputDidActivateRestart(_ session: UUID) { activatedRestarts.append(session) }
   func voiceInput(didEncounterError error: VoiceInputEngineError) { errors.append(error) }
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?) { statuses.append(status) }
 }
@@ -275,13 +276,15 @@ extension SpeechAnalyzerEngineTests {
     dependencies.audioInput = { audio, _ in
       configurations += 1
       if configurations > 1 {
-        if failureStage == .configuration { throw failure }
-        return .init(format: failureStage == .changedFormat ? changedFormat : format, notice: nil)
+        if failureStage == .configuration, configurations <= 3 { throw failure }
+        if failureStage == .changedFormat { return .init(format: changedFormat, notice: nil) }
+      }
+      // Manual rendering exercises the real tap/start lifecycle without microphone I/O.
+      if !audio.isInManualRenderingMode {
+        try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+        audio.connect(audio.inputNode, to: audio.mainMixerNode, format: format)
       }
       createdAudio = audio
-      // Manual rendering exercises the real tap/start lifecycle without microphone I/O.
-      try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-      audio.connect(audio.inputNode, to: audio.mainMixerNode, format: format)
       return .init(format: format, notice: nil)
     }
     dependencies.bestFormat = { _, capture in
@@ -312,16 +315,28 @@ extension SpeechAnalyzerEngineTests {
     if fail {
       #expect(engine.state != .listening)
       #expect(createdAudio == nil)
-    } else {
-      #expect(engine.state == .listening)
-      #expect(createdAudio?.isRunning == true)
-      #expect(createdAudio?.inputNode.outputFormat(forBus: 0)
-        == (failureStage == .changedFormat ? changedFormat : format))
-      #expect(access.isInUse)
-      await engine.stop()
-      #expect(engine.state == .idle)
-      #expect(createdAudio == nil)
+      #expect(!access.isInUse)
+      #expect(await engine.restartTranscriber() == false)
+      #expect(delegate.errors == [failure, failure])
+      #expect(configurations == 3)
+      #expect(delegate.activatedRestarts.isEmpty)
+      #expect(!access.isInUse)
+      let previousSession = engine.recognitionSessionID
+      #expect(await engine.restartTranscriber())
+      #expect(engine.recognitionSessionID != previousSession)
+      #expect(configurations == 4)
+      #expect(delegate.errors == [failure, failure])
     }
+    #expect(engine.state == .listening)
+    #expect(delegate.activatedRestarts == [engine.recognitionSessionID])
+    #expect(createdAudio?.isRunning == true)
+    #expect(
+      createdAudio?.inputNode.outputFormat(forBus: 0)
+        == (failureStage == .changedFormat ? changedFormat : format))
+    #expect(access.isInUse)
+    await engine.stop()
+    #expect(engine.state == .idle)
+    #expect(createdAudio == nil)
     #expect(!access.isInUse)
     engine.cancel()
   }

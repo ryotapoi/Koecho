@@ -140,6 +140,9 @@ CLIPBOARD_RULE = "RestoreSkipsChangedClipboard"
 VOICE_BOUNDS = (2, 3, 2)
 VOICE_RULES = ("TypeOK", "BodyFollowsEdits", "WaitFollowsEvents", "PreviewSuppressed", "PreviewResumes",
                "StaleSpeechHidden", "ResumeNeedsNewSession")
+VOICE_RECOVERY_PROPERTY = "RecoveryFollowsEvents"
+VOICE_RECOVERY_FAULTS = ("auto-retry-failure", "skip-key-retry", "skip-cursor-retry",
+                         "restart-while-voice-off", "skip-voice-start")
 VOICE_FAULTS = (
     ("omit-key", "BodyFollowsEdits"),
     ("double-key", "BodyFollowsEdits"),
@@ -170,6 +173,8 @@ VOICE_WITNESSES = (
     "CaptureAbortsRestart", "RestartStartedAfterLocal", "FinalArrivesFirst",
     "EmptyFinalArrivesFirst", "RestartAfterFinalStaysOpen", "AnotherLocalWaits", "RepeatedSpeech",
     "EditSurvivesFinal", "DeletionSurvivesFinal", "StaleFinalDiscarded", "FreshFinalAfterCapture",
+    "RepeatedFailureKeepsWaiting", "KeyRetryAcceptsFinal", "CursorRetryAcceptsFinal",
+    "VoiceToggleAcceptsFinal",
 )
 BOUND_NAMES = {
     "InputPanel": ("MaxRounds", "MaxAttempts", "MaxInputActions"),
@@ -301,10 +306,15 @@ def run_suite(work, jar):
         check(work, jar, f"reach-{witness}", "Pasteboard", (2, 2), witness=witness)
 
     module = "VoiceLocalFinalization"
-    check(work, jar, "voice-local-finalization", module, VOICE_BOUNDS, invariants=VOICE_RULES)
+    check(work, jar, "voice-local-finalization", module, VOICE_BOUNDS, invariants=VOICE_RULES,
+          properties=(VOICE_RECOVERY_PROPERTY,))
     for fault, rule in VOICE_FAULTS:
         check(work, jar, f"fault-voice-{fault}", module, VOICE_BOUNDS,
               fault=fault, invariants=(rule,), expected=("invariant", rule))
+    for fault in VOICE_RECOVERY_FAULTS:
+        check(work, jar, f"fault-voice-{fault}", module, VOICE_BOUNDS,
+              fault=fault, properties=(VOICE_RECOVERY_PROPERTY,),
+              expected=("action", VOICE_RECOVERY_PROPERTY))
     for witness in VOICE_WITNESSES:
         check(work, jar, f"reach-voice-{witness}", module, VOICE_BOUNDS, witness=witness)
 

@@ -132,6 +132,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func disableEngine() async {
     guard appState.inputPanel.isEditing else { return }
     appState.voiceInputNotice = nil
+    clearRestartError(from: engine.state)
     if let stopTask {
       await stopTask.value
     } else {
@@ -192,7 +193,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   // MARK: - Text editing hooks
 
-  func handleCursorMoved(_ position: Int) {
+  func handleCursorMoved(_ position: Int, didMove: Bool = true) {
     voiceInsertionPoint = position
     if let textView, textView.volatileRange != nil {
       if let range = textView.volatileRange,
@@ -205,6 +206,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       }
       appState.setInputText(textView.finalizedString)
       onCursorAutoReplacement?()
+      restartTranscriberIfNeeded()
+    } else if didMove, case .restartPreparationFailed = engine.state {
       restartTranscriberIfNeeded()
     }
   }
@@ -374,17 +377,31 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   private func restartTranscriberIfNeeded() {
-    guard appState.inputPanel.isEditing, let restartableEngine = engine as? any TranscriberRestartable
+    guard appState.inputPanel.isEditing, appState.settings.voiceInput.isVoiceInputEnabled,
+      let restartableEngine = engine as? any TranscriberRestartable
     else { return }
+    let engine = engine
     let id = UUID()
     guard recognition.transition(.requestRestart(id)) else { return }
     let predecessor = restartTranscriberTask
     restartTranscriberTask = Task { @MainActor [weak self] in
       await predecessor?.value
-      guard let self, !Task.isCancelled, self.recognition.transition(.startRestart(id)) else { return }
+      guard let self, !Task.isCancelled, self.recognition.transition(.startRestart(id)) else {
+        return
+      }
+      self.clearRestartError(from: engine.state)
       let succeeded = await restartableEngine.restartTranscriber()
-      self.recognition.transition(.finishRestart(
-        id, session: restartableEngine.recognitionSessionID, succeeded: succeeded))
+      self.recognition.transition(
+        .finishRestart(
+          id, session: restartableEngine.recognitionSessionID, succeeded: succeeded))
+    }
+  }
+
+  private func clearRestartError(from state: VoiceInputState) {
+    if case .restartPreparationFailed(let error) = state,
+      appState.errorMessage == displayMessage(for: error)
+    {
+      appState.errorMessage = nil
     }
   }
 

@@ -19,6 +19,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | `SelectScript`、`ShowPrompt`、`StartManual`、`FinishManualStop`、`FinishManual`、`FinishAuto`、`LateScript` | `AppState.selectAutoRunScript`、`ScriptExecutionService.execute`、`InputPanelController.applyAutoRunScript` が `InputPanelState.transition` を通る。実行前後の識別子は遷移で検査する |
 | `ActivatePasteTarget`、`SendPaste`、`FinishPaste`、クリップボードの復元 | `InputPanelState.finishPaste`、`InputPanelController.pasteAndRecord`、`KoechoPlatform/ClipboardPaster.swift`・`CGEventClient.swift`。前面化とキー送信は既存のサービスが行う |
 | `EditorAction`、`ReceivePreview`、`ReceiveFinal`、`ReceiveStale`、`StartRestart`、`ActivateRestart`、`FinishRestart` | `VoiceInputTextView` の編集・カーソル通知、`VoiceSessionState.transition` と `VoiceInputCoordinator.restartTranscriberIfNeeded`。再生成の要求・開始・セッション起動の通知・完了を区別する。起動は `SpeechAnalyzerEngine` の `voiceInputDidActivateRestart` 通知、結果の受付は `VoiceInputCoordinator` の delegate |
+| `VoiceOff`、`VoiceOn` | 再生成失敗後の `InputPanelController.toggleVoiceInput` と `VoiceInputCoordinator.disableEngine`・`switchEngine`。オフで旧認識器を停止し、オンで同じ本文と現在の挿入位置から新しい認識器を開始する |
 
 ## 守る規則
 
@@ -55,6 +56,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | ローカル確定から再開まで途中結果を表示しない | 取り込んだ言葉が再び未確定表示され、入力位置に紛れ込む | `PreviewSuppressed`、`WaitFollowsEvents` |
 | ローカル確定の時点で動いていた認識器から届く途中結果・確定結果は、本文・表示・待ちのどれにも反映しない。ローカル確定の時点で進行中の再生成は取りやめ、その完了は使わない。新しい認識器は、ローカル確定の後に始めた再生成で動く | 取り込んだ言葉が確定結果としてもう一度入る、または取り込んだ認識器が動き続けて音声が入らなくなる | `StaleSpeechHidden`、`ResumeNeedsNewSession`、`BodyFollowsEdits`、`WaitFollowsEvents` |
 | 同じ回で、ローカル確定の後に始まった再生成の成功、または新しい認識器から本文向けの確定通知が先に届いたことで表示を再開する。空の確定通知も待ちを解く。失敗・未応答・前の回の完了では待ち続ける | 再生成が成功しても途中の文字が見えない、または再開条件を満たす前に表示される | `WaitFollowsEvents`、`PreviewResumes` |
+| 音声入力の再設定または開始に失敗したら資源を解放し、編集操作まで待つ。次のキー入力か実際のカーソル移動で再試行し、原因が続けばエラーを再表示する。Voice がオフの間は開始せず、オンに戻したときは本文と挿入位置を保持して新しいセッションを開始する | 操作なしでマイクを開いたり、本文を残したまま音声入力へ戻れなくなったりする | `RecoveryFollowsEvents`、`BodyFollowsEdits` |
 
 編集中の操作を変更したら、`VoiceInputTextView.shouldChangeText`・`didChangeText`・`setSelectedRanges` から `InputPanelController.handleTextChanged`・`handleTextViewCreated` を通る通知と、本文・未確定表示を書き込む `finalizeVolatileText`・`insertFinalizedText`・`setVolatileText` を照合する。再生成は要求・エンジンの待機点・応答の処理を順に確認する。
 
@@ -82,6 +84,12 @@ scripts/verify.py app-tests --run formal-panel-confirm --only 'KoechoTests/Input
 scripts/verify.py app-tests --run formal-voice-restart --only 'KoechoTests/VoiceInputCoordinatorTests/restartTranscriberSuccessAllowsRepeatedVolatileSpeech()'
 ```
 
+再生成失敗後にキー入力、未確定表示のないカーソル移動、Voice のオフ→オンで復帰する経路は次のテストで確認する。形式モデルは `KeyRetryAcceptsFinal`、`CursorRetryAcceptsFinal`、`VoiceToggleAcceptsFinal` で新しい確定結果までの到達を調べる。
+
+```sh
+scripts/verify.py app-tests --run formal-voice-recovery --only 'KoechoTests/InputPanelControllerTests/editingRecoversFromRestartPreparationFailure(action:)'
+```
+
 書き直し前に、検査の前提と限界の範囲で下記の不一致を除いて3モデルの動作が製品コードと一致することを確認した commit は `95085b536dbddaa7fb9d96c2d1007bf6a46fcd27`。この照合で差分を調べた起点はパネル・クリップボードで `b7b4b673a3dba36d653752bb01ffc64907fab227`、本文編集中の音声で `01eb0ad4ef35949b1294436490b44144d4e614b4`。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。
 
 ## 書き直し前の照合で確認した不一致
@@ -104,4 +112,4 @@ scripts/verify.py app-tests --run formal-voice-restart --only 'KoechoTests/Voice
 - クリップボードは貼り付け2回と外部コピー2回を別モデルで調べる。退避の確認から貼り付け用の本文の書き込み成功までは一つの処理として表す。その書き込みと直後の更新番号の読み取りを分け、番号は文字列と独立した書き込みの識別で表す。`overwrite-new-copy` は復元前に読み取った番号が記録と不一致でも復元する故障を検出する。`ExternalCopyAvailableForPaste` と `RecordedCopyAvailableForPaste` はそれぞれ番号の記録後・記録前の外部コピーが ⌘V の送信時に先頭にある経路を示す。キーの配送と貼り付け先が読み取る時刻はモデルの対象外。
 - `CopyLostAfterRecording` と `CopyLostAfterCheck` はそれぞれ番号の記録前・復元確認後に割り込んだコピーが消え、元の内容に戻る経路を示す。公開 AppKit API には更新番号が一致する場合だけ全体を置き換える操作がない。モデルは先頭の内容に絞り、消去後にコピーされた場合の追加・書き込み失敗を、そのコピーが先頭に残る状態で表す。失敗の条件や項目全体は OS の保証として扱わない。[macOS での観測](../../../docs/platform-observations.md#macos-2721-でのクリップボード復元)
 - 本文編集中の音声は最大2回の入力、各回でキー入力・ローカル確定・確定通知・編集・削除を合わせて最大3件、再生成開始は最大2件を調べる。途中結果は代表2語とし、各入力の識別は文字列と独立させる。本文はトークン列とし、代表のカーソル移動は先頭と末尾を使う。実際の AppKit の編集範囲・UTF-16・IME・置換・句読点調整は対象外。
-- 再生成の要求と開始・新しい認識器の起動・完了を分け、同じ回に同時に進む再生成本体は1件とする。ローカル確定の時点で動いていた認識器の結果は、新しい認識器が起動するまで届きうる。新しい認識器の結果は、再生成の完了より先に届きうる。失敗後に操作して再試行できる。前の回で始まった再生成の応答は新しい回でも遅れて届く。再生成の開始・応答、認識結果の到着を強制しない。要求の抑制や並行要求を断る実装の細部、別欄・言語切替・停止中の処理、OS が同じ音声を再配信するかどうかは対象外。
+- 再生成の要求と開始・新しい認識器の起動・完了を分け、同じ回に同時に進む再生成本体は1件とする。ローカル確定の時点で動いていた認識器の結果は、新しい認識器が起動するまで届きうる。新しい認識器の結果は、再生成の完了より先に届きうる。音声入力の準備失敗ではセッション起動を通知せず、新しい認識結果を受け付けない。エンジンは `restartPreparationFailed` で次のキー入力またはカーソル移動を待つ。失敗後の Voice 切替は、ローカル確定した本文が残り未確定表示がない場面に絞り、停止と新規開始をそれぞれ一つの動作で表す。前の回で始まった再生成の応答は新しい回でも遅れて届く。再生成の開始・応答、認識結果の到着を強制しない。要求の抑制や並行要求を断る実装の細部、別欄・言語切替・停止中の処理、OS が同じ音声を再配信するかどうかは対象外。

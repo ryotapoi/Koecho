@@ -440,8 +440,8 @@ import Testing
     textView.replaceText(appState.inputText)
     coordinator.textView = textView
     coordinator.moveVoiceInsertionPoint(toEndOf: appState.inputText)
-    textView.onCursorMoved = { [unowned coordinator] position in
-      coordinator.handleCursorMoved(position)
+    textView.onCursorMoved = { [unowned coordinator] position, didMove in
+      coordinator.handleCursorMoved(position, didMove: didMove)
     }
 
     let started = AsyncStream<Void>.makeStream()

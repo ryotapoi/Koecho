@@ -9,6 +9,10 @@ import Testing
 // Integration tests against the real VoiceInputTextView cover selection,
 // volatile finalization, and cursor movement through the panel wiring.
 
+private enum VoiceRecoveryAction: CaseIterable, Sendable {
+  case key, cursor, voiceToggle
+}
+
 extension InputPanelControllerTests {
   @Test func repeatedSpeechAfterReopeningPanelIsInserted() {
     let ctx = makeController()
@@ -151,5 +155,176 @@ extension InputPanelControllerTests {
     let confirmation = try #require(ctx.controller.confirm())
     await confirmation.value
     #expect(ctx.paster.pastedTexts == ["before|draftafter"])
+  }
+
+  @Test(arguments: VoiceRecoveryAction.allCases)
+  fileprivate func editingRecoversFromRestartPreparationFailure(action: VoiceRecoveryAction)
+    async throws
+  {
+    let ctx = makeController(makeEngine: { MockRestartableVoiceInputEngine() })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    let coordinator = try #require(ctx.controller.voiceCoordinator)
+    let engine = try #require(coordinator.engine as? MockRestartableVoiceInputEngine)
+    try #require(engine.state == .listening)
+    engine.delegate?.voiceInput(didFinalize: "before|after")
+    textView.setSelectedRange(NSRange(location: 7, length: 0))
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == 0)
+
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(textView.volatileRange != nil)
+    let failure = VoiceInputEngineError.noAudioInputDevice
+    engine.restartPreparationError = failure
+    let capturedSession = engine.recognitionSessionID
+    textView.setSelectedRange(NSRange(location: 0, length: 0))
+    await coordinator.restartTranscriberTask?.value
+    let message = try #require(ctx.appState.errorMessage)
+    #expect(ctx.appState.inputText == "before|draftafter")
+    #expect(textView.volatileRange == nil)
+    engine.delegate?.voiceInput(didFinalize: "stale")
+    #expect(ctx.appState.inputText == "before|draftafter")
+    textView.setSelectedRange(NSRange(location: 0, length: 0))
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == 1)
+
+    switch action {
+    case .key, .cursor:
+      ctx.appState.errorMessage = nil
+      textView.setSelectedRange(NSRange(location: 7, length: 0))
+      await coordinator.restartTranscriberTask?.value
+      #expect(engine.restartTranscriberCallCount == 2)
+      #expect(ctx.appState.errorMessage == message)
+      engine.restartPreparationError = nil
+      if action == .key {
+        textView.insertText("X", replacementRange: textView.selectedRange())
+      } else {
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+      }
+      await coordinator.restartTranscriberTask?.value
+      #expect(engine.restartTranscriberCallCount == 3)
+      #expect(engine.recognitionSessionID != capturedSession)
+      #expect(ctx.appState.errorMessage == nil)
+      engine.delegate?.voiceInput(didUpdateVolatile: "new|")
+      #expect(textView.volatileRange != nil)
+      engine.delegate?.voiceInput(didFinalize: "new|")
+      #expect(
+        ctx.appState.inputText
+          == (action == .key ? "before|Xnew|draftafter" : "new|before|draftafter"))
+    case .voiceToggle:
+      await ctx.controller.toggleVoiceInput()
+      #expect(engine.state == .idle)
+      #expect(engine.stopCallCount == 1)
+      #expect(engine.delegate == nil)
+      textView.insertText("X", replacementRange: textView.selectedRange())
+      textView.setSelectedRange(NSRange(location: 0, length: 0))
+      await coordinator.restartTranscriberTask?.value
+      #expect(engine.restartTranscriberCallCount == 1)
+      #expect(ctx.appState.inputText == "Xbefore|draftafter")
+      await ctx.controller.toggleVoiceInput()
+      let freshEngine = try #require(coordinator.engine as? MockRestartableVoiceInputEngine)
+      #expect(freshEngine !== engine)
+      #expect(freshEngine.state == .listening)
+      #expect(ctx.appState.errorMessage == nil)
+      freshEngine.delegate?.voiceInput(didFinalize: "new|")
+      #expect(ctx.appState.inputText == "new|Xbefore|draftafter")
+    }
+  }
+
+  @Test func recoveringCaretMoveUsesEditorSelectionAfterFinalSpeech() async throws {
+    let ctx = makeController(makeEngine: { MockRestartableVoiceInputEngine() })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    let coordinator = try #require(ctx.controller.voiceCoordinator)
+    let engine = try #require(coordinator.engine as? MockRestartableVoiceInputEngine)
+    engine.restartPreparationError = .noAudioInputDevice
+    engine.onRestart = { [weak engine, weak textView] in
+      textView?.setSelectedRanges(
+        [NSValue(range: NSRange(location: 0, length: 0))],
+        affinity: .downstream, stillSelecting: true)
+      engine?.delegate?.voiceInput(didFinalize: "speech")
+    }
+    textView.insertText("left|", replacementRange: textView.selectedRange())
+    await coordinator.restartTranscriberTask?.value
+    #expect(ctx.appState.inputText == "left|speech")
+    try #require(ctx.appState.errorMessage != nil)
+    let target = coordinator.voiceInsertionPoint
+    try #require(textView.selectedRange().location != target)
+    engine.onRestart = nil
+    engine.restartPreparationError = nil
+
+    let selection = NSValue(range: NSRange(location: target, length: 0))
+    textView.setSelectedRanges([selection], affinity: .downstream, stillSelecting: true)
+    #expect(engine.state == .restartPreparationFailed(.noAudioInputDevice))
+    textView.setSelectedRanges([selection], affinity: .downstream, stillSelecting: false)
+    await coordinator.restartTranscriberTask?.value
+
+    #expect(engine.state == .listening)
+    #expect(ctx.appState.errorMessage == nil)
+    if engine.state == .listening {
+      engine.delegate?.voiceInput(didFinalize: "|new")
+    }
+    #expect(ctx.appState.inputText == "left|speech|new")
+  }
+
+  @Test(arguments: [false, true])
+  func togglingVoiceDuringRecoveryPreservesOnlyUnrelatedErrors(showUnrelatedError: Bool) async throws {
+    let ctx = makeController(makeEngine: { MockRestartableVoiceInputEngine() })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    let coordinator = try #require(ctx.controller.voiceCoordinator)
+    let engine = try #require(coordinator.engine as? MockRestartableVoiceInputEngine)
+    engine.delegate?.voiceInput(didFinalize: "before|after")
+    textView.setSelectedRange(NSRange(location: 7, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    engine.restartPreparationError = .noAudioInputDevice
+    textView.setSelectedRange(NSRange(location: 0, length: 0))
+    await coordinator.restartTranscriberTask?.value
+    try #require(ctx.appState.errorMessage != nil)
+    #expect(ctx.appState.inputText == "before|draftafter")
+    #expect(textView.volatileRange == nil)
+
+    let unrelatedError = showUnrelatedError ? "Unrelated input error" : nil
+    if let unrelatedError { ctx.appState.errorMessage = unrelatedError }
+    let preparationStarted = AsyncStream<Void>.makeStream()
+    var resumePreparation: CheckedContinuation<Void, Never>?
+    engine.onRestart = {
+      await withCheckedContinuation { continuation in
+        resumePreparation = continuation
+        preparationStarted.continuation.yield(())
+      }
+    }
+    engine.restartPreparationError = nil
+    let originalSession = engine.recognitionSessionID
+    textView.setSelectedRange(NSRange(location: 7, length: 0))
+    let retry = try #require(coordinator.restartTranscriberTask)
+    for await _ in preparationStarted.stream { break }
+    defer { resumePreparation?.resume() }
+    #expect(engine.state == .listening)
+    #expect(ctx.appState.errorMessage == unrelatedError)
+    #expect(engine.recognitionSessionID == originalSession)
+
+    await ctx.controller.toggleVoiceInput()
+    #expect(engine.state == .idle)
+    #expect(engine.delegate == nil)
+    #expect(ctx.appState.errorMessage == unrelatedError)
+    await ctx.controller.toggleVoiceInput()
+    let freshEngine = try #require(coordinator.engine as? MockRestartableVoiceInputEngine)
+    #expect(freshEngine !== engine)
+    #expect(freshEngine.state == .listening)
+    #expect(ctx.appState.inputText == "before|draftafter")
+    #expect(textView.selectedRange().location == 7)
+
+    resumePreparation?.resume()
+    resumePreparation = nil
+    await retry.value
+    #expect(engine.state == .idle)
+    #expect(engine.recognitionSessionID == originalSession)
+    freshEngine.delegate?.voiceInput(didFinalize: "new|")
+    #expect(ctx.appState.inputText == "before|new|draftafter")
+    #expect(ctx.appState.errorMessage == unrelatedError)
   }
 }

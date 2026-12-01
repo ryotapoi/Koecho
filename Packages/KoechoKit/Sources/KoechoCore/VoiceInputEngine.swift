@@ -5,6 +5,7 @@ public enum VoiceInputState: Equatable, Sendable {
   case listening
   case stopping
   case error(String)
+  case restartPreparationFailed(VoiceInputEngineError)
 }
 
 public enum VoiceInputEngineStatus: Sendable, Equatable {

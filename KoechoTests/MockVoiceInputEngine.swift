@@ -45,6 +45,7 @@ final class MockRestartableVoiceInputEngine: VoiceInputEngine, TranscriberRestar
     delegate?.voiceInputDidActivateRestart(recognitionSessionID)
   }
   var restartResult = true
+  var restartPreparationError: VoiceInputEngineError?
   var stopCallCount = 0
   var restartTranscriberCallCount = 0
 
@@ -66,8 +67,15 @@ final class MockRestartableVoiceInputEngine: VoiceInputEngine, TranscriberRestar
   func restartTranscriber() async -> Bool {
     restartTranscriberCallCount += 1
     let originalSession = recognitionSessionID
+    if case .restartPreparationFailed = state { state = .listening }
     await onRestart?()
     guard !Task.isCancelled, restartResult else { return false }
+    if let restartPreparationError {
+      state = .restartPreparationFailed(restartPreparationError)
+      delegate?.voiceInput(didEncounterError: restartPreparationError)
+      return false
+    }
+    state = .listening
     if recognitionSessionID == originalSession { activateNewSession() }
     return true
   }
