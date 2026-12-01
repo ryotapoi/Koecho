@@ -38,3 +38,31 @@ func makeScript(_ content: String) throws -> String {
   )
   return path
 }
+
+@MainActor
+@discardableResult
+func beginTestManualScript(
+  in state: AppState, script: Script = Script(name: "Test", scriptPath: "cat")
+) -> UUID {
+  let id = UUID()
+  state.advanceInputPanel(.startManual(
+    id: id, script: script, input: state.inputText, context: ScriptRunnerContext(prompt: "")))
+  state.advanceInputPanel(.finishManualStop(id))
+  return id
+}
+
+@MainActor
+@discardableResult
+func beginTestConfirmation(in state: AppState) -> UUID {
+  let id = UUID()
+  state.advanceInputPanel(.confirm(
+    id: id, target: .current, script: Script(name: "Test", scriptPath: "cat"), speechTarget: .textEditor))
+  return id
+}
+
+@MainActor
+func failTestConfirmation(_ id: UUID, in state: AppState) {
+  state.advanceInputPanel(.finishConfirmStop(id))
+  state.advanceInputPanel(.collect(id, .prepared(state.inputText)))
+  state.advanceInputPanel(.finishAuto(id, output: nil))
+}

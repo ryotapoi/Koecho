@@ -4,26 +4,28 @@ import Speech
 import SwiftUI
 
 struct VoiceInputSection: View {
-  @Bindable var voiceInput: VoiceInputSettings
-  var isProcessingConfirmation: () -> Bool = { false }
+  let appState: AppState
+  private var voiceInput: VoiceInputSettings { appState.settings.voiceInput }
   let onSpeechLocalesChanged: @MainActor () async -> Void
 
   var voiceInputEnabled: Binding<Bool> {
     Binding(
       get: { voiceInput.isVoiceInputEnabled },
-      set: { enabled in
-        guard !isProcessingConfirmation() else { return }
-        voiceInput.isVoiceInputEnabled = enabled
-      }
+      set: { enabled in appState.changeRecognition(.enabled(enabled)) }
     )
   }
 
   var body: some View {
+    @Bindable var voiceInput = voiceInput
     Section("Voice Input") {
       Toggle("Enable voice input", isOn: voiceInputEnabled)
-        .disabled(isProcessingConfirmation())
+        .disabled(!appState.inputPanel.canChangeRecognition)
       SpeechAnalyzerLanguageSection(
-        selection: $voiceInput.speechAnalyzerLocale,
+        selection: Binding(
+          get: { voiceInput.speechAnalyzerLocale },
+          set: { appState.changeRecognition(.language($0)) }
+        ),
+        isSelectionDisabled: !appState.inputPanel.canChangeRecognition,
         onSpeechLocalesChanged: onSpeechLocalesChanged
       )
     }
@@ -41,6 +43,7 @@ struct VoiceInputSection: View {
 
 private struct SpeechAnalyzerLanguageSection: View {
   @Binding var selection: String
+  let isSelectionDisabled: Bool
   let onSpeechLocalesChanged: @MainActor () async -> Void
 
   @State private var manager = SpeechAnalyzerLocaleManager()
@@ -62,6 +65,7 @@ private struct SpeechAnalyzerLanguageSection: View {
                 Text(locale.displayLabel).tag(locale.identifier)
               }
             }
+            .disabled(isSelectionDisabled)
           }
 
           if manager.isDownloading {
@@ -273,10 +277,10 @@ private struct AudioInputDeviceSection: View {
 
 #Preview("Enabled") {
   let defaults = UserDefaults(suiteName: "preview-voiceInput-enabled")!
-  let settings = VoiceInputSettings(defaults: defaults)
-  settings.isVoiceInputEnabled = true
+  let settings = KoechoCore.Settings(defaults: defaults)
+  settings.voiceInput.isVoiceInputEnabled = true
   return Form {
-    VoiceInputSection(voiceInput: settings, onSpeechLocalesChanged: {})
+    VoiceInputSection(appState: AppState(settings: settings), onSpeechLocalesChanged: {})
   }
   .formStyle(.grouped)
   .frame(width: 450, height: 200)
@@ -284,10 +288,10 @@ private struct AudioInputDeviceSection: View {
 
 #Preview("Off") {
   let defaults = UserDefaults(suiteName: "preview-voiceInput-off")!
-  let settings = VoiceInputSettings(defaults: defaults)
-  settings.isVoiceInputEnabled = false
+  let settings = KoechoCore.Settings(defaults: defaults)
+  settings.voiceInput.isVoiceInputEnabled = false
   return Form {
-    VoiceInputSection(voiceInput: settings, onSpeechLocalesChanged: {})
+    VoiceInputSection(appState: AppState(settings: settings), onSpeechLocalesChanged: {})
   }
   .formStyle(.grouped)
   .frame(width: 450, height: 200)

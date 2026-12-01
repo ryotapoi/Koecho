@@ -12,20 +12,18 @@ import Testing
     inputText: String = "",
     isInputPanelVisible: Bool = true,
     scriptTimeout: TimeInterval = 30.0,
-    makeEngine: @escaping () -> any VoiceInputEngine = { MockVoiceInputEngine() },
-    isProcessingConfirmation: @escaping () -> Bool = { false }
+    makeEngine: @escaping () -> any VoiceInputEngine = { MockVoiceInputEngine() }
   ) -> (ScriptExecutionService, AppState, MockTextViewOperating, VoiceInputCoordinator) {
     let appState = makeTestAppState()
     appState.settings.script.scriptTimeout = scriptTimeout
-    appState.isInputPanelVisible = isInputPanelVisible
+    if isInputPanelVisible { appState.advanceInputPanel(.openWithHotkey(UUID())) }
     appState.setInputText(inputText)
 
     let coordinator = makeTestVoiceCoordinator(appState: appState, makeEngine: makeEngine)
     let service = ScriptExecutionService(
       appState: appState,
       makeScriptRunner: { ScriptRunner(timeout: appState.settings.script.scriptTimeout) },
-      voiceCoordinator: coordinator,
-      isProcessingConfirmation: isProcessingConfirmation
+      voiceCoordinator: coordinator
     )
     let mockTV = MockTextViewOperating()
     mockTV.string = inputText
@@ -37,32 +35,30 @@ import Testing
 
   @Test func confirmationRejectsManualScriptsAndSubmissionOfExistingPrompt() async {
     let engine = MockVoiceInputEngine()
-    var confirming = false
-    let (service, state, view, _) = makeService(
-      inputText: "original", makeEngine: { engine }, isProcessingConfirmation: { confirming })
+    let (service, state, view, _) = makeService(inputText: "original", makeEngine: { engine })
     let prompt = Script(name: "Prompt", scriptPath: "printf '%s' \"$KOECHO_PROMPT\"", requiresPrompt: true)
     let external = Script(name: "External", scriptPath: "printf changed")
     let builtin = Script(id: UUID(), builtin: BuiltinScript(feature: .blockQuote)!)
 
-    confirming = true
+    let firstAttempt = beginTestConfirmation(in: state)
     await service.execute(builtin)
     await service.execute(external)
     #expect(state.inputText == "original")
     #expect(view.string == "original")
     #expect(engine.stopCallCount == 0)
 
-    confirming = false
+    failTestConfirmation(firstAttempt, in: state)
     await service.execute(prompt)
     #expect(state.promptScript == prompt)
     state.promptText = "answer"
 
-    confirming = true
+    let secondAttempt = beginTestConfirmation(in: state)
     await service.execute(prompt)
     #expect(state.promptScript == prompt)
     #expect(state.inputText == "original")
     #expect(engine.stopCallCount == 0)
 
-    confirming = false
+    failTestConfirmation(secondAttempt, in: state)
     await service.execute(prompt)
     #expect(state.inputText == "answer")
     #expect(state.promptScript == nil)
@@ -152,8 +148,10 @@ import Testing
     }
     let task = Task { await service.execute(Script(name: "Old", scriptPath: "echo stale")) }
     for await _ in entered.stream { break }
+    state.advanceInputPanel(.escape)
     service.cancelExecution()
     voice.resetState()
+    state.advanceInputPanel(.openWithHotkey(UUID()))
     state.setInputText("new")
     view.replaceText("new")
     state.promptText = "new prompt"
@@ -182,7 +180,7 @@ import Testing
   @Test func executeWithPromptAlreadySetRunsScript() async {
     let (service, appState, _, _) = makeService(inputText: "hello")
     let script = Script(name: "Test", scriptPath: "cat", requiresPrompt: true)
-    appState.promptScript = script
+    appState.advanceInputPanel(.showPrompt(script))
     appState.volatilePromptText = "volatile"
 
     await service.execute(script)
@@ -340,7 +338,7 @@ import Testing
 
   @Test func executeSkipsWhenAlreadyRunning() async {
     let (service, appState, _, _) = makeService(inputText: "hello")
-    appState.isRunningScript = true
+    beginTestManualScript(in: appState)
     let script = Script(name: "Test", scriptPath: "tr a-z A-Z")
 
     await service.execute(script)
@@ -520,7 +518,7 @@ import Testing
   @Test func cancelPromptResetsState() {
     let (service, appState, _, _) = makeService()
     let script = Script(name: "Test", scriptPath: "cat", requiresPrompt: true)
-    appState.promptScript = script
+    appState.advanceInputPanel(.showPrompt(script))
     appState.promptText = "some prompt"
     appState.volatilePromptText = "volatile"
 

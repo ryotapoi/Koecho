@@ -38,8 +38,8 @@ struct InputPanelControllerTests {
     panel.setFrame(savedFrame, display: false)
     ctx.controller.cancel()
     ctx.controller.showPanel()
-    ctx.appState.promptScript = Script(
-      name: "Prompt", scriptPath: "prompt.sh", requiresPrompt: true)
+    ctx.appState.advanceInputPanel(.showPrompt(Script(
+      name: "Prompt", scriptPath: "prompt.sh", requiresPrompt: true)))
     await Task.yield()
     panel.contentView?.layoutSubtreeIfNeeded()
     #expect(panel.frame == savedFrame)

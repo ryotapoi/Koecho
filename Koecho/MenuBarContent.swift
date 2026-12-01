@@ -5,7 +5,6 @@ import SwiftUI
 
 struct MenuBarContent: View {
   let appState: AppState
-  var isProcessingConfirmation: () -> Bool = { false }
   let historyStore: HistoryStore
   let downloadedLocales: [LocaleItem]
   let onTogglePanel: () -> Void
@@ -19,10 +18,11 @@ struct MenuBarContent: View {
 
     Menu("Auto-run on Confirm") {
       AutoRunScriptMenuContent(
-        scriptSettings: appState.settings.script, isProcessingConfirmation: isProcessingConfirmation)
+        scriptSettings: appState.settings.script,
+        onSelect: appState.selectAutoRunScript)
     }
     .labelStyle(.titleAndIcon)
-    .disabled(appState.settings.script.eligibleAutoRunScripts.isEmpty || isProcessingConfirmation())
+    .disabled(appState.settings.script.eligibleAutoRunScripts.isEmpty || !appState.inputPanel.canSelectAutoScript)
 
     recognitionLanguageMenu
 
@@ -94,6 +94,7 @@ struct MenuBarContent: View {
           }
         }
       }
+      .disabled(!appState.inputPanel.canChangeRecognition)
     }
   }
 

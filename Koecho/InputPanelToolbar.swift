@@ -8,7 +8,8 @@ struct InputPanelToolbar: View {
   var languages = InputPanelLanguages()
   var selectedLanguage = "ja-JP"
   var onSelectLanguage: (String) async -> Void = { _ in }
-  @Bindable var scriptSettings: ScriptSettings
+  let scriptSettings: ScriptSettings
+  var onSelectAutoScript: (UUID?) -> Void = { _ in }
   let isRunningScript: Bool
   var isProcessingConfirmation: () -> Bool = { false }
   let hasPromptScript: Bool
@@ -31,7 +32,7 @@ struct InputPanelToolbar: View {
       HStack(spacing: 8) {
         HStack(spacing: 2) {
           voiceButton
-            .disabled(isProcessingConfirmation())
+            .disabled(isRunningScript || isProcessingConfirmation())
           if languages.hasMultipleLanguages {
             languageMenu
           }
@@ -154,14 +155,14 @@ struct InputPanelToolbar: View {
       Menu {
         Text("Auto-run on Confirm")
         AutoRunScriptMenuContent(
-          scriptSettings: scriptSettings, isProcessingConfirmation: isProcessingConfirmation)
+          scriptSettings: scriptSettings, onSelect: onSelectAutoScript)
       } label: {
         AutoRunScriptLabel(script: scriptSettings.autoRunScript)
       }
       .labelStyle(.titleAndIcon)
       .menuStyle(.borderlessButton)
       .buttonStyle(.koechoToolbar())
-      .disabled(isProcessingConfirmation())
+      .disabled(isRunningScript || isProcessingConfirmation())
       .fixedSize()
       .help(
         helpText(

@@ -7,7 +7,9 @@ struct InputPanelContent: View {
 
   @Bindable var appState: AppState
   var languages = InputPanelLanguages()
-  var isProcessingConfirmation: () -> Bool = { false }
+  private func isProcessingConfirmation() -> Bool {
+    appState.inputPanel.isConfirming
+  }
   var onSelectLanguage: (String) async -> Void = { _ in }
   var onExecuteScript: (Script) async -> Void
   var onConfirm: () -> Void
@@ -51,6 +53,7 @@ struct InputPanelContent: View {
             selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
             onSelectLanguage: onSelectLanguage,
             scriptSettings: appState.settings.script,
+            onSelectAutoScript: appState.selectAutoRunScript,
             isRunningScript: appState.isRunningScript,
             isProcessingConfirmation: isProcessingConfirmation,
             hasPromptScript: hasPromptScript,
@@ -93,14 +96,14 @@ struct InputPanelContent: View {
     ZStack(alignment: .topLeading) {
       VoiceInputTextEditor(
         text: appState.inputText,
-        isDisabled: appState.isRunningScript || isProcessingConfirmation(),
+        isDisabled: !appState.inputPanel.isEditing,
         replacementRules: appState.settings.replacement.replacementRules,
         isAutoReplacementEnabled: appState.settings.replacement.isAutoReplacementEnabled,
         onRefreshReplacementCandidates: onRefreshReplacementCandidates,
         onTextChanged: onTextChanged,
         onTextCommitted: onTextCommitted,
         onAddReplacementRule: { pattern in
-          guard !isProcessingConfirmation() else { return }
+          guard appState.inputPanel.isEditing else { return }
           appState.pendingReplacementPattern = pattern
         },
         onViewCreated: onTextViewCreated
@@ -116,7 +119,7 @@ struct InputPanelContent: View {
         if let pattern = appState.pendingReplacementPattern {
           AddReplacementRuleView(
             pattern: pattern,
-            isAddDisabled: isProcessingConfirmation(),
+            isAddDisabled: !appState.inputPanel.isEditing,
             onAdd: { rule in
               onAddReplacementRule(rule)
             },
@@ -196,6 +199,7 @@ struct InputPanelContent: View {
   let settings = KoechoCore.Settings(defaults: defaults)
   settings.voiceInput.isVoiceInputEnabled = true
   let appState = AppState(settings: settings)
+  appState.advanceInputPanel(.openWithHotkey(UUID()))
   appState.setInputText("Hello, this is a voice transcription.")
   return InputPanelContent(
     appState: appState,
@@ -212,6 +216,7 @@ struct InputPanelContent: View {
   let settings = KoechoCore.Settings(defaults: defaults)
   settings.voiceInput.isVoiceInputEnabled = true
   let appState = AppState(settings: settings)
+  appState.advanceInputPanel(.openWithHotkey(UUID()))
   return InputPanelContent(
     appState: appState,
     onExecuteScript: { _ in },
@@ -233,6 +238,7 @@ struct InputPanelContent: View {
   settings.script.scripts = [format, prompt]
   settings.script.autoRunScriptId = format.id
   let appState = AppState(settings: settings)
+  appState.advanceInputPanel(.openWithHotkey(UUID()))
   appState.setInputText("Edit this text in the small panel.")
   appState.offerScriptUndo(restoring: "Original text")
   return InputPanelContent(
@@ -256,9 +262,10 @@ struct InputPanelContent: View {
   settings.script.scripts = [format, prompt]
   settings.script.autoRunScriptId = format.id
   let appState = AppState(settings: settings)
+  appState.advanceInputPanel(.openWithHotkey(UUID()))
   appState.setInputText("Edit this text in the small panel.")
   appState.offerScriptUndo(restoring: "Original text")
-  appState.promptScript = prompt
+  appState.advanceInputPanel(.showPrompt(prompt))
   appState.voiceEngineStatus = "Preparing voice input…"
   appState.errorMessage = "An example error with enough text to wrap in the minimum panel."
   return InputPanelContent(
@@ -276,6 +283,7 @@ struct InputPanelContent: View {
   let settings = KoechoCore.Settings(defaults: defaults)
   settings.voiceInput.isVoiceInputEnabled = true
   let appState = AppState(settings: settings)
+  appState.advanceInputPanel(.openWithHotkey(UUID()))
   appState.voiceInputNotice = String(
     localized: "Selected microphone unavailable. Using the system default microphone.")
   return InputPanelContent(

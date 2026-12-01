@@ -13,7 +13,7 @@ import Testing
     isInputPanelVisible: Bool = true
   ) -> (VoiceInputCoordinator, AppState, MockTextViewOperating, MockVoiceInputEngine) {
     let appState = makeTestAppState()
-    appState.isInputPanelVisible = isInputPanelVisible
+    if isInputPanelVisible { appState.advanceInputPanel(.openWithHotkey(UUID())) }
     appState.setInputText(inputText)
 
     let mockEngine = MockVoiceInputEngine()
@@ -36,7 +36,7 @@ import Testing
     restartResult: Bool = true
   ) -> (VoiceInputCoordinator, AppState, MockTextViewOperating, MockRestartableVoiceInputEngine) {
     let appState = makeTestAppState()
-    appState.isInputPanelVisible = isInputPanelVisible
+    if isInputPanelVisible { appState.advanceInputPanel(.openWithHotkey(UUID())) }
     appState.setInputText(inputText)
 
     let mockEngine = MockRestartableVoiceInputEngine()
@@ -82,7 +82,7 @@ import Testing
     coordinator.voiceInput(didUpdateNotice: .microphoneFallback)
     coordinator.cancelEngine()
     #expect(appState.voiceInputNotice == nil)
-    appState.isInputPanelVisible = false
+    appState.advanceInputPanel(.escape)
     coordinator.voiceInput(didUpdateNotice: .microphoneFallback)
     #expect(appState.voiceInputNotice == nil)
   }
@@ -149,23 +149,24 @@ import Testing
   // MARK: - prepareForShow
 
   @Test func prepareForShowResetsState() {
-    let (coordinator, appState, _, _) = makeCoordinator(inputText: "hello")
+    let (coordinator, appState, view, _) = makeCoordinator(inputText: "hello")
     coordinator.handleCursorMoved(3)
     coordinator.currentVoiceTarget = .prompt
-    coordinator.localFinalizationState = .awaitingRestart
+    coordinator.recordLocalFinalization()
 
     coordinator.prepareForShow()
 
     #expect(coordinator.voiceInsertionPoint == (appState.inputText as NSString).length)
     #expect(coordinator.currentVoiceTarget == .textEditor)
-    #expect(coordinator.localFinalizationState == .idle)
+    coordinator.voiceInput(didUpdateVolatile: " fresh")
+    #expect(view.setVolatileTextCalls.count == 1)
   }
 
   // MARK: - switchEngine
 
   @Test func switchEngineSyncsAppStateInputText() async {
     let (coordinator, appState, mockTV, _) = makeCoordinator(inputText: "hello")
-    appState.isInputPanelVisible = true
+    appState.advanceInputPanel(.openWithHotkey(UUID()))
     mockTV.finalizedString = "hello world"
     mockTV.selectedRangeValue = NSRange(location: 11, length: 0)
 
@@ -182,7 +183,7 @@ import Testing
     let defaults = UserDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let appState = AppState(settings: Settings(defaults: defaults))
-    appState.isInputPanelVisible = true
+    appState.advanceInputPanel(.openWithHotkey(UUID()))
     appState.setInputText("base")
     let oldEngine = MockVoiceInputEngine()
     let newEngine = MockVoiceInputEngine()
@@ -226,7 +227,7 @@ import Testing
     #expect(textView.string == "base new draft")
     #expect(textView.volatileRange == NSRange(location: 8, length: 6))
     #expect(appState.inputText == "base new")
-    #expect(coordinator.localFinalizationState == .awaitingRestart)
+
 
     finishStop.continuation.yield(())
     await disableTask.value
@@ -234,13 +235,13 @@ import Testing
     #expect(textView.string == "base new draft")
     #expect(textView.volatileRange == NSRange(location: 8, length: 6))
     #expect(appState.inputText == "base new")
-    #expect(coordinator.localFinalizationState == .awaitingRestart)
+
     #expect(textView.selectedRange() == selection)
     #expect(coordinator.voiceInsertionPoint == insertionPoint)
     #expect(newEngine.state == .listening)
     newEngine.delegate?.voiceInput(didFinalize: " next")
-    #expect(textView.string == "base new next")
-    #expect(appState.inputText == "base new next")
+    #expect(textView.string == "base new draft")
+    #expect(appState.inputText == "base new")
   }
 
   @Test func disableEnginePreservesFollowingRepeatedSpeech() async {
@@ -272,12 +273,14 @@ import Testing
   // MARK: - resetState
 
   @Test func resetStateClearsLocalFinalization() {
-    let (coordinator, _, _, _) = makeCoordinator()
-    coordinator.localFinalizationState = .restarted
+    let (coordinator, _, view, _) = makeCoordinator()
+    coordinator.recordLocalFinalization()
+    coordinator.voiceInput(didUpdateVolatile: "stale")
+    #expect(view.setVolatileTextCalls.isEmpty)
 
     coordinator.resetState()
-
-    #expect(coordinator.localFinalizationState == .idle)
+    coordinator.voiceInput(didUpdateVolatile: "fresh")
+    #expect(view.setVolatileTextCalls.count == 1)
   }
 
   // MARK: - VoiceInputDelegate: didFinalize
@@ -367,7 +370,6 @@ import Testing
     coordinator.voiceInput(didFinalize: "そうです")
 
     #expect(appState.inputText == "そうですそうです")
-    #expect(coordinator.localFinalizationState == .idle)
   }
 
   // MARK: - VoiceInputDelegate: didUpdateVolatile
@@ -400,7 +402,7 @@ import Testing
     coordinator.handleCursorMoved(3)
 
     #expect(mockTV.finalizeVolatileTextCallCount == 1)
-    #expect(coordinator.localFinalizationState == .awaitingRestart)
+
   }
 
   // MARK: - Volatile updates around a transcriber restart
@@ -427,13 +429,11 @@ import Testing
     await coordinator.restartTranscriberTask?.value
 
     #expect(engine.restartTranscriberCallCount == 1)
-    #expect(coordinator.localFinalizationState == .restarted)
     coordinator.voiceInput(didUpdateVolatile: "hello")
     #expect(mockTV.setVolatileTextCalls.count == 1)
-    #expect(coordinator.localFinalizationState == .idle)
   }
 
-  @Test func restartStartedBeforeLocalFinalizationResumesVolatileSpeech() async throws {
+  @Test func restartStartedBeforeLocalFinalizationIsReplaced() async throws {
     let (coordinator, appState, _, engine) = makeRestartableCoordinator(
       inputText: "typed ", restartResult: false)
     let textView = VoiceInputTextView()
@@ -463,16 +463,16 @@ import Testing
     #expect(textView.volatileRange == NSRange(location: 6, length: 5))
     let selection = NSValue(range: NSRange(location: 11, length: 0))
     textView.setSelectedRanges([selection], affinity: .downstream, stillSelecting: false)
-    if let cursorRestart = coordinator.restartTranscriberTask, cursorRestart != firstRestart {
-      await cursorRestart.value
-    }
+    let cursorRestart = try #require(coordinator.restartTranscriberTask)
+    #expect(cursorRestart != firstRestart)
 
     engine.delegate?.voiceInput(didUpdateVolatile: " suppressed")
     #expect(textView.volatileRange == nil)
     #expect(textView.string == "typed hello")
 
     finish.continuation.yield(())
-    await firstRestart.value
+    await cursorRestart.value
+    #expect(engine.restartTranscriberCallCount == 2)
     engine.delegate?.voiceInput(didUpdateVolatile: " world")
 
     #expect(textView.string == "typed hello world")
@@ -492,25 +492,30 @@ import Testing
     coordinator.handleTextChanged()
     for await _ in started.stream { break }
 
+    coordinator.voiceInput(didFinalize: "stale")
+    #expect(appState.inputText.isEmpty)
+    engine.activateNewSession()
     coordinator.voiceInput(didFinalize: "new speech")
     #expect(appState.inputText == "new speech")
-    #expect(coordinator.localFinalizationState == .idle)
     finish.continuation.yield(())
     await coordinator.restartTranscriberTask?.value
-    #expect(coordinator.localFinalizationState == .idle)
+    coordinator.voiceInput(didUpdateVolatile: " more")
+    #expect(appState.inputText == "new speech")
   }
 
-  @Test func localFinalizationAfterRestartDoesNotSuppressNewVolatile() async {
+  @Test func localFinalizationAfterRestartSuppressesThatSession() async {
     let (coordinator, _, mockTV, _) = makeRestartableCoordinator()
     coordinator.recordLocalFinalization()
     coordinator.handleTextChanged()
     await coordinator.restartTranscriberTask?.value
     coordinator.recordLocalFinalization()
 
-    coordinator.voiceInput(didUpdateVolatile: "new text")
-
+    coordinator.voiceInput(didUpdateVolatile: "stale")
+    #expect(mockTV.setVolatileTextCalls.isEmpty)
+    coordinator.handleTextChanged()
+    await coordinator.restartTranscriberTask?.value
+    coordinator.voiceInput(didUpdateVolatile: "fresh")
     #expect(mockTV.setVolatileTextCalls.count == 1)
-    #expect(coordinator.localFinalizationState == .idle)
   }
 
   @Test(arguments: [false, true])
@@ -533,7 +538,7 @@ import Testing
     finish.continuation.yield(())
     await restart?.value
 
-    #expect(coordinator.localFinalizationState == .awaitingRestart)
+
     coordinator.voiceInput(didUpdateVolatile: "old result")
     #expect(mockTV.setVolatileTextCalls.isEmpty)
     coordinator.resetState()

@@ -8,6 +8,7 @@ enum EditorReplacement {
 
 @MainActor
 protocol TextViewOperating: AnyObject {
+  var isEditable: Bool { get set }
   var string: String { get }
   var finalizedString: String { get }
   var volatileRange: NSRange? { get }

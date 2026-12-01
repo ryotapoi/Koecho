@@ -8,21 +8,17 @@ final class ReplacementService {
 
   private let appState: AppState
   private let voiceCoordinator: VoiceInputCoordinator
-  private let isProcessingConfirmation: () -> Bool
 
   init(
     appState: AppState,
-    voiceCoordinator: VoiceInputCoordinator,
-    isProcessingConfirmation: @escaping () -> Bool
+    voiceCoordinator: VoiceInputCoordinator
   ) {
     self.appState = appState
     self.voiceCoordinator = voiceCoordinator
-    self.isProcessingConfirmation = isProcessingConfirmation
   }
 
   func applyOrPreview() {
-    guard appState.isInputPanelVisible,
-      !appState.isRunningScript
+    guard appState.inputPanel.isEditing
     else { return }
     let rules = appState.settings.replacement.replacementRules
     guard !rules.isEmpty else {
@@ -50,7 +46,7 @@ final class ReplacementService {
 
   func refreshCandidates() {
     guard let textView else { return }
-    guard appState.isInputPanelVisible, !appState.isRunningScript, !isProcessingConfirmation(),
+    guard appState.inputPanel.isEditing,
       textView.volatileRange == nil
     else {
       clearPreviews()
@@ -96,7 +92,7 @@ final class ReplacementService {
   }
 
   func navigateCandidates(_ direction: ReplacementNavigationDirection) {
-    guard let textView, appState.isInputPanelVisible, !appState.isRunningScript,
+    guard let textView, appState.inputPanel.isEditing,
       !appState.settings.replacement.isAutoReplacementEnabled,
       !textView.hasMarkedText(), textView.volatileRange == nil,
       textView.string == appState.inputText
@@ -120,9 +116,8 @@ final class ReplacementService {
   }
 
   private func replaceOccurrences(_ matches: [ReplacementMatch], in text: String, rules: [ReplacementRule]) {
-    guard !isProcessingConfirmation() else { return }
     guard let textView,
-      appState.isInputPanelVisible, !appState.isRunningScript,
+      appState.advanceInputPanel(.edit) != nil,
       !textView.hasMarkedText(), textView.volatileRange == nil,
       textView.string == text, appState.inputText == text,
       appState.settings.replacement.replacementRules == rules
@@ -178,7 +173,7 @@ final class ReplacementService {
   }
 
   func addRule(_ rule: ReplacementRule) {
-    guard !isProcessingConfirmation() else { return }
+    guard appState.inputPanel.isEditing else { return }
     appState.settings.replacement.addReplacementRule(rule)
     appState.pendingReplacementPattern = nil
     handleInput()

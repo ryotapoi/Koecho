@@ -5,6 +5,7 @@ import KoechoCore
 
 @MainActor
 final class MockTextViewOperating: TextViewOperating {
+  var isEditable = true
   var string: String = ""
   var finalizedString: String = ""
   var volatileRange: NSRange?

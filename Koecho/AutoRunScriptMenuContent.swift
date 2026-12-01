@@ -3,7 +3,7 @@ import SwiftUI
 
 struct AutoRunScriptMenuContent: View {
   let scriptSettings: ScriptSettings
-  var isProcessingConfirmation: () -> Bool = { false }
+  let onSelect: (UUID?) -> Void
 
   var body: some View {
     Toggle(isOn: selection(for: nil)) {
@@ -20,10 +20,7 @@ struct AutoRunScriptMenuContent: View {
   func selection(for id: UUID?) -> Binding<Bool> {
     Binding(
       get: { scriptSettings.autoRunScriptId == id },
-      set: { _ in
-        guard !isProcessingConfirmation() else { return }
-        scriptSettings.autoRunScriptId = id
-      }
+      set: { _ in onSelect(id) }
     )
   }
 }
@@ -41,7 +38,7 @@ struct AutoRunScriptMenuContent: View {
   titleOnly.display = .init(name: "Title only", symbolName: "")
   settings.scripts = [both, symbolOnly, titleOnly]
   return Menu("Auto-run" as String) {
-    AutoRunScriptMenuContent(scriptSettings: settings)
+    AutoRunScriptMenuContent(scriptSettings: settings, onSelect: { settings.autoRunScriptId = $0 })
   }
   .frame(width: 200, height: 100)
 }

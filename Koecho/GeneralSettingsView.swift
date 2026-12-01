@@ -1,18 +1,17 @@
 import KoechoCore
+import KoechoPlatform
 import SwiftUI
 
 struct GeneralSettingsView: View {
-  @Bindable var voiceInput: VoiceInputSettings
+  let appState: AppState
   @Bindable var paste: PasteSettings
   @Bindable var volumeDucking: VolumeDuckingSettings
-  var isProcessingConfirmation: () -> Bool = { false }
   let onSpeechLocalesChanged: @MainActor () async -> Void
 
   var body: some View {
     Form {
       VoiceInputSection(
-        voiceInput: voiceInput,
-        isProcessingConfirmation: isProcessingConfirmation,
+        appState: appState,
         onSpeechLocalesChanged: onSpeechLocalesChanged
       )
       VolumeDuckingSection(volumeDucking: volumeDucking)
@@ -29,12 +28,12 @@ struct GeneralSettingsView: View {
 
 #Preview("Default") {
   let defaults = UserDefaults(suiteName: "preview-general-default")!
-  let voiceInput = VoiceInputSettings(defaults: defaults)
-  voiceInput.isVoiceInputEnabled = true
+  let settings = KoechoCore.Settings(defaults: defaults)
+  settings.voiceInput.isVoiceInputEnabled = true
   return GeneralSettingsView(
-    voiceInput: voiceInput,
-    paste: PasteSettings(defaults: defaults),
-    volumeDucking: VolumeDuckingSettings(defaults: defaults),
+    appState: AppState(settings: settings),
+    paste: settings.paste,
+    volumeDucking: settings.volumeDucking,
     onSpeechLocalesChanged: {}
   )
   .frame(width: 500, height: 600)

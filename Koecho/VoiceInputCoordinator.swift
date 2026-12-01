@@ -13,93 +13,45 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   private(set) var engine: any VoiceInputEngine
   private(set) var voiceInsertionPoint: Int = 0
-  var currentVoiceTarget: VoiceTarget = .textEditor
+  var currentVoiceTarget: InputPanelState.SpeechTarget = .textEditor
 
-  var localFinalizationState: LocalFinalizationState = .idle
-  private var transcriberAlreadyRestarted = false
-  private(set) var isStoppingEngine = false
-  private var lifecycleID = UUID()
-  private var inputSuspension: (id: UUID, confirmation: (target: VoiceTarget, speech: ConfirmationSpeech)?)?
-  private var recognitionSwitchStop: RecognitionSwitchStop?
-  private var pendingSpeechTarget: VoiceTarget?
-
-  @MainActor
-  private final class RecognitionSwitchStop {
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    func wait() async {
-      await withCheckedContinuation { waiters.append($0) }
-    }
-
-    func finish() {
-      for waiter in waiters { waiter.resume() }
-      waiters.removeAll()
-    }
+  private(set) var recognition = VoiceSessionState()
+  private var engineSessionID = UUID()
+  private var stopTask: Task<Void, Never>?
+  private var pendingSpeechTarget: InputPanelState.SpeechTarget?
+  private var sessionID: UUID {
+    (engine as? any TranscriberRestartable)?.recognitionSessionID ?? engineSessionID
   }
-
-  private var isInputSuspended: Bool { inputSuspension != nil }
-
-  enum ConfirmationSpeech {
-    case finalAndVolatile
-    case finalOnly
-  }
-
-  func suspendInput(forConfirmation speech: ConfirmationSpeech? = nil) -> UUID {
-    let id = UUID()
-    appState.voiceInputNotice = nil
-    inputSuspension = (id, speech.map { (currentVoiceTarget, $0) })
-    lifecycleID = UUID()
-    restartTranscriberTask?.cancel()
-    switch speech {
-    case .finalAndVolatile:
-      break
-    case .finalOnly:
-      if let textView, let insertionPoint = textView.retainVolatileTextForConfirmation() {
-        voiceInsertionPoint = insertionPoint
-        appState.setInputText(textView.finalizedString)
-      }
-    case nil:
-      finalizeRemainingVolatile()
-    }
-    return id
-  }
-
-  func finishSuspension(_ id: UUID, resume: Bool) {
-    guard inputSuspension?.id == id else { return }
-    inputSuspension = nil
-    isStoppingEngine = false
-    currentVoiceTarget = .textEditor
-    discardPendingSpeech()
-    clearLocalFinalizationState()
-    moveVoiceInsertionPoint(toEndOf: appState.inputText)
-    if resume, appState.isInputPanelVisible, appState.settings.voiceInput.isVoiceInputEnabled {
-      startEngine()
-    }
-  }
+  var isStoppingEngine: Bool { recognition.stop != nil }
   private(set) var restartTranscriberTask: Task<Void, Never>?
 
   var onReplacementInput: (() -> Void)?
   var onCursorAutoReplacement: (() -> Void)?
 
-  enum VoiceTarget {
-    case textEditor
-    case prompt
+  func prepareForConfirmation(retainPreview: Bool) {
+    prepareForManualStop()
+    if retainPreview, let textView, let insertionPoint = textView.retainVolatileTextForConfirmation() {
+      voiceInsertionPoint = insertionPoint
+      appState.setInputText(textView.finalizedString)
+    }
   }
 
-  /// Keep volatile updates out of the editor while a local finalization awaits
-  /// a transcriber restart. After restarting, recognition results flow unchanged.
-  enum LocalFinalizationState {
-    case idle
-    case awaitingRestart
-    case restarted
+  func prepareForManualStop() {
+    appState.voiceInputNotice = nil
+    recognition.transition(.abandonRestart)
+    restartTranscriberTask?.cancel()
+  }
 
-    mutating func record() {
-      if self != .restarted { self = .awaitingRestart }
-    }
+  func finishConfirmation() {
+    currentVoiceTarget = .textEditor
+    discardPendingSpeech()
+    moveVoiceInsertionPoint(toEndOf: appState.inputText)
+  }
 
-    mutating func finishRestart() {
-      if self != .idle { self = .restarted }
-    }
+  func resumeAfterManualScript() {
+    finishConfirmation()
+    regenerateEngine()
+    startEngine()
   }
 
   init(
@@ -115,38 +67,47 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   // MARK: - Engine lifecycle
 
   func startEngine() {
-    guard !isInputSuspended, appState.settings.voiceInput.isVoiceInputEnabled else { return }
+    guard appState.inputPanel.isEditing, appState.settings.voiceInput.isVoiceInputEnabled else { return }
     engine.start()
   }
 
   func stopEngine() async {
-    let waitsForSwitch = !isInputSuspended || inputSuspension?.confirmation != nil
-    let switchStop = waitsForSwitch ? recognitionSwitchStop : nil
-    if switchStop != nil {
-      // Let the first stop deliver its results, but skip the switch's cleanup
-      // and engine restart when it returns.
-      lifecycleID = UUID()
-    }
-    let id = lifecycleID
-    isStoppingEngine = true
-    if let switchStop {
-      await switchStop.wait()
+    if let stopTask {
+      await stopTask.value
     } else {
-      await engine.stop()
+      await beginStop(.panel(UUID())).value
     }
-    guard lifecycleID == id else { return }
-    inputSuspension?.confirmation = nil
-    isStoppingEngine = false
   }
 
-  private func stopForRecognitionSwitch() async {
-    let stop = RecognitionSwitchStop()
-    recognitionSwitchStop = stop
-    await engine.stop()
-    if recognitionSwitchStop === stop {
-      recognitionSwitchStop = nil
+  private func beginStop(_ stop: VoiceSessionState.Stop) -> Task<Void, Never> {
+    recognition.transition(.stop(stop))
+    restartTranscriberTask?.cancel()
+    let stoppingEngine = engine
+    let task = Task.immediate { @MainActor [weak self] in
+      await stoppingEngine.stop()
+      self?.finishStop(stop)
     }
-    stop.finish()
+    if recognition.stop?.id == stop.id { stopTask = task }
+    return task
+  }
+
+  private func finishStop(_ stop: VoiceSessionState.Stop) {
+    guard recognition.transition(.finishStop(stop.id)) else { return }
+    stopTask = nil
+    guard case .recognition = stop, appState.inputPanel.isEditing else { return }
+
+    finalizeRemainingVolatile()
+    if let textView { appState.setInputText(textView.finalizedString) }
+    if appState.settings.voiceInput.isVoiceInputEnabled {
+      regenerateEngine()
+      voiceInsertionPoint =
+        textView?.selectedRange().location ?? (appState.inputText as NSString).length
+      startEngine()
+      logger.info("Engine switched while panel visible")
+    } else {
+      discardPendingSpeech()
+      logger.info("Engine disabled while panel visible")
+    }
   }
 
   func cancelEngine() {
@@ -156,58 +117,30 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   func switchEngine() async {
-    guard !isInputSuspended else { return }
+    guard appState.inputPanel.isEditing else { return }
     appState.voiceInputNotice = nil
-    lifecycleID = UUID()
-    let id = lifecycleID
-    // Waiting for an earlier stop here would delay re-enabling with a replacement engine.
-    if recognitionSwitchStop == nil {
-      await stopForRecognitionSwitch()
+    if let stop = recognition.stop, case .recognition = stop {
+      // Re-enabling with a new engine does not require the old session to finish.
+      finishStop(stop)
+    } else {
+      await beginStop(.recognition(UUID())).value
     }
-    guard lifecycleID == id, !isInputSuspended, appState.isInputPanelVisible,
-      appState.settings.voiceInput.isVoiceInputEnabled
-    else { return }
-    finalizeRemainingVolatile()
-    if let textView {
-      appState.setInputText(textView.finalizedString)
-    }
-    regenerateEngine()
-    voiceInsertionPoint =
-      textView?.selectedRange().location ?? (appState.inputText as NSString).length
-    clearLocalFinalizationState()
-    engine.start()
-    logger.info("Engine switched while panel visible")
   }
 
   func disableEngine() async {
+    guard appState.inputPanel.isEditing else { return }
     appState.voiceInputNotice = nil
-    lifecycleID = UUID()
-    let id = lifecycleID
-    if let recognitionSwitchStop {
-      await recognitionSwitchStop.wait()
+    if let stopTask {
+      await stopTask.value
     } else {
-      await stopForRecognitionSwitch()
+      await beginStop(.recognition(UUID())).value
     }
-    guard lifecycleID == id, !isInputSuspended, appState.isInputPanelVisible else { return }
-    finalizeRemainingVolatile()
-    if let textView {
-      appState.setInputText(textView.finalizedString)
-    }
-    discardPendingSpeech()
-    clearLocalFinalizationState()
-    logger.info("Engine disabled while panel visible")
   }
 
   func prepareForShow() {
     resetState()
     regenerateEngine()
-    resetShowState()
-  }
-
-  private func resetShowState() {
     moveVoiceInsertionPoint(toEndOf: appState.inputText)
-    currentVoiceTarget = .textEditor
-    clearLocalFinalizationState()
   }
 
   // MARK: - Voice insertion point
@@ -247,13 +180,12 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func resetState() {
     appState.voiceInputNotice = nil
-    lifecycleID = UUID()
-    inputSuspension = nil
-    recognitionSwitchStop = nil
-    isStoppingEngine = false
+    recognition = VoiceSessionState()
+    stopTask = nil
     restartTranscriberTask?.cancel()
+    restartTranscriberTask = nil
     discardPendingSpeech()
-    clearLocalFinalizationState()
+    currentVoiceTarget = .textEditor
   }
 
   // MARK: - Text editing hooks
@@ -281,23 +213,21 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   /// Record local finalization before the input operation restarts recognition.
   func recordLocalFinalization() {
-    localFinalizationState.record()
+    guard appState.inputPanel.isEditing else { return }
+    recognition.transition(.protectPreview(sessionID))
+    restartTranscriberTask?.cancel()
   }
 
   // MARK: - VoiceInputDelegate
 
   func voiceInput(didFinalize text: String) {
-    guard appState.isInputPanelVisible else { return }
-    if let inputSuspension {
-      guard let confirmation = inputSuspension.confirmation else { return }
-      let resultTarget = pendingSpeechTarget ?? confirmation.target
+    switch appState.advanceInputPanel(.deliverSpeech) {
+    case .stopping(let attempt):
+      let resultTarget = pendingSpeechTarget ?? attempt.speechTarget
+      guard resultTarget == .textEditor, recognition.transition(.receiveFinal(sessionID)) else { return }
       pendingSpeechTarget = nil
-      guard resultTarget == .textEditor else { return }
       let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
-      if confirmation.speech == .finalAndVolatile {
-        textView?.clearVolatileText()
-        clearLocalFinalizationState()
-      }
+      if attempt.script == nil { textView?.clearVolatileText() }
       if let textView,
         let insertionPoint = textView.finalizeSpeechForConfirmation(
           text, at: speechPosition,
@@ -306,69 +236,47 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
         voiceInsertionPoint = insertionPoint
         appState.setInputText(textView.finalizedString)
       }
-      return
-    }
+    case .editing:
+      let target = currentVoiceTarget
+      guard recognition.acceptsFinal(from: sessionID) else { return }
+      if target == .textEditor { recognition.transition(.receiveFinal(sessionID)) }
+      let deletedSwitchPreview = recognition.stop != nil && textView?.hasDeletedVoicePreview == true
+      discardPendingSpeech()
 
-    let deletedSwitchPreview = recognitionSwitchStop != nil && textView?.hasDeletedVoicePreview == true
-    discardPendingSpeech()
-
-    switch currentVoiceTarget {
-    case .prompt:
-      transcriberAlreadyRestarted = false
-      appState.volatilePromptText = ""
-      appState.promptText += text
-      return
-    case .textEditor:
+      switch target {
+      case .prompt:
+        appState.volatilePromptText = ""
+        appState.promptText += text
+      case .textEditor:
+        textView?.clearVolatileText()
+        if !text.isEmpty, !deletedSwitchPreview {
+          insertFinalizedText(text, at: voiceInsertionPoint)
+        }
+        if !recognition.suppressesReplacement { onReplacementInput?() }
+      }
+    default:
       break
-    }
-
-    textView?.clearVolatileText()
-
-    clearLocalFinalizationState()
-
-    guard !text.isEmpty, !deletedSwitchPreview else {
-      if !isStoppingEngine { onReplacementInput?() }
-      return
-    }
-
-    insertFinalizedText(text, at: voiceInsertionPoint)
-
-    if !isStoppingEngine {
-      onReplacementInput?()
     }
   }
 
   func voiceInput(didUpdateVolatile text: String) {
-    guard appState.isInputPanelVisible else { return }
-    let target: VoiceTarget
-    if let inputSuspension {
-      guard let confirmation = inputSuspension.confirmation,
-        confirmation.speech == .finalAndVolatile
-      else { return }
-      target = pendingSpeechTarget ?? confirmation.target
-    } else {
+    let target: InputPanelState.SpeechTarget
+    switch appState.advanceInputPanel(.speak) {
+    case .editing:
       target = currentVoiceTarget
-    }
-
-    switch localFinalizationState {
-    case .idle:
-      break
-    case .awaitingRestart:
+    case .stopping(let attempt):
+      target = pendingSpeechTarget ?? attempt.speechTarget
+    default:
       return
-    case .restarted:
-      clearLocalFinalizationState()
     }
 
-    if !text.isEmpty, pendingSpeechTarget == nil {
-      pendingSpeechTarget = target
-    }
+    guard recognition.transition(.receivePreview) else { return }
+    if !text.isEmpty, pendingSpeechTarget == nil { pendingSpeechTarget = target }
 
     switch target {
     case .prompt:
       appState.volatilePromptText = text
-      return
     case .textEditor:
-      transcriberAlreadyRestarted = false
       if !text.isEmpty { textView?.clearReplacementPreviews() }
       textView?.setVolatileText(text, at: voiceInsertionPoint)
       if text.isEmpty { onReplacementInput?() }
@@ -380,20 +288,30 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   func voiceInputDidAdvancePastPreview() {
+    guard recognition.transition(.advancePastPreview(
+      sessionID, deletedPreview: textView?.hasDeletedVoicePreview == true)
+    ) else { return }
+    discardPendingSpeech()
+  }
+
+  func voiceInputDidActivateRestart(_ session: UUID) {
+    guard recognition.transition(.activateRestart(session)) else { return }
     discardPendingSpeech()
   }
 
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
+    guard appState.isInputPanelVisible else { return }
     appState.errorMessage = displayMessage(for: error)
   }
 
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?) {
+    guard appState.isInputPanelVisible else { return }
     appState.voiceEngineStatus = status.map { displayMessage(for: $0) }
   }
 
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?) {
-    guard appState.isInputPanelVisible, appState.settings.voiceInput.isVoiceInputEnabled,
-      !isInputSuspended, !isStoppingEngine
+    guard appState.inputPanel.isEditing, appState.settings.voiceInput.isVoiceInputEnabled,
+      !isStoppingEngine
     else { return }
     appState.voiceInputNotice = notice.map { notice in
       switch notice {
@@ -440,9 +358,10 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   // MARK: - Private helpers
 
   private func regenerateEngine() {
-    recognitionSwitchStop = nil
+    recognition = VoiceSessionState()
     discardPendingSpeech()
     engine.delegate = nil
+    engineSessionID = UUID()
     engine = makeEngine()
     engine.delegate = self
   }
@@ -452,29 +371,18 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     textView?.forgetFinalizedVoicePreview()
   }
 
-  private func clearLocalFinalizationState() {
-    localFinalizationState = .idle
-    transcriberAlreadyRestarted = false
-  }
-
   private func restartTranscriberIfNeeded() {
-    guard !isInputSuspended, !transcriberAlreadyRestarted,
-      let restartableEngine = engine as? any TranscriberRestartable
+    guard appState.inputPanel.isEditing, let restartableEngine = engine as? any TranscriberRestartable
     else { return }
-    let id = lifecycleID
-    // Set synchronously to prevent duplicate Task creation from handleCursorMoved + handleTextChanged
-    transcriberAlreadyRestarted = true
-    restartTranscriberTask = Task { @MainActor in
-      let didRestart = await restartableEngine.restartTranscriber()
-      guard self.lifecycleID == id, !Task.isCancelled else { return }
-      if didRestart {
-        self.localFinalizationState.finishRestart()
-      } else {
-        // Restart failed (e.g. not listening): reset flag so next attempt can retry.
-        // Don't clearLocalFinalizationState() here — a concurrent restart may be in flight.
-        // localFinalizationState will be cleared by didFinalize or clearLocalFinalizationState elsewhere.
-        self.transcriberAlreadyRestarted = false
-      }
+    let id = UUID()
+    guard recognition.transition(.requestRestart(id)) else { return }
+    let predecessor = restartTranscriberTask
+    restartTranscriberTask = Task { @MainActor [weak self] in
+      await predecessor?.value
+      guard let self, !Task.isCancelled, self.recognition.transition(.startRestart(id)) else { return }
+      let succeeded = await restartableEngine.restartTranscriber()
+      self.recognition.transition(.finishRestart(
+        id, session: restartableEngine.recognitionSessionID, succeeded: succeeded))
     }
   }
 

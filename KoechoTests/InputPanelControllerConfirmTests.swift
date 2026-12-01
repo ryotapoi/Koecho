@@ -292,11 +292,11 @@ extension InputPanelControllerTests {
     ]
     scripts.autoRunShortcutKey = cycleKey
     let menu = AutoRunScriptMenuContent(
-      scriptSettings: scripts, isProcessingConfirmation: { ctx.controller.isProcessingConfirmation })
+      scriptSettings: scripts, onSelect: ctx.appState.selectAutoRunScript)
     let automaticSelection = menu.selection(for: scripts.scripts.first?.id)
     let noSelection = menu.selection(for: nil)
     let settingsToggle = VoiceInputSection(
-      voiceInput: voice, isProcessingConfirmation: { ctx.controller.isProcessingConfirmation },
+      appState: ctx.appState,
       onSpeechLocalesChanged: {}
     ).voiceInputEnabled
 
@@ -636,12 +636,9 @@ extension InputPanelControllerTests {
     case (.nextUtteranceAfterDeletion, .complete): "before|draftafter"
     case (.deletedWithSurroundingText, _): "beforefter"
     case (.deletedInStepsAfterMoving, _): "Xbefore|typedafter"
-    case (.incorporated, .none), (.incorporated, .empty): "before|draftafter"
-    case (.incorporated, .complete): "before|draftwhole phraseafter"
-    case (.edited, .none), (.edited, .empty): "before|editedafter"
-    case (.edited, .complete): "before|editedwhole phraseafter"
-    case (.partiallyDeleted, .none), (.partiallyDeleted, .empty): "before|raftafter"
-    case (.partiallyDeleted, .complete): "before|whole phraseraftafter"
+    case (.incorporated, _): "before|draftafter"
+    case (.edited, _): "before|editedafter"
+    case (.partiallyDeleted, _): "before|raftafter"
     }
     #expect(view.isEditable)
     #expect(view.volatileRange == nil)
@@ -650,6 +647,32 @@ extension InputPanelControllerTests {
     let confirmation = try #require(ctx.controller.confirm())
     await confirmation.value
     #expect(ctx.paster.pastedTexts == [expected])
+  }
+
+  @Test func recognitionSwitchAppliesAutomaticReplacementToFinalSpeech() async throws {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "sentence", replacement: "replacement"))
+    ctx.controller.showPanel()
+    await Task.yield()
+    let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    let finish = AsyncStream<Void>.makeStream()
+    defer { finish.continuation.finish() }
+    engine.onStop = {
+      for await _ in finish.stream { break }
+    }
+
+    let disabling = Task.immediate { @MainActor in await ctx.controller.toggleVoiceInput() }
+    try #require(engine.state == .stopping)
+    engine.delegate?.voiceInput(didFinalize: "sentence")
+    finish.continuation.finish()
+    await disabling.value
+
+    #expect(view.finalizedString == "replacement")
+    #expect(ctx.appState.inputText == "replacement")
   }
 
   @Test(arguments: [true, false], RecognitionSwitchFinal.allCases)
@@ -1041,6 +1064,85 @@ extension InputPanelControllerTests {
     #expect(ctx.historyStore.entries.map(\.text) == [sentText])
     #expect(reader.readPIDs == [firstPID])
     #expect(engine.startCallCount == startCallCountBeforeFailure)
+  }
+
+  @Test func retryKeepsRestoredInputAfterAnAutoScriptFailure() async throws {
+    let ctx = makeController()
+    let copy = Script(name: "Copy", scriptPath: "cat")
+    let failure = Script(name: "Failure", scriptPath: "exit 7")
+    ctx.appState.settings.script.scripts = [copy, failure]
+    ctx.appState.settings.script.autoRunScriptId = copy.id
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "draft", replacement: "draft!"))
+    ctx.paster.errorToThrow = ClipboardPasterError.failedToCreateCGEvent
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("draft")
+
+    await ctx.controller.confirm()?.value
+    #expect(ctx.appState.inputText == "draft!")
+    #expect(ctx.paster.pastedTexts.isEmpty)
+
+    ctx.paster.errorToThrow = nil
+    ctx.appState.settings.script.autoRunScriptId = failure.id
+    await ctx.controller.confirm()?.value
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(ctx.appState.inputText == "draft!")
+    #expect(ctx.paster.pastedTexts.isEmpty)
+
+    ctx.appState.settings.script.autoRunScriptId = copy.id
+    await ctx.controller.confirm()?.value
+    #expect(ctx.paster.pastedTexts == ["draft!"])
+  }
+
+  enum ManualRetry: CaseIterable {
+    case failure, unchanged, changed
+  }
+
+  @Test(arguments: ManualRetry.allCases)
+  func retryKeepsRestoredInputOnlyWhenManualScriptLeavesBodyUnchanged(
+    manualRetry: ManualRetry
+  ) async throws {
+    let reader = MockSelectedTextReader()
+    reader.resultToReturn = SelectedTextResult(text: "draft")
+    let ctx = makeController(selectedTextReader: reader)
+    let shortcut = ShortcutKey(modifiers: [.control], character: "s")
+    let command = switch manualRetry {
+    case .failure: "exit 7"
+    case .unchanged: "cat"
+    case .changed: "printf 'draft!changed'"
+    }
+    let manual = Script(name: "Manual", scriptPath: command, shortcutKey: shortcut)
+    let auto = Script(name: "Copy", scriptPath: "cat")
+    ctx.appState.settings.script.scripts = [manual, auto]
+    ctx.appState.settings.script.autoRunScriptId = auto.id
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "draft", replacement: "draft!"))
+    ctx.paster.errorToThrow = ClipboardPasterError.failedToCreateCGEvent
+    ctx.controller.showPanel()
+    await Task.yield()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+
+    let confirm = try #require(ctx.controller.confirm())
+    await confirm.value
+    try #require(textView.finalizedString == "draft!")
+    #expect(ctx.paster.pastedTexts.isEmpty)
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    let manualRun = try #require(ctx.controller.shortcutScriptTask)
+    await manualRun.value
+    #expect(textView.finalizedString == (manualRetry == .changed ? "draft!changed" : "draft!"))
+    #expect((ctx.appState.errorMessage != nil) == (manualRetry == .failure))
+
+    ctx.paster.errorToThrow = nil
+    let retry = try #require(ctx.controller.confirm())
+    await retry.value
+    let expected = manualRetry == .changed ? "draft!!changed" : "draft!"
+    #expect(ctx.paster.pastedTexts == [expected])
+    #expect(ctx.historyStore.entries.map(\.text) == [expected])
   }
 
   @Test(arguments: [true, false])

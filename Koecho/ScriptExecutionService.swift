@@ -6,35 +6,26 @@ import KoechoPlatform
 final class ScriptExecutionService {
   var textView: (any TextViewOperating)?
 
-  private var activeExecution: (id: UUID, task: Task<ScriptRunnerResult, any Error>?)?
+  private var runningTask: Task<ScriptRunnerResult, any Error>?
 
   private let appState: AppState
   private let makeScriptRunner: () -> ScriptRunner
   private let voiceCoordinator: VoiceInputCoordinator
-  private let isProcessingConfirmation: () -> Bool
 
   init(
     appState: AppState,
     makeScriptRunner: @escaping () -> ScriptRunner,
-    voiceCoordinator: VoiceInputCoordinator,
-    isProcessingConfirmation: @escaping () -> Bool
+    voiceCoordinator: VoiceInputCoordinator
   ) {
     self.appState = appState
     self.makeScriptRunner = makeScriptRunner
     self.voiceCoordinator = voiceCoordinator
-    self.isProcessingConfirmation = isProcessingConfirmation
   }
 
   func execute(_ script: Script) async {
-    guard appState.isInputPanelVisible,
-      !isProcessingConfirmation(),
-      !appState.isRunningScript,
-      appState.promptScript == nil || appState.promptScript == script
-    else { return }
-
-    if script.requiresPrompt && appState.promptScript == nil {
+    guard appState.inputPanel.acceptsManual(script) else { return }
+    if appState.advanceInputPanel(.showPrompt(script)) != nil {
       appState.errorMessage = nil
-      appState.promptScript = script
       return
     }
 
@@ -43,53 +34,51 @@ final class ScriptExecutionService {
       return
     }
 
-    let id = UUID()
-    activeExecution = (id, nil)
-    appState.isRunningScript = true
-    let suspensionID = voiceCoordinator.suspendInput()
+    voiceCoordinator.finalizeRemainingVolatile()
     if let textView, !textView.finalizedString.isEmpty {
       appState.setInputText(textView.finalizedString)
     }
-    let originalText = appState.inputText
-    let context = makeScriptContext(prompt: appState.promptText + appState.volatilePromptText)
+    let action = InputPanelState.Action.startManual(
+      id: UUID(), script: script, input: appState.inputText,
+      context: makeScriptContext(prompt: appState.promptText + appState.volatilePromptText))
+    guard case .manualStopping(let waiting) = appState.advanceInputPanel(action) else { return }
+    textView?.isEditable = false
+    voiceCoordinator.prepareForManualStop()
     appState.errorMessage = nil
-    defer {
-      if activeExecution?.id == id {
-        activeExecution = nil
-        appState.isRunningScript = false
-        appState.promptScript = nil
-        appState.promptText = ""
-        appState.volatilePromptText = ""
-        voiceCoordinator.finishSuspension(suspensionID, resume: true)
-      }
-    }
 
     await voiceCoordinator.stopEngine()
-    guard activeExecution?.id == id, appState.isInputPanelVisible else { return }
-    let execution = startExecution(script, input: originalText, context: context, id: id)
-    do {
-      let result = try await execution.task.value
-      guard activeExecution?.id == id, appState.isInputPanelVisible else { return }
-      appState.setInputText(result.output)
-      textView?.replaceText(result.output)
-      appState.offerScriptUndo(restoring: originalText)
-    } catch {
-      guard activeExecution?.id == id, appState.isInputPanelVisible else { return }
-      appState.setInputText(originalText)
-      textView?.replaceText(originalText)
-      appState.errorMessage = scriptErrorMessage(for: error, script: script)
+    guard case .manual(let job) = appState.advanceInputPanel(.finishManualStop(waiting.id)) else { return }
+    let result = await startExecution(job.script, input: job.input, context: job.context).result
+    let body = (try? result.get().output) ?? job.input
+    guard appState.advanceInputPanel(.finishManual(job.id, body: body)) != nil else { return }
+    runningTask = nil
+    textView?.isEditable = true
+    appState.setInputText(body)
+    textView?.replaceText(body)
+    switch result {
+    case .success:
+      appState.offerScriptUndo(restoring: job.input)
+    case .failure(let error):
+      appState.errorMessage = scriptErrorMessage(for: error, script: job.script)
     }
+    clearPromptText()
+    voiceCoordinator.resumeAfterManualScript()
   }
 
-  func cancelPrompt() {
-    appState.promptScript = nil
+  @discardableResult
+  func cancelPrompt() -> Bool {
+    guard appState.advanceInputPanel(.closePrompt) != nil else { return false }
+    clearPromptText()
+    return true
+  }
+
+  func clearPromptText() {
     appState.promptText = ""
     appState.volatilePromptText = ""
   }
 
   func undoLastScript() {
-    guard appState.isInputPanelVisible, !isProcessingConfirmation(), !appState.isRunningScript,
-      appState.promptScript == nil,
+    guard appState.advanceInputPanel(.edit) != nil, appState.promptScript == nil,
       let originalText = appState.consumeScriptUndo()
     else { return }
     textView?.clearReplacementPreviews()
@@ -98,56 +87,44 @@ final class ScriptExecutionService {
   }
 
   func cycleAutoRunScript() {
-    guard !isProcessingConfirmation() else { return }
     let eligible = appState.settings.script.eligibleAutoRunScripts
     guard !eligible.isEmpty else {
-      appState.settings.script.autoRunScriptId = nil
+      appState.selectAutoRunScript(nil)
       return
     }
     if let currentId = appState.settings.script.autoRunScriptId,
       let idx = eligible.firstIndex(where: { $0.id == currentId })
     {
       let next = idx + 1
-      appState.settings.script.autoRunScriptId = next < eligible.count ? eligible[next].id : nil
+      appState.selectAutoRunScript(next < eligible.count ? eligible[next].id : nil)
     } else {
-      appState.settings.script.autoRunScriptId = eligible[0].id
+      appState.selectAutoRunScript(eligible[0].id)
     }
   }
 
   func runAutoScript(_ script: Script, on text: String) async throws -> String {
-    let execution = startExecution(script, input: text, context: ScriptRunnerContext(prompt: ""))
-    defer {
-      if activeExecution?.id == execution.id {
-        activeExecution = nil
-        appState.isRunningScript = false
-      }
-    }
-    do {
-      let result = try await execution.task.value
-      guard activeExecution?.id == execution.id else { throw CancellationError() }
-      return result.output
-    } catch {
-      guard activeExecution?.id == execution.id else { throw CancellationError() }
-      throw error
-    }
+    let task = startExecution(script, input: text, context: ScriptRunnerContext(prompt: ""))
+    return try await task.value.output
   }
 
   func cancelExecution() {
-    activeExecution?.task?.cancel()
-    activeExecution = nil
-    appState.isRunningScript = false
+    runningTask?.cancel()
+    runningTask = nil
+  }
+
+  func releaseExecution() {
+    runningTask = nil
   }
 
   private func startExecution(
-    _ script: Script, input: String, context: ScriptRunnerContext, id: UUID = UUID()
-  ) -> (id: UUID, task: Task<ScriptRunnerResult, any Error>) {
+    _ script: Script, input: String, context: ScriptRunnerContext
+  ) -> Task<ScriptRunnerResult, any Error> {
     let runner = makeScriptRunner()
-    let execution = (id: id, task: Task {
+    let task = Task {
       try await runner.run(scriptPath: script.scriptPath, input: input, context: context)
-    })
-    activeExecution = execution
-    appState.isRunningScript = true
-    return execution
+    }
+    runningTask = task
+    return task
   }
 
   private func executeBuiltin(_ script: Script) {

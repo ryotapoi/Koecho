@@ -55,7 +55,7 @@ struct PendingVoicePreview {
     }
   }
 
-  private func affectsVoice(_ range: NSRange) -> Bool {
+  func affectsVoice(_ range: NSRange) -> Bool {
     NSMaxRange(range) > displayedVoiceRange.location && range.location < NSMaxRange(displayedVoiceRange)
   }
 

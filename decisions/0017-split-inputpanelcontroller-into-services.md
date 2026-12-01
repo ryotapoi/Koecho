@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0040-input-panel-transitions.md
 ---
 
 # ADR 0017: Split InputPanelController into focused services

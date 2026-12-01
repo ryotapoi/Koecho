@@ -38,6 +38,7 @@ public protocol VoiceInputEngine: AnyObject {
 
 @MainActor
 public protocol TranscriberRestartable: AnyObject {
+  var recognitionSessionID: UUID { get }
   @discardableResult
   func restartTranscriber() async -> Bool
 }
@@ -47,6 +48,7 @@ public protocol VoiceInputDelegate: AnyObject {
   func voiceInput(didFinalize text: String)
   func voiceInput(didUpdateVolatile text: String)
   func voiceInputDidAdvancePastPreview()
+  func voiceInputDidActivateRestart(_ session: UUID)
   func voiceInput(didEncounterError error: VoiceInputEngineError)
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?)
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?)

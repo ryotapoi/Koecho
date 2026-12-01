@@ -89,6 +89,7 @@ import Testing
 
   @Test func voiceInputErrorDisplayMessagesCoverAllCases() {
     let appState = makeTestAppState()
+    appState.advanceInputPanel(.openWithHotkey(UUID()))
     let coordinator = makeTestVoiceCoordinator(
       appState: appState,
       makeEngine: { MockVoiceInputEngine() }
@@ -136,6 +137,7 @@ import Testing
 
   @Test func voiceInputStatusDisplayMessagesCoverAllCases() {
     let appState = makeTestAppState()
+    appState.advanceInputPanel(.openWithHotkey(UUID()))
     let coordinator = makeTestVoiceCoordinator(
       appState: appState,
       makeEngine: { MockVoiceInputEngine() }
@@ -165,7 +167,7 @@ import Testing
 
   @Test func microphoneFallbackMapsToIndependentNotice() {
     let appState = makeTestAppState()
-    appState.isInputPanelVisible = true
+    appState.advanceInputPanel(.openWithHotkey(UUID()))
     appState.settings.voiceInput.isVoiceInputEnabled = true
     let coordinator = makeTestVoiceCoordinator(
       appState: appState, makeEngine: { MockVoiceInputEngine() })

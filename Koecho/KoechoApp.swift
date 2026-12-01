@@ -83,7 +83,6 @@ struct KoechoApp: App {
     MenuBarExtra("Koecho", image: "MenuBarIcon") {
       MenuBarContent(
         appState: appState,
-        isProcessingConfirmation: { panelController?.isProcessingConfirmation == true },
         historyStore: historyStore,
         downloadedLocales: downloadedLocales,
         onTogglePanel: { togglePanel() },
@@ -122,9 +121,8 @@ struct KoechoApp: App {
 
     Window("Settings", id: "settings") {
       SettingsView(
-        settings: appState.settings,
+        appState: appState,
         historyStore: historyStore,
-        isProcessingConfirmation: { panelController?.isProcessingConfirmation == true },
         onSpeechLocalesChanged: { await refreshDownloadedLocales() }
       )
         .onDisappear { Task { await refreshDownloadedLocales() } }
@@ -234,7 +232,7 @@ struct KoechoApp: App {
     {
       await panelController?.selectLanguage(corrected)
       if panelController == nil {
-        appState.settings.voiceInput.speechAnalyzerLocale = corrected
+        appState.changeRecognition(.language(corrected))
       }
     }
   }

@@ -6,20 +6,12 @@ import os
 
 @MainActor @Observable
 final class InputPanelController {
-  private enum ConfirmationPaste {
-    case idle
-    case waiting(openRequested: Bool)
-  }
-
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "InputPanelController")
   private let appState: AppState
   private let foregroundApplications: ForegroundApplications
   private let paster: any Pasting
   private let historyStore: HistoryStore
-  @ObservationIgnored private var confirmationPaste: ConfirmationPaste = .idle
-  @ObservationIgnored private var restoredScriptInput: String?
-  private var processingConfirmationID: UUID?
-  var isProcessingConfirmation: Bool { processingConfirmationID != nil }
+  var isProcessingConfirmation: Bool { appState.inputPanel.isConfirming }
   @ObservationIgnored private var textView: VoiceInputTextView?
   let panel: InputPanel
   @ObservationIgnored private var replacementService: ReplacementService!
@@ -77,15 +69,13 @@ final class InputPanelController {
 
     self.replacementService = ReplacementService(
       appState: appState,
-      voiceCoordinator: voiceCoordinator,
-      isProcessingConfirmation: { [weak self] in self?.isProcessingConfirmation ?? false }
+      voiceCoordinator: voiceCoordinator
     )
 
     self.scriptService = ScriptExecutionService(
       appState: appState,
       makeScriptRunner: makeScriptRunner,
-      voiceCoordinator: voiceCoordinator,
-      isProcessingConfirmation: { [weak self] in self?.isProcessingConfirmation ?? false }
+      voiceCoordinator: voiceCoordinator
     )
 
     voiceCoordinator.onReplacementInput = { [weak self] in
@@ -123,224 +113,180 @@ final class InputPanelController {
   // MARK: - Panel lifecycle
 
   func showPanel() {
-    if case .waiting = confirmationPaste {
-      confirmationPaste = .waiting(openRequested: true)
-      return
-    }
-
-    if appState.isInputPanelVisible {
-      logger.debug("Panel already visible, refocusing")
+    switch appState.inputPanel {
+    case .pasting:
+      appState.advanceInputPanel(.hotkeyDuringPaste)
+    case .closed:
+      openPanel(.openWithHotkey(UUID()))
+    case .deferredOpen:
+      openPanel(.openDeferred(UUID()))
+    case .editing, .manualStopping, .manual, .stopping, .stopped, .auto:
       panel.makeKeyAndOrderFront(nil)
-      return
     }
+  }
 
+  private func openPanel(_ action: InputPanelState.Action) {
+    guard case .editing(let editor) = appState.advanceInputPanel(action) else { return }
+    textView?.isEditable = true
     let voiceEnabled = appState.settings.voiceInput.isVoiceInputEnabled
     lifecycleManager.show(from: foregroundApplications.beginPanelRound(), duckVolume: voiceEnabled)
-    if voiceEnabled {
-      voiceCoordinator.prepareForShow()
-    } else { voiceCoordinator.resetState() }
-    clearTextView(startEngine: voiceEnabled)
-
+    if voiceEnabled { voiceCoordinator.prepareForShow() }
+    else { voiceCoordinator.resetState() }
+    clearTextView(in: editor.round, startEngine: voiceEnabled)
     logger.info("Panel shown, isKeyWindow: \(self.panel.isKeyWindow)")
   }
 
   @discardableResult
   func confirm() -> Task<Void, Never>? {
-    guard appState.isInputPanelVisible, !isProcessingConfirmation, !appState.isRunningScript
-    else { return nil }
-    guard let targetApp = foregroundApplications.pasteTargetAtConfirm() else {
-      appState.errorMessage = String(localized: "No paste target application")
+    guard appState.inputPanel.isEditing else { return nil }
+    guard let target = foregroundApplications.pasteTargetAtConfirm() else {
+      if appState.advanceInputPanel(.noTarget) != nil {
+        appState.errorMessage = String(localized: "No paste target application")
+      }
       return nil
     }
-    let confirmationID = UUID()
-    processingConfirmationID = confirmationID
-    let autoScript = appState.settings.script.autoRunScript
-    return Task.immediate { @MainActor in
-      await completeConfirmation(confirmationID, targetApp: targetApp, autoScript: autoScript)
-    }
-  }
-
-  private func completeConfirmation(
-    _ confirmationID: UUID, targetApp: NSRunningApplication, autoScript: Script?
-  ) async {
-    defer {
-      if processingConfirmationID == confirmationID {
-        let finishedPaste = confirmationPaste
-        confirmationPaste = .idle
-        endConfirmation()
-        if case .waiting(openRequested: true) = finishedPaste { showPanel() }
-      }
-    }
+    let action = InputPanelState.Action.confirm(
+      id: UUID(), target: target, script: appState.settings.script.autoRunScript,
+      speechTarget: voiceCoordinator.currentVoiceTarget)
+    guard case .stopping(let attempt) = appState.advanceInputPanel(action) else { return nil }
+    appState.errorMessage = nil
     appState.discardScriptUndo()
     if let textView, textView.hasMarkedText() {
       textView.commitMarkedTextIfNeeded()
       appState.setInputText(textView.finalizedString)
     }
     textView?.isEditable = false
+    replacementService.clearPreviews()
+    voiceCoordinator.prepareForConfirmation(retainPreview: attempt.script != nil)
 
-    let suspensionID = voiceCoordinator.suspendInput(
-      forConfirmation: autoScript == nil ? .finalAndVolatile : .finalOnly)
-    appState.isRunningScript = autoScript != nil
-    defer {
-      if processingConfirmationID == confirmationID {
-        appState.isRunningScript = false
-        voiceCoordinator.finishSuspension(suspensionID, resume: false)
-      }
+    return Task.immediate { @MainActor in
+      await completeConfirmation(attempt)
     }
-    guard let rawText = await finalizeVoiceInput(confirmationID: confirmationID) else { return }
-    let scriptInput: String
-    if let restoredScriptInput, rawText.utf8.elementsEqual(restoredScriptInput.utf8) {
-      scriptInput = restoredScriptInput
-    } else {
-      restoredScriptInput = nil
-      let replacedText = appState.settings.replacement.isAutoReplacementEnabled
-        ? replacementService.applyRules(to: rawText) : rawText
-      scriptInput = replacedText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    guard !scriptInput.isEmpty else {
-      dismissAsEmptyConfirm()
-      return
-    }
-
-    guard let preparedText = await applyAutoRunScript(autoScript, to: scriptInput, confirmationID: confirmationID) else { return }
-    guard processingConfirmationID == confirmationID, appState.isInputPanelVisible else { return }
-    appState.retainLastContent(preparedText)
-    await pasteAndRecord(
-      preparedText, to: targetApp, scriptInput: autoScript == nil ? nil : scriptInput)
   }
 
-  /// Confirm phase 1: stop voice input and collect the finalized text,
-  /// clearing the text view.
-  private func finalizeVoiceInput(confirmationID: UUID) async -> String? {
-    replacementService.clearPreviews()
+  private func completeConfirmation(_ attempt: InputPanelState.Confirmation) async {
     await voiceCoordinator.stopEngine()
-    guard processingConfirmationID == confirmationID, appState.isInputPanelVisible else { return nil }
+    guard appState.advanceInputPanel(.finishConfirmStop(attempt.id)) != nil else { return }
     voiceCoordinator.finalizeRemainingVolatile()
 
     let rawText: String
-    if let textView {
-      let tvString = textView.finalizedString
-      rawText = tvString.isEmpty ? appState.inputText : tvString
+    if let textView, !textView.finalizedString.isEmpty {
+      rawText = textView.finalizedString
     } else {
       rawText = appState.inputText
     }
-    textView?.replaceText("")
-    return rawText
+    let input: InputPanelState.CollectedInput
+    if let restored = attempt.editor.restoredScriptInput, rawText.utf8.elementsEqual(restored.utf8) {
+      input = .restored(restored)
+    } else {
+      let replacedText = appState.settings.replacement.isAutoReplacementEnabled
+        ? replacementService.applyRules(to: rawText) : rawText
+      input = .prepared(replacedText.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    switch appState.advanceInputPanel(.collect(attempt.id, input)) {
+    case .closed:
+      paster.restoreClipboard()
+      resetStateAndHidePanel()
+    case .auto(let job):
+      await applyAutoRunScript(job)
+    case .pasting(let paste):
+      await pasteAndRecord(paste)
+    default:
+      break
+    }
   }
 
-  /// Confirm phase 2 (empty result): treat the confirm as a cancel.
-  private func dismissAsEmptyConfirm() {
-    paster.restoreClipboard()
-    resetStateAndHidePanel()
-    logger.info("confirm() with empty text, treated as cancel")
-  }
-
-  /// Shared teardown: resets voice-input state, clears panel app state,
-  /// and hides the panel.
   private func resetStateAndHidePanel() {
-    restoredScriptInput = nil
     voiceCoordinator.resetState()
     lifecycleManager.clearState()
     lifecycleManager.hide()
   }
 
-  /// Confirm phase 3: run the configured auto-run script on `text`.
-  /// Returns the text to paste, or nil when the confirm was cancelled
-  /// mid-flight or the script failed (the error is surfaced here).
-  private func applyAutoRunScript(_ autoScript: Script?, to text: String, confirmationID: UUID) async -> String? {
-    guard let autoScript else { return text }
-    guard appState.isInputPanelVisible else { return nil }
-
-    appState.setInputText(text)
-    textView?.replaceText(text)
+  private func applyAutoRunScript(_ job: InputPanelState.Auto) async {
+    appState.setInputText(job.input.text)
+    textView?.replaceText(job.input.text)
 
     do {
-      let transformed = try await scriptService.runAutoScript(autoScript, on: text)
-      guard appState.isInputPanelVisible, processingConfirmationID == confirmationID else { return nil }
-      return transformed
-    } catch is CancellationError {
-      return nil
+      let output = try await scriptService.runAutoScript(job.script, on: job.input.text)
+      guard case .pasting(let paste) = appState.advanceInputPanel(
+        .finishAuto(job.id, output: output)
+      ) else { return }
+      scriptService.releaseExecution()
+      await pasteAndRecord(paste)
     } catch {
-      guard appState.isInputPanelVisible, processingConfirmationID == confirmationID else { return nil }
-      appState.setInputText(text)
-      textView?.replaceText(text)
-      appState.errorMessage = scriptService.scriptErrorMessage(for: error, script: autoScript)
-      return nil
+      guard case .editing = appState.advanceInputPanel(
+        .finishAuto(job.id, output: nil)
+      ) else { return }
+      scriptService.releaseExecution()
+      voiceCoordinator.finishConfirmation()
+      textView?.isEditable = true
+      appState.errorMessage = scriptService.scriptErrorMessage(for: error, script: job.script)
     }
   }
 
-  /// Confirm phase 4: hide the panel and paste. Record history on success.
-  private func pasteAndRecord(
-    _ text: String, to targetApp: NSRunningApplication, scriptInput: String?
-  ) async {
-    confirmationPaste = .waiting(openRequested: false)
+  private func pasteAndRecord(_ paste: InputPanelState.Paste) async {
+    appState.retainLastContent(paste.output)
     resetStateAndHidePanel()
 
     do {
       try await paster.paste(
-        text: text, to: targetApp, using: .general,
+        text: paste.output, to: paste.target, using: .general,
         pasteDelay: appState.settings.paste.pasteDelay)
-      historyStore.add(text: text, settings: appState.settings.history)
+      let destination = appState.advanceInputPanel(.finishPaste(paste.id, succeeded: true))
+      guard destination != nil else { return }
+      historyStore.add(text: paste.output, settings: appState.settings.history)
       logger.info("Paste completed successfully")
+      if case .deferredOpen = destination { showPanel() }
     } catch {
+      guard case .editing(let editor) = appState.advanceInputPanel(
+        .finishPaste(paste.id, succeeded: false)
+      ) else { return }
       paster.restoreClipboard()
-      restoredScriptInput = scriptInput
-      restorePanelAfterPasteFailure(text: scriptInput ?? text, error: error)
-      confirmationPaste = .idle
+      let input = editor.restoredScriptInput ?? paste.output
+      appState.setInputText(input)
+      appState.errorMessage = errorMessage(for: error)
+      panel.makeKeyAndOrderFront(nil)
+      clearTextView(in: editor.round, startEngine: false)
       logger.error("Paste failed: \(error)")
     }
   }
 
-  /// Restores only the finalized input state after a paste failure. It deliberately
-  /// bypasses `showPanel()` to restore the editor without starting voice input.
-  private func restorePanelAfterPasteFailure(text: String, error: any Error) {
-    appState.isInputPanelVisible = true
-    appState.setInputText(text)
-    appState.errorMessage = errorMessage(for: error)
-    panel.makeKeyAndOrderFront(nil)
-    clearTextView(startEngine: false)
-  }
-
   func cancel() {
-    guard appState.isInputPanelVisible, case .idle = confirmationPaste else {
-      logger.debug("cancel() ignored (not visible or confirming)")
-      return
+    switch appState.advanceInputPanel(.escape) {
+    case .editing:
+      scriptService.clearPromptText()
+      voiceCoordinator.currentVoiceTarget = .textEditor
+    case .closed:
+      appState.retainLastContent(textView?.string ?? appState.inputText)
+      scriptService.cancelExecution()
+      voiceCoordinator.cancelEngine()
+      paster.restoreClipboard()
+      replacementService.clearPreviews()
+      resetStateAndHidePanel()
+      logger.info("Panel cancelled and hidden")
+    default:
+      break
     }
-
-    appState.retainLastContent(textView?.string ?? appState.inputText)
-    scriptService.cancelExecution()
-    voiceCoordinator.cancelEngine()
-    paster.restoreClipboard()
-    replacementService.clearPreviews()
-    resetStateAndHidePanel()
-    endConfirmation()
-
-    logger.info("Panel cancelled and hidden")
-  }
-
-  private func endConfirmation() {
-    processingConfirmationID = nil
-    textView?.isEditable = !appState.isRunningScript
   }
 
   func switchEngine() async {
-    guard appState.isInputPanelVisible, !isProcessingConfirmation else { return }
+    guard appState.inputPanel.isEditing else { return }
     await voiceCoordinator.switchEngine()
   }
 
   func selectLanguage(_ identifier: String) async {
-    guard !isProcessingConfirmation,
-      SpeechLocale.normalizationKey(identifier)
-        != SpeechLocale.normalizationKey(appState.settings.voiceInput.speechAnalyzerLocale)
+    guard SpeechLocale.normalizationKey(identifier)
+        != SpeechLocale.normalizationKey(appState.settings.voiceInput.speechAnalyzerLocale),
+      appState.changeRecognition(.language(identifier))
     else { return }
-    appState.settings.voiceInput.speechAnalyzerLocale = identifier
     if appState.settings.voiceInput.isVoiceInputEnabled {
       await switchEngine()
     }
   }
 
   private func cycleLanguage() async {
-    guard appState.isInputPanelVisible, !isProcessingConfirmation else { return }
+    guard appState.inputPanel.isEditing else { return }
     let manager = SpeechAnalyzerLocaleManager()
     guard let next = manager.nextSelection(
       currentSelection: appState.settings.voiceInput.speechAnalyzerLocale, items: availableLocales
@@ -349,13 +295,13 @@ final class InputPanelController {
   }
 
   func toggleVoiceInput() async {
-    guard appState.isInputPanelVisible, !isProcessingConfirmation else { return }
+    guard appState.inputPanel.isEditing else { return }
 
-    if !appState.settings.voiceInput.isVoiceInputEnabled {
-      appState.settings.voiceInput.isVoiceInputEnabled = true
+    let enabled = !appState.settings.voiceInput.isVoiceInputEnabled
+    guard appState.changeRecognition(.enabled(enabled)) else { return }
+    if enabled {
       await voiceCoordinator.switchEngine()
     } else {
-      appState.settings.voiceInput.isVoiceInputEnabled = false
       await voiceCoordinator.disableEngine()
     }
   }
@@ -363,7 +309,7 @@ final class InputPanelController {
   // MARK: - Text editing
 
   func handleTextChanged(_ text: String) {
-    restoredScriptInput = nil
+    guard appState.advanceInputPanel(.discardRestoredInput(ifChangedTo: nil)) != nil else { return }
     if let textView, !textView.hasMarkedText() {
       appState.setInputText(text)
     } else if textView?.hasMarkedText() == true {
@@ -375,8 +321,9 @@ final class InputPanelController {
   }
 
   func cancelPrompt() {
-    voiceCoordinator.currentVoiceTarget = .textEditor
-    scriptService.cancelPrompt()
+    if scriptService.cancelPrompt() {
+      voiceCoordinator.currentVoiceTarget = .textEditor
+    }
   }
 
   func undoLastScript() {
@@ -390,7 +337,6 @@ final class InputPanelController {
       rootView: InputPanelContent(
         appState: appState,
         languages: panelLanguages,
-        isProcessingConfirmation: { [weak self] in self?.isProcessingConfirmation ?? false },
         onSelectLanguage: { [weak self] identifier in
           await self?.selectLanguage(identifier)
         },
@@ -445,16 +391,7 @@ final class InputPanelController {
   }
 
   private func configurePanelCallbacks() {
-    panel.onEscape = { [weak self] in
-      guard let self else { return }
-      if !self.isProcessingConfirmation,
-        self.appState.promptScript != nil, !self.appState.isRunningScript
-      {
-        self.cancelPrompt()
-      } else {
-        self.cancel()
-      }
-    }
+    panel.onEscape = { [weak self] in self?.cancel() }
 
     panel.onShortcutKey = { [weak self] shortcut in
       guard let self else { return false }
@@ -488,7 +425,7 @@ final class InputPanelController {
         return true
       }
       if self.appState.settings.voiceInput.nextLanguageShortcutKey == shortcut,
-        self.appState.isInputPanelVisible, !self.isProcessingConfirmation
+        self.appState.inputPanel.isEditing
       {
         self.languageShortcutTask = Task { @MainActor in await self.cycleLanguage() }
         return true
@@ -502,7 +439,7 @@ final class InputPanelController {
         return true
       }
       if let textView = self.textView, self.panel.firstResponder === textView,
-        !self.isProcessingConfirmation
+        self.appState.inputPanel.isEditing
       {
         let settings = self.appState.settings.replacement
         if settings.nextReplacementCandidateShortcutKey == shortcut {
@@ -523,17 +460,16 @@ final class InputPanelController {
     voiceCoordinator.textView = view
     replacementService.textView = view
     scriptService.textView = view
+    view.acceptsEdit = { [weak self] action in
+      self?.appState.advanceInputPanel(action) != nil
+    }
     view.onDisplayTextChanged = { [weak self, weak view] in
       guard let self, let view else { return }
-      if !self.isProcessingConfirmation, let restoredScriptInput = self.restoredScriptInput,
-        !view.finalizedString.utf8.elementsEqual(restoredScriptInput.utf8)
-      {
-        self.restoredScriptInput = nil
-      }
+      self.appState.advanceInputPanel(.discardRestoredInput(ifChangedTo: view.finalizedString))
       self.replacementService.refreshCandidates()
     }
     view.onCursorMoved = { [weak self] position in
-      guard let self, !self.isProcessingConfirmation else { return }
+      guard let self, self.appState.inputPanel.isEditing else { return }
       self.voiceCoordinator.handleCursorMoved(position)
     }
     view.onVolatileFinalized = { [weak self] in
@@ -542,6 +478,7 @@ final class InputPanelController {
   }
 
   private func handleTextCommitted() {
+    guard appState.advanceInputPanel(.edit) != nil else { return }
     if let textView {
       appState.setInputText(textView.string)
     }
@@ -554,20 +491,21 @@ final class InputPanelController {
     textView.makeFirstResponder(in: panel)
   }
 
-  private func clearTextView(startEngine: Bool) {
+  private func clearTextView(in round: InputPanelState.Round, startEngine: Bool) {
     if textView?.window != nil {
-      resetTextViewContent(startEngine: startEngine)
+      resetTextViewContent(in: round, startEngine: startEngine)
     } else {
       // Right after makeKeyAndOrderFront the SwiftUI layout may not be done
       // and textView.window is nil; retry one runloop cycle later.
       Task { [weak self] in
-        self?.resetTextViewContent(startEngine: startEngine)
+        self?.resetTextViewContent(in: round, startEngine: startEngine)
       }
     }
   }
 
-  private func resetTextViewContent(startEngine: Bool) {
-    guard let textView else { return }
+  private func resetTextViewContent(in round: InputPanelState.Round, startEngine: Bool) {
+    guard let textView, case .editing(let current) = appState.inputPanel, current.round.id == round.id else { return }
+    textView.isEditable = true
     textView.replaceText(appState.inputText)
     if textView.window != nil {
       textView.makeFirstResponder(in: panel)

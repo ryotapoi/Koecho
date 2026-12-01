@@ -47,17 +47,16 @@ extension InputPanelControllerTests {
     #expect(coordinator.voiceInsertionPoint == 6)
     await coordinator.restartTranscriberTask?.value
     #expect(engine.restartTranscriberCallCount == 1)
-    #expect(coordinator.localFinalizationState == .restarted)
 
     coordinator.voiceInput(didUpdateVolatile: "dear ")
     #expect(textView.volatileRange != nil)
     coordinator.voiceInput(didFinalize: "dear ")
     #expect(ctx.appState.inputText == "hello dear world again")
-    #expect(coordinator.localFinalizationState == .idle)
   }
 
-  @Test func completedSelectionKeepsCaretThroughVolatileAutoReplacement() throws {
-    let ctx = makeController()
+  @Test func completedSelectionKeepsCaretThroughVolatileAutoReplacement() async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
     ctx.appState.settings.replacement.isAutoReplacementEnabled = true
     ctx.controller.showPanel()
     let textView = try #require(findVoiceInputTextView(in: ctx.controller), "textView not found")
@@ -77,6 +76,7 @@ extension InputPanelControllerTests {
     #expect(textView.string == "hi world again")
     #expect(textView.selectedRange() == NSRange(location: 3, length: 0))
     #expect(coordinator.voiceInsertionPoint == 3)
+    await coordinator.restartTranscriberTask?.value
     coordinator.voiceInput(didFinalize: "dear ")
     #expect(ctx.appState.inputText == "hi dear world again")
   }
@@ -99,8 +99,8 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "今日は晴れで明日も晴れですす")
   }
 
-  @Test func newFinalizeWhileLocallyFinalizedInsertsText() throws {
-    let ctx = makeController()
+  @Test func freshFinalAfterLocalFinalizationInsertsText() async throws {
+    let ctx = makeController(makeEngine: { MockRestartableVoiceInputEngine() })
     ctx.controller.showPanel()
     let textView = try #require(findVoiceInputTextView(in: ctx.controller), "textView not found")
 
@@ -109,10 +109,12 @@ extension InputPanelControllerTests {
     ctx.controller.voiceCoordinator.voiceInput(didUpdateVolatile: "こんにちは")
     textView.finalizeVolatileText()
     textView.onVolatileFinalized?()
-    ctx.controller.voiceCoordinator.localFinalizationState.finishRestart()
+    ctx.controller.voiceCoordinator.voiceInput(didFinalize: "stale")
+    #expect(!ctx.appState.inputText.contains("stale"))
+    ctx.controller.voiceCoordinator.handleTextChanged()
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
 
     ctx.controller.voiceCoordinator.voiceInput(didFinalize: "ありがとう")
     #expect(ctx.appState.inputText.contains("ありがとう"))
-    #expect(ctx.controller.voiceCoordinator.localFinalizationState == .idle)
   }
 }

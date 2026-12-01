@@ -53,6 +53,7 @@ private final class PreparationDelegate: VoiceInputDelegate {
   func voiceInput(didFinalize text: String) {}
   func voiceInput(didUpdateVolatile text: String) {}
   func voiceInputDidAdvancePastPreview() {}
+  func voiceInputDidActivateRestart(_ session: UUID) {}
   func voiceInput(didEncounterError error: VoiceInputEngineError) { errors.append(error) }
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?) { statuses.append(status) }
 }

@@ -10,19 +10,17 @@ import Testing
 @Suite struct ReplacementServiceTests {
   private func makeService(
     inputText: String = "",
-    isInputPanelVisible: Bool = true,
-    isProcessingConfirmation: @escaping () -> Bool = { false }
+    isInputPanelVisible: Bool = true
   ) -> (ReplacementService, AppState, MockTextViewOperating, VoiceInputCoordinator) {
     let appState = makeTestAppState()
-    appState.isInputPanelVisible = isInputPanelVisible
+    if isInputPanelVisible { appState.advanceInputPanel(.openWithHotkey(UUID())) }
     appState.setInputText(inputText)
 
     let coordinator = makeTestVoiceCoordinator(appState: appState)
 
     let service = ReplacementService(
       appState: appState,
-      voiceCoordinator: coordinator,
-      isProcessingConfirmation: isProcessingConfirmation
+      voiceCoordinator: coordinator
     )
     let mockTV = MockTextViewOperating()
     mockTV.string = inputText
@@ -42,7 +40,7 @@ import Testing
     switch protection {
     case .marked: view.markedText = true
     case .volatile: view.volatileRange = NSRange(location: 2, length: 1)
-    case .script: appState.isRunningScript = true
+    case .script: beginTestManualScript(in: appState)
     case .automatic: appState.settings.replacement.isAutoReplacementEnabled = true
     }
     service.navigateCandidates(.next)
@@ -118,7 +116,7 @@ import Testing
     appState.settings.replacement.addReplacementRule(
       ReplacementRule(pattern: "hello", replacement: "bye")
     )
-    appState.isRunningScript = true
+    beginTestManualScript(in: appState)
 
     service.applyOrPreview()
 
@@ -298,8 +296,8 @@ import Testing
   // MARK: - addRule
 
   @Test func addingRuleFromPanelCannotRewriteAcceptedText() {
-    var confirming = true
-    let (service, state, view, _) = makeService(inputText: "hello", isProcessingConfirmation: { confirming })
+    let (service, state, view, _) = makeService(inputText: "hello")
+    let attempt = beginTestConfirmation(in: state)
     state.settings.replacement.isAutoReplacementEnabled = true
     state.pendingReplacementPattern = "hello"
     let rule = ReplacementRule(pattern: "hello", replacement: "bye")
@@ -309,7 +307,7 @@ import Testing
     #expect(state.inputText == "hello")
     #expect(view.string == "hello")
 
-    confirming = false
+    failTestConfirmation(attempt, in: state)
     service.addRule(rule)
     #expect(state.settings.replacement.replacementRules == [rule])
     #expect(state.inputText == "bye")
@@ -429,9 +427,9 @@ import Testing
     action?([match])
     #expect(view.replacementCandidates.isEmpty)
     view.volatileRange = nil
-    state.isRunningScript = true
+    let manual = beginTestManualScript(in: state)
     action?([match])
-    state.isRunningScript = false
+    state.advanceInputPanel(.finishManual(manual, body: state.inputText))
     state.settings.replacement.isAutoReplacementEnabled = true
     action?([match])
     #expect(state.inputText == "a")
@@ -439,20 +437,19 @@ import Testing
   }
 
   @Test func existingCandidateActionCannotReplaceDuringConfirmation() throws {
-    var confirming = false
-    let (service, state, view, _) = makeService(inputText: "a", isProcessingConfirmation: { confirming })
+    let (service, state, view, _) = makeService(inputText: "a")
     state.settings.replacement.isAutoReplacementEnabled = false
     state.settings.replacement.addReplacementRule(ReplacementRule(pattern: "a", replacement: "long"))
     service.refreshCandidates()
     let action = try #require(view.onReplaceCandidate)
     let match = try #require(view.replacementCandidates.first)
 
-    confirming = true
+    let attempt = beginTestConfirmation(in: state)
     action([match])
     #expect(view.string == "a")
     #expect(state.inputText == "a")
 
-    confirming = false
+    failTestConfirmation(attempt, in: state)
     action([match])
     #expect(view.string == "long")
     #expect(state.inputText == "long")
@@ -536,9 +533,9 @@ import Testing
     switch reason {
     case "marked": view.markedText = true
     case "volatile": view.volatileRange = NSRange(location: 0, length: 1)
-    case "script": state.isRunningScript = true
+    case "script": beginTestManualScript(in: state)
     case "snapshot": view.string = "a different snapshot"
-    default: state.isInputPanelVisible = false
+    default: state.advanceInputPanel(.escape)
     }
     let snapshot = view.string
     service.replaceAll()

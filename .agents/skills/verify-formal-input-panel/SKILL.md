@@ -5,16 +5,20 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 
 # 入力パネルの形式検証
 
-規則と対応する処理は [入力パネルのモデル](../../../specs/input-panel/InputPanel.tla)、[編集中の音声モデル](../../../specs/input-panel/VoiceLocalFinalization.tla)、[クリップボードのモデル](../../../specs/input-panel/Pasteboard.tla) の注記にある。現行との差は [backlog](../../../backlog/backlog.md#モデルと実装をそろえる) を参照する。
+規則は [入力パネルのモデル](../../../specs/input-panel/InputPanel.tla)、[編集中の音声モデル](../../../specs/input-panel/VoiceLocalFinalization.tla)、[クリップボードのモデル](../../../specs/input-panel/Pasteboard.tla) にある。照合の作業は [backlog](../../../backlog/backlog.md#モデルと実装をそろえる) を参照する。
 
-| 変更する箇所 | 照合する処理 |
+[ADR 0040](../../../decisions/0040-input-panel-transitions.md) はモデルと実装の対応の保ち方を定める。以下は現在の実装を照合する入口。
+
+| モデルの動作 | Swift の遷移と作用の入口 |
 | --- | --- |
-| `Koecho/KoechoApp.swift`・`PanelLifecycleManager.swift`・`ForegroundApplications.swift` | `handleSingleTap`・`handleDoubleTap`・`togglePanel`・`show`・`clearState` の開閉と本文、`beginPanelRound`・`pasteTargetAtConfirm` の宛先 |
-| `Koecho/InputPanelController.swift` | `showPanel`・`confirm`・`completeConfirmation`・`finalizeVoiceInput`・`applyAutoRunScript`・`cancel`・`pasteAndRecord`・`restorePanelAfterPasteFailure`・`selectLanguage`・`toggleVoiceInput`・`configurePanelCallbacks` |
-| `Koecho/InputPanelContent.swift`・`InputPanelToolbar.swift`・`InputPanelScriptStrip.swift`・`PromptInputView.swift`・`VoiceInputTextEditor.swift`・`VoiceInputTextView.swift`・`ReplacementService.swift` | 本文の編集・変換・削除、ボタン、メニュー、追加入力、手動置換の受付 |
-| `Koecho/VoiceInputCoordinator.swift`・`Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift` | `stopEngine`・`switchEngine`・`disableEngine`・`suspendInput`・`finalizeRemainingVolatile`・`finishSuspension`・`resetState`・`voiceInput(didFinalize:)`・`voiceInput(didUpdateVolatile:)`・`handleCursorMoved`・`handleTextChanged`・`recordLocalFinalization`・`restartTranscriberIfNeeded`・エンジンの `stop`・`startResultTask`・`restartTranscriber` |
-| `Koecho/ScriptExecutionService.swift`・`Packages/KoechoKit/Sources/KoechoCore/ScriptRunner.swift` | `execute`・`runAutoScript`・`startExecution`・`cancelExecution`・`run` の終了・失敗・時間切れ |
-| `Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift`・`CGEventClient.swift` | `paste`・`restoreClipboard`・`simulatePaste` の宛先、送信、復元 |
+| `OpenWithHotkey`、`HotkeyDuringPaste`、`OpenDeferred`、`Escape` | `InputPanelState.transition` と `InputPanelController.showPanel`・`cancel`。ホットキーは `KoechoApp`、宛先の追跡は `ForegroundApplications`、開閉と選択テキストの取得は `PanelLifecycleManager` |
+| `Edit`、`MarkJapanese`、`DeleteSpeech` | `VoiceInputTextView.shouldChangeText`・`setMarkedText` が `InputPanelState.transition` の `edit`・`markJapanese`・`deleteSpeech` を通る。本文変更後には `discardRestoredInput` が貼り付け失敗からの復元状態を更新する |
+| `ProtectPreview` | キー入力・カーソル操作が `VoiceSessionState.transition` の `protectPreview` に入る。ローカル確定の範囲と IME はテキストビューが持つ |
+| `ChangeRecognition`、`FinishSwitch`、`Speak`、`DeliverSpeech`、`LateSpeech` | `AppState.changeRecognition` が `InputPanelState` の `changeRecognition` に入る。切替は `VoiceInputCoordinator` の停止開始・完了、通知は `speak`・`deliverSpeech` と `VoiceSessionState.transition` を通る。旧回の結果は認識器の所有元とセッションで区別する |
+| `NoTarget`、`Confirm`、`FinishConfirmStop`、`Collect` | `InputPanelController.confirm`・`completeConfirmation` と `InputPanelState.transition`。宛先と自動スクリプトを受付時に固定し、進行中の認識切替を含む音声停止を待つ |
+| `SelectScript`、`ShowPrompt`、`StartManual`、`FinishManualStop`、`FinishManual`、`FinishAuto`、`LateScript` | `AppState.selectAutoRunScript`、`ScriptExecutionService.execute`、`InputPanelController.applyAutoRunScript` が `InputPanelState.transition` を通る。実行前後の識別子は遷移で検査する |
+| `ActivatePasteTarget`、`SendPaste`、`FinishPaste`、クリップボードの復元 | `InputPanelState.finishPaste`、`InputPanelController.pasteAndRecord`、`KoechoPlatform/ClipboardPaster.swift`・`CGEventClient.swift`。前面化とキー送信は既存のサービスが行う |
+| `EditorAction`、`ReceivePreview`、`ReceiveFinal`、`ReceiveStale`、`StartRestart`、`ActivateRestart`、`FinishRestart` | `VoiceInputTextView` の編集・カーソル通知、`VoiceSessionState.transition` と `VoiceInputCoordinator.restartTranscriberIfNeeded`。再生成の要求・開始・セッション起動の通知・完了を区別する。起動は `SpeechAnalyzerEngine` の `voiceInputDidActivateRestart` 通知、結果の受付は `VoiceInputCoordinator` の delegate |
 
 ## 守る規則
 
@@ -43,7 +47,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 
 ### 本文編集中の音声
 
-ローカル確定は、キー入力やカーソル移動で、表示中の未確定音声を本文に取り込むことを指す。本文を集めてパネルを確定する操作は上の規則①を参照する。[ADR 0039](../../../decisions/0039-discard-results-from-captured-recognizer.md)
+ローカル確定は、キー入力やカーソル移動で、表示中の未確定音声を本文に取り込むことを指す。本文を集めてパネルを確定する操作は上の規則①を参照する。削除した途中表示より後の別の音声区間を停止中に認識器から受け取った場合は、その確定結果を保持する。区間の境目は認識器からの通知で判断する。[ADR 0039](../../../decisions/0039-discard-results-from-captured-recognizer.md)
 
 | 規則 | 破れたときの害 | 検査名 |
 | --- | --- | --- |
@@ -78,15 +82,17 @@ scripts/verify.py app-tests --run formal-panel-confirm --only 'KoechoTests/Input
 scripts/verify.py app-tests --run formal-voice-restart --only 'KoechoTests/VoiceInputCoordinatorTests/restartTranscriberSuccessAllowsRepeatedVolatileSpeech()'
 ```
 
-検査の前提と限界の範囲で、下記の不一致を除いて3モデルの動作が製品コードと一致することを確認した commit は `95085b536dbddaa7fb9d96c2d1007bf6a46fcd27`。今回の照合で差分を調べた起点はパネル・クリップボードで `b7b4b673a3dba36d653752bb01ffc64907fab227`、本文編集中の音声で `01eb0ad4ef35949b1294436490b44144d4e614b4`。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。
+書き直し前に、検査の前提と限界の範囲で下記の不一致を除いて3モデルの動作が製品コードと一致することを確認した commit は `95085b536dbddaa7fb9d96c2d1007bf6a46fcd27`。この照合で差分を調べた起点はパネル・クリップボードで `b7b4b673a3dba36d653752bb01ffc64907fab227`、本文編集中の音声で `01eb0ad4ef35949b1294436490b44144d4e614b4`。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。
 
-## 照合で確認した不一致
+## 書き直し前の照合で確認した不一致
 
-- 認識切替の停止中に手動スクリプトを受け付けると、現行のアプリは先行停止を待たず実行を始める。スクリプトが先に終わった場合、旧認識器の結果が本文へ入る経路がある。モデルは先行停止を待つ。 [手動スクリプトが進行中の認識停止を待つ](../../../backlog/backlog.md#モデルと実装をそろえる)
-- 通常の本文編集中に途中表示を全削除した直後、旧認識器の結果の受け付けが終わる前に同じ音声区間の確定結果が届くと、現行のアプリは結果を本文に挿入する。モデルは削除を保持する。実際の認識器でこの通知順が起きるかは未確認。 [通常の本文編集中も、削除した発話を同じ区間の確定結果で戻さない](../../../backlog/backlog.md#モデルと実装をそろえる)
-- 手動スクリプト中、現行のアプリは音声入力・言語のショートカットと自動スクリプトの選択を受け付ける。モデルはこの間の変更を扱わない。 [手動スクリプト中に受け付ける操作をモデルとそろえる](../../../backlog/backlog.md#モデルと実装をそろえる)
-- 途中表示を本文に取り込んだ後に、取り込んだ時点で動いていた認識器の確定結果が届くと、現行のアプリは編集中なら本文に加え、確定の後なら取り込んだ文字を置き換える。モデルはどちらでも捨てる。現行のアプリは認識器ごとに結果を区別しておらず、ローカル確定の時点で進行中の再生成も取りやめない。 [取り込んだ途中表示と同じ発話の確定結果を、二重に入れない](../../../backlog/backlog.md#モデルと実装をそろえる)
-- 現行のアプリは前面化の要求の結果を確かめずに ⌘V を送る。モデルは送信の直前に宛先が前面かを確かめ、前面でなければ貼り付けの失敗とする。 [前面のアプリが貼り付け先でなければ ⌘V を送らない](../../../backlog/backlog.md#モデルと実装をそろえる)
+以下の記録は上記の commit に対するもの。書き直し後の照合は [backlog](../../../backlog/backlog.md#モデルと実装をそろえる) の独立した項目で行う。
+
+- 認識切替の停止中に手動スクリプトを受け付けると、当時のアプリは先行停止を待たず実行を始める。スクリプトが先に終わった場合、旧認識器の結果が本文へ入る経路がある。モデルは先行停止を待つ。 [手動スクリプトが進行中の認識停止を待つ](../../../backlog/backlog.md#モデルと実装をそろえる)
+- 通常の本文編集中に途中表示を全削除した直後、旧認識器の結果の受け付けが終わる前に同じ音声区間の確定結果が届くと、当時のアプリは結果を本文に挿入する。モデルは削除を保持する。実際の認識器でこの通知順が起きるかは未確認。 [通常の本文編集中も、削除した発話を同じ区間の確定結果で戻さない](../../../backlog/backlog.md#モデルと実装をそろえる)
+- 手動スクリプト中、当時のアプリは音声入力・言語のショートカットと自動スクリプトの選択を受け付ける。モデルはこの間の変更を扱わない。 [手動スクリプト中に受け付ける操作をモデルとそろえる](../../../backlog/backlog.md#モデルと実装をそろえる)
+- 途中表示を本文に取り込んだ後に、取り込んだ時点で動いていた認識器の確定結果が届くと、当時のアプリは編集中なら本文に加え、確定の後なら取り込んだ文字を置き換える。モデルはどちらでも捨てる。当時のアプリは認識器ごとに結果を区別しておらず、ローカル確定の時点で進行中の再生成も取りやめない。 [取り込んだ途中表示と同じ発話の確定結果を、二重に入れない](../../../backlog/backlog.md#モデルと実装をそろえる)
+- 当時のアプリは前面化の要求の結果を確かめずに ⌘V を送る。モデルは送信の直前に宛先が前面かを確かめ、前面でなければ貼り付けの失敗とする。 [前面のアプリが貼り付け先でなければ ⌘V を送らない](../../../backlog/backlog.md#モデルと実装をそろえる)
 
 ## 検査の前提と限界
 

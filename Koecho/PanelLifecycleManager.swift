@@ -23,7 +23,6 @@ final class PanelLifecycleManager {
 
   func show(from frontmostApplication: NSRunningApplication?, duckVolume: Bool = true) {
     appState.discardScriptUndo()
-    appState.isRunningScript = false
 
     if let app = frontmostApplication,
       let result = selectedTextReader.read(from: app.processIdentifier)
@@ -34,7 +33,6 @@ final class PanelLifecycleManager {
     }
     appState.errorMessage = nil
     appState.voiceInputNotice = nil
-    appState.isInputPanelVisible = true
     if duckVolume {
       ducker.duck()
     }
@@ -45,12 +43,9 @@ final class PanelLifecycleManager {
     appState.discardScriptUndo()
     ducker.restore()
     appState.setInputText("")
-    appState.isInputPanelVisible = false
     appState.errorMessage = nil
     appState.voiceInputNotice = nil
     appState.voiceEngineStatus = nil
-    appState.isRunningScript = false
-    appState.promptScript = nil
     appState.promptText = ""
     appState.volatilePromptText = ""
     appState.pendingReplacementPattern = nil

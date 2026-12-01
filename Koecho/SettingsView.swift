@@ -3,21 +3,19 @@ import KoechoPlatform
 import SwiftUI
 
 struct SettingsView: View {
-  @Bindable var settings: KoechoCore.Settings
+  let appState: AppState
+  private var settings: KoechoCore.Settings { appState.settings }
   let historyStore: HistoryStore
-  let isProcessingConfirmation: () -> Bool
   let onSpeechLocalesChanged: @MainActor () async -> Void
   @State private var selection: SettingsPage = .general
 
   init(
-    settings: KoechoCore.Settings,
+    appState: AppState,
     historyStore: HistoryStore,
-    isProcessingConfirmation: @escaping () -> Bool = { false },
     onSpeechLocalesChanged: @escaping @MainActor () async -> Void = {}
   ) {
-    self.settings = settings
+    self.appState = appState
     self.historyStore = historyStore
-    self.isProcessingConfirmation = isProcessingConfirmation
     self.onSpeechLocalesChanged = onSpeechLocalesChanged
   }
 
@@ -33,10 +31,9 @@ struct SettingsView: View {
       switch selection {
       case .general:
         GeneralSettingsView(
-          voiceInput: settings.voiceInput,
+          appState: appState,
           paste: settings.paste,
           volumeDucking: settings.volumeDucking,
-          isProcessingConfirmation: isProcessingConfirmation,
           onSpeechLocalesChanged: onSpeechLocalesChanged
         )
       case .shortcuts:
@@ -98,6 +95,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     .appendingPathComponent("preview-settings")
   try? FileManager.default.removeItem(at: dir)
   let store = HistoryStore(directoryURL: dir)
-  return SettingsView(settings: settings, historyStore: store)
+  return SettingsView(appState: AppState(settings: settings), historyStore: store)
     .frame(width: 700, height: 500)
 }

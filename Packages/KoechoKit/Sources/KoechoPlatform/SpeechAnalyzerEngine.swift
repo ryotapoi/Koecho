@@ -11,6 +11,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   private let verificationCache: SpeechModelVerificationCache
   private let audioInputExclusiveAccess: AudioInputExclusiveAccess
   public private(set) var state: VoiceInputState = .idle
+  public private(set) var recognitionSessionID = UUID()
   public weak var delegate: (any VoiceInputDelegate)?
 
   private var analyzer: SpeechAnalyzer?
@@ -341,12 +342,13 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   }
 
   private func startResultTask(transcriber: DictationTranscriber, owner: UUID) {
+    let sessionID = recognitionSessionID
     let resultsTask = Task { @MainActor [weak self] in
       var resultProgress = SpeechResultProgress()
       do {
         for try await result in transcriber.results {
-          guard let self, self.owner == owner, !Task.isCancelled,
-            self.state == .listening || self.state == .stopping else { break }
+          guard let self, self.owner == owner, self.recognitionSessionID == sessionID,
+            !Task.isCancelled, self.state == .listening || self.state == .stopping else { break }
           let text = String(result.text.characters)
           self.logger.debug("Result: isFinal=\(result.isFinal)")
           if resultProgress.advance(to: result.range, isFinal: result.isFinal) {
@@ -397,6 +399,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   }
 
   private func activate(_ session: RecognitionSession) {
+    recognitionSessionID = UUID()
     transcriber = session.transcriber
     analyzerFormat = session.analyzerFormat
     inputContinuation = session.inputContinuation
@@ -494,7 +497,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
 
     // Stop or cancel may have run during the preceding await.
-    guard canStart(owner: owner) else { return false }
+    guard !Task.isCancelled, canStart(owner: owner) else { return false }
 
     // Reuse the original analyzer format across restarts.
     guard let analyzerFormat else { return false }
@@ -505,13 +508,13 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     ) else {
       return false
     }
-    guard canStart(owner: owner) else {
+    guard !Task.isCancelled, canStart(owner: owner) else {
       session.inputContinuation.finish()
       await session.analyzer.cancelAndFinishNow()
       return false
     }
     activate(session)
-    delegate?.voiceInputDidAdvancePastPreview()
+    delegate?.voiceInputDidActivateRestart(recognitionSessionID)
 
     do {
       let audioInput = try dependencies.audioInput(audioEngine, deviceUID)

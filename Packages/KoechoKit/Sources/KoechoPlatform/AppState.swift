@@ -12,12 +12,13 @@ public final class AppState {
   public private(set) var inputText: String = ""
   public private(set) var scriptUndoText: String?
   public private(set) var lastContent: String?
-  public var isInputPanelVisible: Bool = false
+  public private(set) var inputPanel: InputPanelState = .closed
+  public var isInputPanelVisible: Bool { inputPanel.visibleRound != nil }
+  public var isRunningScript: Bool { inputPanel.isRunningScript }
+  public var promptScript: Script? { inputPanel.visibleRound?.prompt }
   public var errorMessage: String?
-  public var isRunningScript: Bool = false
   public var promptText: String = ""
   public var volatilePromptText: String = ""
-  public var promptScript: Script? = nil
   public var pendingReplacementPattern: String?
   public var voiceEngineStatus: String?
   public var voiceInputNotice: String?
@@ -28,6 +29,34 @@ public final class AppState {
 
   public convenience init() {
     self.init(settings: Settings())
+  }
+
+  @discardableResult
+  public func advanceInputPanel(_ action: InputPanelState.Action) -> InputPanelState? {
+    switch inputPanel.transition(action) {
+    case .accepted:
+      return inputPanel
+    case .advanced(let next):
+      inputPanel = next
+      return next
+    case nil:
+      return nil
+    }
+  }
+
+  public func selectAutoRunScript(_ id: UUID?) {
+    guard advanceInputPanel(.selectScript) != nil else { return }
+    settings.script.autoRunScriptId = id
+  }
+
+  @discardableResult
+  public func changeRecognition(_ change: InputPanelState.RecognitionChange) -> Bool {
+    guard advanceInputPanel(.changeRecognition) != nil else { return false }
+    switch change {
+    case .enabled(let enabled): settings.voiceInput.isVoiceInputEnabled = enabled
+    case .language(let locale): settings.voiceInput.speechAnalyzerLocale = locale
+    }
+    return true
   }
 
   public func setInputText(_ text: String) {

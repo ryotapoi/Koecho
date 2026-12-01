@@ -1,7 +1,9 @@
 import AppKit
 import KoechoCore
+import KoechoPlatform
 
 final class VoiceInputTextView: NSTextView, TextViewOperating {
+  var acceptsEdit: ((InputPanelState.Action) -> Bool)?
   var onTextChanged: ((String) -> Void)?
   var onTextCommitted: (() -> Void)?
   var onAddReplacementRule: ((String) -> Void)?
@@ -49,8 +51,10 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   /// Commits an active IME composition before an operation that may discard it.
   func commitMarkedTextIfNeeded() {
     guard hasMarkedText() else { return }
-    unmarkText()
-    inputContext?.discardMarkedText()
+    suppressCallbacks {
+      unmarkText()
+      inputContext?.discardMarkedText()
+    }
   }
 
   func replaceText(_ text: String) {
@@ -399,7 +403,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-    guard isEditable else { return }
+    guard isEditable, acceptsEdit?(.markJapanese) != false else { return }
     resetCaretReplacementPreview()
     super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
   }
@@ -498,7 +502,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool
   {
-    guard isEditable || isSuppressingCallbacks else { return false }
+    if !isSuppressingCallbacks {
+      guard isEditable else { return false }
+      let deletesSpeech = replacementString?.isEmpty == true && containsSpeech(in: affectedCharRange)
+      guard acceptsEdit?(deletesSpeech ? .deleteSpeech : .edit) != false else { return false }
+    }
     resetCaretReplacementPreview()
     // Finalize volatile text before keyboard input so it becomes confirmed text.
     if let range = volatileRange, !isSuppressingCallbacks {
@@ -516,6 +524,12 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     return isAllowed
   }
 
+  private func containsSpeech(in range: NSRange) -> Bool {
+    if let volatileRange { return NSIntersectionRange(volatileRange, range).length > 0 }
+    if case .local(let preview) = finalizedVoicePreview { return preview.affectsVoice(range) }
+    return false
+  }
+
   override func didChangeText() {
     clearReplacementPreviews()
     super.didChangeText()
@@ -524,9 +538,9 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override func insertText(_ string: Any, replacementRange: NSRange) {
-    guard isEditable else { return }
+    guard isEditable || isSuppressingCallbacks else { return }
     super.insertText(string, replacementRange: replacementRange)
-    onTextCommitted?()
+    if !isSuppressingCallbacks { onTextCommitted?() }
   }
 
   // MARK: - Cursor movement

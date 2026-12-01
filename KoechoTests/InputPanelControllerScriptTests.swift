@@ -53,8 +53,9 @@ extension InputPanelControllerTests {
     let ctx = makeController()
 
     ctx.controller.showPanel()
-    ctx.appState.isRunningScript = true
-    ctx.appState.promptScript = Script(name: "Test", scriptPath: "/tmp/test.sh")
+    let script = Script(name: "Test", scriptPath: "/tmp/test.sh", requiresPrompt: true)
+    ctx.appState.advanceInputPanel(.showPrompt(script))
+    beginTestManualScript(in: ctx.appState, script: script)
     ctx.appState.promptText = "prompt"
     ctx.appState.offerScriptUndo(restoring: "before")
 
@@ -110,7 +111,7 @@ extension InputPanelControllerTests {
 
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
-    ctx.appState.isRunningScript = true
+    beginTestManualScript(in: ctx.appState)
 
     await ctx.controller.confirm()?.value
 
@@ -302,6 +303,45 @@ extension InputPanelControllerTests {
     #expect(ctx.historyStore.entries.isEmpty)
   }
 
+  @Test func manualScriptWaitsForAnExistingRecognitionStop() async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = ShortcutKey(modifiers: [.command, .shift], character: "c")
+    let script = Script(name: "Uppercase", scriptPath: "tr a-z A-Z", shortcutKey: shortcut)
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("body", replacementRange: NSRange(location: 0, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    engine.onStop = {
+      for await _ in release.stream { break }
+    }
+    let disable = Task.immediate { @MainActor in await ctx.controller.toggleVoiceInput() }
+    try #require(engine.stopCallCount == 1)
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    let manual = try #require(ctx.controller.shortcutScriptTask)
+    for _ in 0..<100 where !ctx.appState.isRunningScript { await Task.yield() }
+    try #require(ctx.appState.isRunningScript)
+    #expect(!view.isEditable)
+    #expect(engine.stopCallCount == 1)
+    engine.delegate?.voiceInput(didFinalize: "stale")
+    #expect(ctx.appState.inputText == "body draft")
+
+    release.continuation.finish()
+    await disable.value
+    await manual.value
+
+    #expect(ctx.appState.inputText == "BODY DRAFT")
+    #expect(view.finalizedString == "BODY DRAFT")
+    #expect(view.isEditable)
+    #expect(!ctx.appState.isRunningScript)
+  }
+
   @Test func manualResultIsInRealEditorBeforeFirstResumedFinalization() async throws {
     let ctx = makeController()
     let key = ShortcutKey(modifiers: [.control], character: "s")
@@ -466,11 +506,11 @@ extension InputPanelControllerTests {
     await ctx.controller.confirm()?.value
 
     let expected = switch preview {
-    case .deleted, .deletedAfterSelection: "before|after"
+    case .deleted, .deletedAfterSelection, .deletedThenRepeated: "before|after"
     case .noFinal, .previewWithoutFinalBeforeEmptyUtterance: "before|wholeafter"
     case .previewWithoutFinalBeforeNewUtterance: "before|whole nextafter"
-    case .locallyFinalized: "updated|replacementafter"
-    case .locallyFinalizedWithUnicodeReplacement: "éupdated|replacementafter"
+    case .locallyFinalized: "updated|wholeafter"
+    case .locallyFinalizedWithUnicodeReplacement: "éupdated|wholeafter"
     default: "before|replacementafter"
     }
     #expect(ctx.paster.pastedTexts == ["processed: \(expected)"])
@@ -507,7 +547,7 @@ extension InputPanelControllerTests {
   }
 
   @Test(arguments: PreviewReplacement.allCases)
-  func autoRunFinalSpeechPrecedesPreviewReplacement(replacement: PreviewReplacement) async throws {
+  func autoRunKeepsReplacementOfLocallyFinalizedSpeech(replacement: PreviewReplacement) async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
     let script = Script(name: "Prefix", scriptPath: "printf 'processed: '; cat")
@@ -586,15 +626,15 @@ extension InputPanelControllerTests {
     await ctx.controller.confirm()?.value
 
     let expected = switch replacement {
-    case .insideSpeech: "updated|entire phraseafter"
-    case .acrossBoundary: "updated|whole! phraseafter"
-    case .acrossBoundaryChangesAdjacentText, .lookaround: "updated|whole phraseafter"
+    case .insideSpeech, .noFinal: "updated|entireafter"
+    case .acrossBoundary: "updated|whole!!!after"
+    case .acrossBoundaryChangesAdjacentText: "preview"
+    case .lookaround: "updated|wholeinterim"
     case .thenDeleted: "updated|after"
-    case .noFinal: "updated|entireafter"
     case .unrelatedAnchoredRule, .unrelatedAfterPunctuationAdjustment:
-      "!\(displayedBangPrefix)before\(separator)whole phraseafter"
-    case .unrelatedAnchoredRuleAfterTyping: "Zupdated|whole phraseafter"
-    case .autoRemovedPreviewBeforeTyping: "updated|@ phraseafter"
+      "!\(displayedBangPrefix)before\(separator)wholeafter"
+    case .unrelatedAnchoredRuleAfterTyping: "Zupdated|wholeafter"
+    case .autoRemovedPreviewBeforeTyping: "updated|@after"
     }
     #expect(ctx.paster.pastedTexts == ["processed: \(expected)"])
   }
