@@ -24,15 +24,15 @@ struct KoechoToolbarButtonStyle: ButtonStyle {
   }
 
   private var foregroundStyle: Color {
+    if !isEnabled { return .secondary }
     if isPrimary { return Color(nsColor: .windowBackgroundColor) }
     if isSelected { return Color(nsColor: .windowBackgroundColor) }
-    if !isEnabled { return .secondary }
     if isEmphasized { return .primary }
     return .secondary
   }
 
   private var borderStyle: Color {
-    if isPrimary || isSelected { return .clear }
+    if isEnabled && (isPrimary || isSelected) { return .clear }
     if isEmphasized && isEnabled { return Color.primary.opacity(0.10) }
     return Color.primary.opacity(0.08)
   }
@@ -45,17 +45,17 @@ struct KoechoToolbarButtonStyle: ButtonStyle {
   }
 
   private var shadowColor: Color {
-    if isPrimary { return .black.opacity(0.18) }
+    if isEnabled && isPrimary { return .black.opacity(0.18) }
     if isEmphasized && isEnabled { return .clear }
     return .black.opacity(0.04)
   }
 
   private func backgroundStyle(configuration: Configuration) -> Color {
-    if isPrimary || isSelected {
-      return configuration.isPressed ? Color.primary.opacity(0.72) : Color.primary.opacity(0.88)
-    }
     if !isEnabled {
       return configuration.isPressed ? Color.primary.opacity(0.07) : Color.primary.opacity(0.05)
+    }
+    if isPrimary || isSelected {
+      return configuration.isPressed ? Color.primary.opacity(0.72) : Color.primary.opacity(0.88)
     }
     if isEmphasized {
       return configuration.isPressed
@@ -77,5 +77,20 @@ extension ButtonStyle where Self == KoechoToolbarButtonStyle {
       isPrimary: isPrimary,
       isSelected: isSelected
     )
+  }
+}
+
+extension View {
+  func toolbarProgress(isShowing: Bool) -> some View {
+    opacity(isShowing ? 0 : 1)
+      .overlay {
+        if isShowing {
+          Image(systemName: "progress.indicator")
+            .imageScale(.small)
+            .fixedSize()
+            .symbolEffect(.rotate.wholeSymbol, options: .repeating)
+            .accessibilityHidden(true)
+        }
+      }
   }
 }

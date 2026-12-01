@@ -22,6 +22,8 @@ struct PromptInputView: View {
   }
 
   var body: some View {
+    let isBusy = isRunningScript || isProcessingConfirmation()
+
     VStack(alignment: .leading, spacing: 8) {
       Label {
         Text(ScriptPresentation.identification(for: promptScript))
@@ -49,10 +51,11 @@ struct PromptInputView: View {
             Text("Run")
           } icon: {
             Image(systemName: "play.fill")
+              .toolbarProgress(isShowing: isBusy)
           }
         }
         .buttonStyle(.koechoToolbar(isPrimary: true))
-        .disabled(isRunningScript || isProcessingConfirmation())
+        .disabled(isBusy)
 
         Button {
           onCancelPrompt()
@@ -110,21 +113,30 @@ struct PromptInputView: View {
     .frame(width: 320)
 }
 
-#Preview("Running") {
+#Preview("Run states") {
   struct Wrapper: View {
     @FocusState var isFocused: Bool
+    let isRunningScript: Bool
+    let isConfirming: Bool
+
     var body: some View {
       PromptInputView(
         promptText: .constant("箇条書きにして"),
         volatilePromptText: .constant(""),
         promptScript: Script(name: "AI Rewrite", scriptPath: "ai.sh"),
-        isRunningScript: true,
+        isRunningScript: isRunningScript,
+        isProcessingConfirmation: { isConfirming },
         onExecuteScript: { _ in },
         onCancelPrompt: {},
         isFocused: $isFocused
       )
     }
   }
-  return Wrapper()
-    .frame(width: 320)
+  return VStack(spacing: 8) {
+    Wrapper(isRunningScript: false, isConfirming: false)
+    Wrapper(isRunningScript: true, isConfirming: false)
+    Wrapper(isRunningScript: false, isConfirming: true)
+    Wrapper(isRunningScript: true, isConfirming: true)
+  }
+  .frame(width: 320)
 }

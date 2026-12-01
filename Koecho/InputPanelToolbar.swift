@@ -28,6 +28,8 @@ struct InputPanelToolbar: View {
   }
 
   var body: some View {
+    let isConfirming = isProcessingConfirmation()
+
     ScrollView(.horizontal) {
       HStack(spacing: 8) {
         HStack(spacing: 2) {
@@ -57,6 +59,7 @@ struct InputPanelToolbar: View {
           HStack(spacing: 8) {
             Text(hotkeyConfig.modifierBadge)
               .font(.caption.bold())
+              .toolbarProgress(isShowing: isConfirming)
             Text("Confirm")
               .font(.caption.bold())
           }
@@ -64,7 +67,7 @@ struct InputPanelToolbar: View {
         .accessibilityLabel(Text("Confirm"))
         .buttonStyle(.koechoToolbar(isPrimary: !hasPromptScript))
         .keyboardShortcut(.return, modifiers: .command)
-        .disabled(isRunningScript || isProcessingConfirmation())
+        .disabled(isRunningScript || isConfirming)
       }
       .frame(minWidth: max(0, availableWidth - 24))
       .fixedSize(horizontal: true, vertical: false)
@@ -265,22 +268,38 @@ extension HotkeyConfig {
   .frame(width: 560, height: 40)
 }
 
-#Preview("Running Script") {
+#Preview("Confirm states") {
   let defaults = UserDefaults(suiteName: "preview-toolbar-running")!
   let scriptSettings = ScriptSettings(defaults: defaults)
-  return InputPanelToolbar(
-    availableWidth: 350,
-    isVoiceInputEnabled: false,
-    scriptSettings: scriptSettings,
-    isRunningScript: true,
-    hasPromptScript: false,
-    canUndoScript: false,
-    hotkeyConfig: .default,
-    onSwitchEngine: {},
-    onUndoScript: {},
-    onConfirm: {}
-  )
-  .frame(width: 350, height: 40)
+  let states = [
+    (isRunningScript: false, isConfirming: false),
+    (isRunningScript: true, isConfirming: false),
+    (isRunningScript: false, isConfirming: true),
+    (isRunningScript: true, isConfirming: true),
+  ]
+  return HStack(spacing: 0) {
+    ForEach([ModifierKey.fn, .command], id: \.self) { modifier in
+      VStack(spacing: 0) {
+        ForEach(states.indices, id: \.self) { index in
+          let state = states[index]
+          InputPanelToolbar(
+            availableWidth: 350,
+            isVoiceInputEnabled: false,
+            scriptSettings: scriptSettings,
+            isRunningScript: state.isRunningScript,
+            isProcessingConfirmation: { state.isConfirming },
+            hasPromptScript: false,
+            canUndoScript: false,
+            hotkeyConfig: HotkeyConfig(modifierKey: modifier, side: .left, tapMode: .singleToggle),
+            onSwitchEngine: {},
+            onUndoScript: {},
+            onConfirm: {}
+          )
+        }
+      }
+      .frame(width: 350)
+    }
+  }
 }
 
 #Preview("Dark") {
