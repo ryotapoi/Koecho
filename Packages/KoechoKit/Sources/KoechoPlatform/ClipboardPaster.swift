@@ -15,6 +15,7 @@ public nonisolated enum ClipboardPasterError: Error, Equatable {
   case accessibilityNotTrusted
   case failedToCreateCGEvent
   case targetAppTerminated
+  case targetAppNotFrontmost
 }
 
 public nonisolated struct PasteboardItem: Sendable {
@@ -31,6 +32,7 @@ public nonisolated struct PasteboardItem: Sendable {
 @MainActor
 protocol ClipboardPasteTarget {
   var isTerminated: Bool { get }
+  var isFrontmost: Bool { get }
   var localizedName: String? { get }
 
   func activate()
@@ -40,6 +42,7 @@ private struct RunningApplicationPasteTarget: ClipboardPasteTarget {
   let application: NSRunningApplication
 
   var isTerminated: Bool { application.isTerminated }
+  var isFrontmost: Bool { NSWorkspace.shared.frontmostApplication == application }
   var localizedName: String? { application.localizedName }
 
   func activate() {
@@ -135,7 +138,7 @@ public final class ClipboardPaster: Pasting {
 
     target.activate()
     logger.debug(
-      "Activated target app: \(target.localizedName ?? "unknown", privacy: .public)")
+      "Requested activation of target app: \(target.localizedName ?? "unknown", privacy: .public)")
 
     // CancellationError here is safe: clipboard is set but paste won't fire,
     // and the caller's catch block will call restoreClipboard().
@@ -144,6 +147,10 @@ public final class ClipboardPaster: Pasting {
     guard !target.isTerminated else {
       logger.error("Target application terminated while waiting to paste")
       throw ClipboardPasterError.targetAppTerminated
+    }
+    guard target.isFrontmost else {
+      logger.error("Target application is not frontmost")
+      throw ClipboardPasterError.targetAppNotFrontmost
     }
     try cgEventClient.simulatePaste()
 

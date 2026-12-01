@@ -395,6 +395,16 @@
         }
       }
     },
+    "Could not confirm that the paste target application is in front." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼り付け先のアプリが最前面にあることを確認できませんでした。"
+          }
+        }
+      }
+    },
     "Custom" : {
       "localizations" : {
         "ja" : {

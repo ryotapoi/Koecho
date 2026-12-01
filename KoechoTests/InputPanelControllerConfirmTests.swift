@@ -970,6 +970,7 @@ extension InputPanelControllerTests {
 
   @Test(arguments: [
     ClipboardPasterError.accessibilityNotTrusted, .failedToCreateCGEvent, .targetAppTerminated,
+    .targetAppNotFrontmost,
   ])
   func pasteFailureRestoresScriptInputAndAllowsRetry(error: ClipboardPasterError) async throws {
     let inputs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1018,6 +1019,7 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "draft!")
     #expect(textView.string == "draft!")
     #expect(textView.isEditable)
+    #expect(paster.pastedTexts.isEmpty)
     #expect(ctx.historyStore.entries.isEmpty)
     #expect(ctx.appState.lastContent == ">draft!")
     #expect(paster.restoreClipboardCallCount == 1)
@@ -1031,6 +1033,8 @@ extension InputPanelControllerTests {
       String(localized: "Failed to simulate paste keystroke.")
     case .targetAppTerminated:
       String(localized: "Paste target application has been terminated.")
+    case .targetAppNotFrontmost:
+      String(localized: "Could not confirm that the paste target application is in front.")
     }
     #expect(ctx.appState.errorMessage == errorMessage)
 

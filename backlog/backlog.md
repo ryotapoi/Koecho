@@ -75,11 +75,9 @@
 
   キー入力やカーソル移動で途中表示を本文に取り込むと、その時点の認識セッションからの途中結果と確定結果を捨てる。編集中とパネル確定の停止待ちの両方で本文を保持し、再生成後の認識器から届く結果は、同じ文字列でも新しい入力として入る。再生成中に取り込む場合は、その再生成を取りやめ、取り込み後の再生成を始める。[セッションの記録と結果の判定](../Koecho/VoiceInputCoordinator.swift#L214) [再生成中の取り込みと旧結果のテスト](../KoechoTests/VoiceInputCoordinatorTests.swift#L436) [確定待ちのテスト](../KoechoTests/InputPanelControllerScriptTests.swift#L550)
 
-- [ ] 前面のアプリが貼り付け先でなければ ⌘V を送らない
+- [x] 前面のアプリが貼り付け先でなければ ⌘V を送らない
 
-  現行の貼り付け処理は、前面化を要求し、100 ms 待って、宛先アプリが終了していなければ ⌘V を送る。前面化が拒まれた場合や、待っている間に別アプリが前面になった場合も送信に進む。送信前の宛先終了など、貼り付けがエラーを返した場合には、既存の復帰処理が加工前の本文とエラーをパネルに戻す。[前面化と送信](../Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift#L136) [失敗時の復帰](../Koecho/InputPanelController.swift#L241) [復帰と再確定のテスト](../KoechoTests/InputPanelControllerConfirmTests.swift#L974)
-
-  [モデルで決めたとおり](../specs/input-panel/InputPanel.tla#L425)、⌘V の直前に宛先が前面かを確認する。前面化の拒否と、前面化後のアプリ切替をそれぞれモックで起こし、⌘V と履歴記録が行われず、加工前の本文とエラーが同じパネルに戻ることを確かめる。
+  ⌘V を送る直前に、確定時に選んだ宛先が前面にあることを確認する。前面化の拒否と待機中のアプリ切替をモックで再現し、どちらもキーを送らず貼り付けエラーを返すことを確かめた。履歴を増やさず、加工前の本文とエラーを同じ入力パネルに戻して再確定できることをアプリのテストで確認した。[前面の確認と送信](../Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift#L151) [前面化の拒否](../Packages/KoechoKit/Tests/KoechoPlatformTests/ClipboardPasterTests.swift#L250) [待機中の切替](../Packages/KoechoKit/Tests/KoechoPlatformTests/ClipboardPasterTests.swift#L264) [復帰と再確定](../KoechoTests/InputPanelControllerConfirmTests.swift#L975)
 
 - [ ] Settings で音声や言語を変えたときの、開いているパネルの動きをそろえる
 

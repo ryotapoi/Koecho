@@ -528,6 +528,8 @@ final class InputPanelController {
       )
     case ClipboardPasterError.targetAppTerminated:
       String(localized: "Paste target application has been terminated.")
+    case ClipboardPasterError.targetAppNotFrontmost:
+      String(localized: "Could not confirm that the paste target application is in front.")
     case ClipboardPasterError.failedToCreateCGEvent:
       String(localized: "Failed to simulate paste keystroke.")
     default:

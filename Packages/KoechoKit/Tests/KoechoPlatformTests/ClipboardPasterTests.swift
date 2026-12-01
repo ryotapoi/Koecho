@@ -21,11 +21,14 @@ private final class MockCGEventClient: CGEventClient, @unchecked Sendable {
 
 private final class MockClipboardPasteTarget: ClipboardPasteTarget {
   var isTerminated = false
+  var isFrontmost = false
+  var acceptsActivation = true
   var localizedName: String? = "Test Target"
   var activateCallCount = 0
 
   func activate() {
     activateCallCount += 1
+    if acceptsActivation { isFrontmost = true }
   }
 }
 
@@ -244,6 +247,39 @@ struct ClipboardPasterTests {
     #expect(target.activateCallCount == 0)
   }
 
+  @Test func clipboardPasterDoesNotSendWhenActivationIsRefused() async {
+    let client = MockCGEventClient()
+    let paster = ClipboardPaster(cgEventClient: client)
+    let target = MockClipboardPasteTarget()
+    target.acceptsActivation = false
+    defer { paster.restoreClipboard() }
+
+    await #expect(throws: ClipboardPasterError.targetAppNotFrontmost) {
+      try await paster.paste(text: "test", to: target, using: makeTestPasteboard(), pasteDelay: 0.1)
+    }
+    #expect(target.activateCallCount == 1)
+    #expect(client.simulatePasteCallCount == 0)
+  }
+
+  @Test func clipboardPasterDoesNotSendAfterFocusChanges() async {
+    let client = MockCGEventClient()
+    let paster = ClipboardPaster(cgEventClient: client)
+    let target = MockClipboardPasteTarget()
+    let pasteboard = makeTestPasteboard()
+    defer { paster.restoreClipboard() }
+
+    let paste = Task.immediate { @MainActor in
+      try await paster.paste(text: "test", to: target, using: pasteboard, pasteDelay: 0.1)
+    }
+    #expect(target.isFrontmost)
+    target.isFrontmost = false
+
+    await #expect(throws: ClipboardPasterError.targetAppNotFrontmost) {
+      try await paste.value
+    }
+    #expect(client.simulatePasteCallCount == 0)
+  }
+
   @Test func clipboardPasterTargetTerminatingAfterActivationPreventsSending() async {
     let client = MockCGEventClient()
     let paster = ClipboardPaster(cgEventClient: client)
@@ -258,6 +294,7 @@ struct ClipboardPasterTests {
     #expect(target.activateCallCount == 1)
     #expect(client.simulatePasteCallCount == 0)
     target.isTerminated = true
+    target.isFrontmost = false
 
     await #expect(throws: ClipboardPasterError.targetAppTerminated) {
       try await paste.value
