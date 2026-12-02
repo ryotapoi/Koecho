@@ -243,7 +243,11 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       }
     case .editing:
       let target = currentVoiceTarget
-      guard recognition.acceptsFinal(from: sessionID) else { return }
+      guard recognition.acceptsFinal(from: sessionID) else {
+        logger.notice(
+          "Discarded final result while waiting for recognizer restart (length: \(text.count, privacy: .public))")
+        return
+      }
       if target == .textEditor { recognition.transition(.receiveFinal(sessionID)) }
       let deletedSwitchPreview = recognition.stop != nil && textView?.hasDeletedVoicePreview == true
       discardPendingSpeech()
@@ -275,7 +279,11 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       return
     }
 
-    guard recognition.transition(.receivePreview) else { return }
+    guard recognition.transition(.receivePreview) else {
+      logger.notice(
+        "Discarded preview result while waiting for recognizer restart (length: \(text.count, privacy: .public))")
+      return
+    }
     if !text.isEmpty, pendingSpeechTarget == nil { pendingSpeechTarget = target }
 
     switch target {

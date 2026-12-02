@@ -500,7 +500,15 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
     isRestarting = true
     defer { if self.owner == owner { isRestarting = false } }
-    logger.info("Restarting transcriber to clear segment buffer")
+    let startedAt = ContinuousClock.now
+    var outcome = "interrupted"
+    defer {
+      let elapsedMilliseconds = Int((ContinuousClock.now - startedAt) / .milliseconds(1))
+      logger.notice(
+        "Transcriber restart finished: \(outcome, privacy: .public) after \(elapsedMilliseconds, privacy: .public) ms"
+      )
+    }
+    logger.notice("Transcriber restart started")
 
     if let audioEngine {
       removeAudioTap(from: audioEngine)
@@ -521,9 +529,13 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       await startCapture(
         transcriber: makeTranscriber(preset: Self.defaultPreset),
         owner: owner
-      ), canStart(owner: owner)
-    else { return false }
-    logger.info("Transcriber restarted")
+      )
+    else {
+      if case .restartPreparationFailed = state { outcome = "capture failed" }
+      return false
+    }
+    guard canStart(owner: owner) else { return false }
+    outcome = "restarted"
     return true
   }
 
