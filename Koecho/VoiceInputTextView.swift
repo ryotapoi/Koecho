@@ -47,6 +47,15 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
   }
 
+  func synchronizeFromModel(text: String, isEditable: Bool) {
+    // AppKit can clear its mark before finishing the text change and reenter SwiftUI during it.
+    guard !isSuppressingCallbacks else { return }
+    if string != text, !hasMarkedText(), volatileRange == nil {
+      replaceText(text)
+    }
+    self.isEditable = isEditable
+  }
+
   // MARK: - TextViewOperating
 
   /// Commits an active IME composition before an operation that may discard it.
@@ -396,8 +405,15 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override var isEditable: Bool {
-    didSet {
-      if !isEditable {
+    get { super.isEditable }
+    set {
+      guard newValue != super.isEditable else { return }
+      if !newValue {
+        // AppKit otherwise clears the mark by asking to edit after the panel has locked.
+        commitMarkedTextIfNeeded()
+      }
+      super.isEditable = newValue
+      if !newValue {
         resetCaretReplacementPreview()
       }
     }

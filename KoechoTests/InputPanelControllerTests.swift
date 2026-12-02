@@ -19,6 +19,79 @@ import Testing
 struct InputPanelControllerTests {
   // MARK: - Show / Cancel lifecycle
 
+  @Test func swiftUIRefreshPreservesActiveJapaneseComposition() throws {
+    var editorUpdates = 0
+    var editorTextView: VoiceInputTextView?
+    var editor = VoiceInputTextEditor(
+      text: "本文", isDisabled: false, replacementRules: [], isAutoReplacementEnabled: false,
+      onRefreshReplacementCandidates: { editorUpdates += 1 }, onTextChanged: { _ in },
+      onTextCommitted: {}, onAddReplacementRule: { _ in }, onViewCreated: { editorTextView = $0 })
+    let host = NSHostingView(rootView: editor)
+    host.frame = NSRect(x: 0, y: 0, width: 320, height: 180)
+    host.layoutSubtreeIfNeeded()
+    let view = try #require(editorTextView)
+    try #require(view.isEditable)
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: 2, length: 0))
+    try #require(view.hasMarkedText())
+    let updatesBeforeComposition = editorUpdates
+
+    editor.isAutoReplacementEnabled = true
+    host.rootView = editor
+    host.layoutSubtreeIfNeeded()
+
+    try #require(editorUpdates > updatesBeforeComposition)
+    #expect(editorTextView === view)
+    #expect(view.isEditable)
+    #expect(view.hasMarkedText())
+    #expect(view.string == "本文かな")
+    view.setMarkedText(
+      "仮名", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    view.unmarkText()
+    #expect(view.string == "本文仮名")
+  }
+
+  @Test func swiftUIRefreshDuringJapaneseCommitPreservesAcceptedText() throws {
+    var editorTextView: VoiceInputTextView?
+    var editor = VoiceInputTextEditor(
+      text: "", isDisabled: false, replacementRules: [], isAutoReplacementEnabled: false,
+      onRefreshReplacementCandidates: {}, onTextChanged: { _ in },
+      onTextCommitted: {}, onAddReplacementRule: { _ in }, onViewCreated: { editorTextView = $0 })
+    let host = NSHostingView(rootView: editor)
+    host.frame = NSRect(x: 0, y: 0, width: 320, height: 180)
+    host.layoutSubtreeIfNeeded()
+    let view = try #require(editorTextView)
+    view.setMarkedText(
+      "アイ", selectedRange: NSRange(location: 0, length: 2),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    try #require(view.hasMarkedText())
+    view.acceptsEdit = { _ in false }
+
+    var refreshedDuringCommit = false
+    view.onDisplayTextChanged = {
+      guard !refreshedDuringCommit, !view.hasMarkedText() else { return }
+      refreshedDuringCommit = true
+      editor.isDisabled = true
+      host.rootView = editor
+      host.layoutSubtreeIfNeeded()
+      #expect(view.isEditable)
+    }
+    defer { view.onDisplayTextChanged = nil }
+
+    view.commitMarkedTextIfNeeded()
+
+    #expect(refreshedDuringCommit)
+    #expect(!view.hasMarkedText())
+    #expect(view.string == "アイ")
+    editor.text = "アイ"
+    host.rootView = editor
+    host.layoutSubtreeIfNeeded()
+    #expect(!view.isEditable)
+    #expect(view.string == "アイ")
+  }
+
   @Test func minimumFrameRemainsReachableWithHostedContent() async throws {
     let ctx = makeController()
     let panel = ctx.controller.panel
@@ -85,12 +158,31 @@ struct InputPanelControllerTests {
     let displayed = view.string
     #expect(displayed.contains(" voice"))
     #expect(displayed.contains("変換中"))
+    let acceptsEdit = try #require(view.acceptsEdit)
+    var refusedEditsWhileClosing = 0
+    view.acceptsEdit = { action in
+      let accepted = acceptsEdit(action)
+      if case .edit = action, !accepted, view.isEditable, view.hasMarkedText() {
+        refusedEditsWhileClosing += 1
+        // Let AppKit unwind instead of overflowing if it keeps retrying the same marked range.
+        return refusedEditsWhileClosing >= 3
+      }
+      return accepted
+    }
+    defer { view.acceptsEdit = acceptsEdit }
     if closeButton { ctx.controller.panel.close() } else { ctx.controller.panel.onEscape?() }
+    ctx.controller.panel.contentView?.layoutSubtreeIfNeeded()
+    #expect(refusedEditsWhileClosing == 0)
+    #expect(!view.isEditable)
+    #expect(!view.hasMarkedText())
     #expect(!ctx.appState.isInputPanelVisible)
     #expect(ctx.appState.lastContent == displayed)
     #expect(ctx.historyStore.entries.isEmpty)
     ctx.controller.showPanel()
     await Task.yield()
+    #expect(view.isEditable)
+    #expect(!view.hasMarkedText())
+    #expect(view.string.isEmpty)
     #expect(ctx.appState.lastContent == displayed)
     ctx.appState.setInputText("stale state must not replace empty editor")
     view.replaceText("")

@@ -303,6 +303,57 @@ extension InputPanelControllerTests {
     #expect(ctx.historyStore.entries.isEmpty)
   }
 
+  @Test func manualScriptLocksEditorWithAnActiveJapaneseComposition() async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = ShortcutKey(modifiers: [.command, .shift], character: "c")
+    let script = Script(name: "Uppercase", scriptPath: "tr a-z A-Z", shortcutKey: shortcut)
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("body", replacementRange: NSRange(location: 0, length: 0))
+    view.setMarkedText(
+      "変換中", selectedRange: NSRange(location: 3, length: 0),
+      replacementRange: NSRange(location: 4, length: 0))
+    try #require(view.hasMarkedText())
+    try #require(view.isEditable)
+
+    let finishStop = AsyncStream<Void>.makeStream()
+    defer { finishStop.continuation.finish() }
+    engine.onStop = { for await _ in finishStop.stream { break } }
+    let acceptsEdit = try #require(view.acceptsEdit)
+    var refusedEditsWhileLocking = 0
+    view.acceptsEdit = { action in
+      let accepted = acceptsEdit(action)
+      if case .edit = action, !accepted, view.isEditable, view.hasMarkedText() {
+        refusedEditsWhileLocking += 1
+        // Let AppKit unwind instead of overflowing if it keeps retrying the same marked range.
+        return refusedEditsWhileLocking >= 3
+      }
+      return accepted
+    }
+    defer { view.acceptsEdit = acceptsEdit }
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    let manual = try #require(ctx.controller.shortcutScriptTask)
+    for _ in 0..<100 where engine.state != .stopping { await Task.yield() }
+    try #require(engine.state == .stopping)
+    #expect(refusedEditsWhileLocking == 0)
+    #expect(!view.isEditable)
+    #expect(!view.hasMarkedText())
+    #expect(ctx.appState.inputText == "body変換中")
+    view.insertText("追加", replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(view.string == "body変換中")
+
+    finishStop.continuation.finish()
+    await manual.value
+    #expect(view.isEditable)
+    #expect(view.string == "BODY変換中")
+    #expect(ctx.appState.inputText == "BODY変換中")
+    #expect(ctx.appState.scriptUndoText == "body変換中")
+  }
+
   @Test func manualScriptWaitsForAnExistingRecognitionStop() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
