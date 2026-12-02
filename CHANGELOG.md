@@ -4,6 +4,19 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.1.2 — 2026-12-02
+
+### Bug Fixes
+
+- Fixed a crash while converting Japanese text in the input panel. Candidate selection now continues, confirmed characters are entered once, and text from a canceled input no longer mixes into the next one.
+- Changing voice input or the recognition language in Settings now takes effect in the open input panel, the same as changing it from the panel.
+- If restarting the recognizer fails while you are typing, the panel keeps your text and shows an error. Typing again or turning voice input off and on resumes voice input.
+- Voice input is no longer accepted while a manual script is stopping speech or running: toggling voice, switching language, and choosing an automatic script are ignored until it finishes.
+- Speech you deleted from the panel, or that was already merged into the text by typing or moving the cursor, no longer comes back when the recognizer delivers its final result.
+- Before pasting, Koecho now checks that the paste target app is frontmost. If it is not, the text and an error return to the panel instead of being pasted elsewhere.
+- Disabled panel buttons now look disabled. While a manual script runs or a confirmation is in progress, the Run and Confirm buttons show a progress indicator.
+- Recognizer restarts and discarded speech results are now recorded in the logs as notices (no spoken text), to help investigate temporary loss of voice input.
+
 ## 2.1.1 — 2026-11-30
 
 ### Bug Fixes
