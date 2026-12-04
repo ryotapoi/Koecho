@@ -166,6 +166,57 @@ def check_app(summary):
             and not summary.get('testFailures'))
 
 
+def history_ui_tests(build_command, evidence, timeout):
+    bundle_identifier = 'com.ryotapoi.Koecho.HistoryUITest'
+    selection = ['-only-testing:KoechoUITests/HistoryLoadProtectionUITests',
+                 '-parallel-testing-enabled', 'NO']
+    products = evidence / 'products'
+    build_evidence = evidence / 'build'
+    build_evidence.mkdir()
+    build = run_logged([*build_command, *selection, f'PRODUCT_BUNDLE_IDENTIFIER={bundle_identifier}',
+                        f'SYMROOT={products}', 'build-for-testing'], build_evidence, timeout)
+    result = {'build': build, 'success': False}
+    if not build['success']:
+        return result
+
+    try:
+        [run] = products.glob('*.xctestrun')
+        configuration = plistlib.loads(run.read_bytes())
+        [target] = [target for config in configuration['TestConfigurations']
+                    for target in config['TestTargets'] if target['BlueprintName'] == 'KoechoUITests']
+        app = Path(target['UITargetAppPath'].replace('__TESTROOT__', str(run.parent))).resolve()
+        if (not app.is_relative_to(products)
+                or target['TestHostBundleIdentifier'] != f'{bundle_identifier}.xctrunner'
+                or plistlib.loads((app / 'Contents/Info.plist').read_bytes())['CFBundleIdentifier']
+                != bundle_identifier):
+            raise RuntimeError('The UI test target does not use the isolated app and runner')
+        subprocess.run(['codesign', '--verify', f'-R=identifier "{bundle_identifier}"', str(app)],
+                       capture_output=True, text=True, check=True, timeout=30)
+        result['app'] = {'path': str(app), 'bundle_identifier': bundle_identifier}
+
+        installed = '/Applications/Koecho.app/Contents/MacOS/Koecho'
+        result['installed_before'] = {pid: p for pid, p in processes().items()
+                                      if p['command'] == installed}
+        bundle = evidence / 'tests.xcresult'
+        command = ['xcrun', 'xcodebuild', '-xctestrun', str(run), '-destination', 'platform=macOS',
+                   *selection, '-resultBundlePath', str(bundle), '-test-timeouts-enabled', 'YES',
+                   '-default-test-execution-time-allowance', '60', 'test-without-building']
+        environment = dict(os.environ, TEST_RUNNER_KOECHO_HISTORY_UI_TEST_APP_PATH=str(app))
+        result['test'] = run_logged(command, evidence, timeout, owned_path=products, environment=environment)
+        result['installed_after'] = {pid: p for pid, p in processes().items()
+                                     if p['command'] == installed}
+        summary = xcresult(bundle)
+        save(evidence / 'test-summary.json', summary)
+        save(evidence / 'test-details.json', xcresult(bundle, kind='tests'))
+        result['tests'] = summary
+        result['success'] = (result['test']['success'] and check_app(summary)
+                             and summary.get('totalTestCount') == 2
+                             and result['installed_before'] == result['installed_after'])
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        result['result_error'] = str(error)
+    return result
+
+
 def package_summary(path):
     with path.open() as file:
         rows = [json.loads(line) for line in file]
@@ -281,8 +332,9 @@ def check_catalog():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['build', 'strings', 'app-tests', 'app-list', 'package-tests',
-                                         'package-list', 'results', 'log', 'cleanup-hosted-defaults'])
+    parser.add_argument('action', choices=['build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
+                                         'package-tests', 'package-list', 'results', 'log',
+                                         'cleanup-hosted-defaults'])
     parser.add_argument('--record', type=Path, action='append', default=[])
     parser.add_argument('--run')
     parser.add_argument('--only', action='append', default=[])
@@ -333,9 +385,15 @@ def main():
             if ns.filter:
                 command.extend(['--filter', ns.filter])
     else:
+        scheme = 'Koecho History UI' if ns.action == 'history-ui-tests' else 'Koecho'
         command = ['xcrun', 'xcodebuild', '-project', str(ROOT / 'Koecho.xcodeproj'),
-                   '-scheme', 'Koecho', '-configuration', 'Debug', '-destination', 'platform=macOS']
-        if ns.action == 'build':
+                   '-scheme', scheme, '-configuration', 'Debug', '-destination', 'platform=macOS']
+        if ns.action == 'history-ui-tests':
+            result = history_ui_tests(command, evidence, ns.timeout)
+            save(evidence / 'result.json', result)
+            print(json.dumps(result, indent=2))
+            raise SystemExit(0 if result['success'] else 1)
+        elif ns.action == 'build':
             command.append('build')
         else:
             command.extend(['-only-testing:' + t for t in ns.only or ['KoechoTests']])

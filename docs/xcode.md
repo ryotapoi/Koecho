@@ -6,7 +6,7 @@ XcodeBuildMCP は使用しない。通常 build は公式 Xcode MCP の `BuildPr
 
 毎セッション実際の接続を確認する。ツールが列挙されているだけでは接続成功ではない。`XcodeListWorkspaces` が未承認を返す場合は、対象 checkout の `Koecho.xcodeproj` の絶対パスで `XcodeOpenWorkspace` を呼ぶ。返された workspace ID を以後の操作へ渡す。Xcode が求めるエージェント承認は本人が判断する。グローバル登録や他 project を変更しない。
 
-`XcodeListSchemes`、`XcodeListRunDestinations`、`XcodeListTestPlans` で Koecho / My Mac / 対象 plan を確認する。他作業の workspace の scheme・destination を切り替えない。共有 scheme は Debug、App と UI tests を含み、test plan は自動生成される。Package tests は別実行。`RunAllTests` は通常 gate には使わない。
+`XcodeListSchemes`、`XcodeListRunDestinations`、`XcodeListTestPlans` で Koecho / My Mac / 対象 plan を確認する。他作業の workspace の scheme・destination を切り替えない。共有 scheme の Test は Debug の `KoechoTests` を選び、test plan は自動生成される。Package tests は別実行。`RunAllTests` は通常 gate には使わない。
 
 - build: `BuildProject`。成否と `errors` を確認し、続けて `scripts/verify.py strings` を実行する（CLI の `build` は同じ検査を含む）。
 - build log: `GetBuildLog` の severity / pattern / glob で絞る。`totalFound`、`truncated`、`buildIsRunning` を確認し、上限に達した場合は `fullLogPath` の全件ファイルを検索する。
@@ -25,12 +25,15 @@ scripts/verify.py strings
 scripts/verify.py app-list --run app-discovery
 scripts/verify.py app-tests --run app-all
 scripts/verify.py app-tests --run app-focused --only 'KoechoTests/AppStartupSettingsTests/hostedStartupIsolatesSettingsBeforeNormalization()'
+scripts/verify.py history-ui-tests --run history-ui
 scripts/verify.py package-list --run package-discovery
 scripts/verify.py package-tests --run package-all
 scripts/verify.py package-tests --run package-focused --filter VoiceInputSettingsTests
 ```
 
-helper は `xcrun xcodebuild -project <checkout>/Koecho.xcodeproj -scheme Koecho -configuration Debug -destination platform=macOS` を使用する。App tests は `-only-testing:KoechoTests` と `-skip-testing:KoechoUITests`、選択時は発見した ID を使用する。UI tests を変更した場合は対象を明示した別 command として実行・記録する。Package は `xcrun swift test --package-path Packages/KoechoKit` に run ごとの event stream 出力を付ける。`--xunit-output` だけでは Swift Testing の結果を得られない。
+通常の build と App tests は `xcrun xcodebuild -project <checkout>/Koecho.xcodeproj -scheme Koecho -configuration Debug -destination platform=macOS` を使用する。App tests は `-only-testing:KoechoTests` と `-skip-testing:KoechoUITests`、選択時は発見した ID を使用する。UI tests を変更した場合は対象を明示した別 command として実行・記録する。Package は `xcrun swift test --package-path Packages/KoechoKit` に run ごとの event stream 出力を付ける。`--xunit-output` だけでは Swift Testing の結果を得られない。
+
+履歴保護の UI テストは `history-ui-tests` で実行する。このコマンドが `Koecho History UI` scheme を使って run 専用の `products` に `com.ryotapoi.Koecho.HistoryUITest` をビルドする。`.xctestrun` の対象アプリと署名を照合し、そのアプリのパスを XCTest に渡して2件の実行と合格を確認する。実行中はテストが macOS のデスクトップを操作する。`result.json` にビルド・テストのコマンド、結果、通常版の実行状態の前後比較を残す。
 
 既定の command timeout は600秒（`--timeout` で指定）、App の各 test timeout は60秒。新しい process group と run ごとの hosted test 起動記録（PID・開始時刻・command）で残留を識別し、所有する process だけ TERM →5秒→KILL で回収する。共有の DerivedData / `.build` path だけを根拠に process を停止しない。中断・残留を検出した run は、回収できても失敗として記録する。App は xcresult summary、Package は全 event stream から件数・全失敗を保存する。通常 Package gate は両 test target の実行も確認する。終了コード0でも結果欠損、0件、失敗、skip、未完了 run は失敗とする。
 

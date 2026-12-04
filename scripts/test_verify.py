@@ -1,6 +1,7 @@
 """Regression checks for false passes, truncation and owned timeout cleanup."""
 import json
 from pathlib import Path
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -121,6 +122,28 @@ class VerificationTests(unittest.TestCase):
                         {'result': 'Failed'}, {'testFailures': [{'message': 'failure'}]}):
             self.assertFalse(verify.check_app({**valid, **changes}))
         self.assertFalse(verify.check_app({}))
+
+    def test_history_ui_tests_refuse_to_launch_an_app_with_the_regular_identifier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            evidence = Path(directory)
+            products = evidence / 'products'
+            contents = products / 'Debug/Koecho.app/Contents'
+            contents.mkdir(parents=True)
+            (contents / 'Info.plist').write_bytes(plistlib.dumps({
+                'CFBundleIdentifier': 'com.ryotapoi.Koecho',
+            }))
+            (products / 'suite.xctestrun').write_bytes(plistlib.dumps({
+                'TestConfigurations': [{'TestTargets': [{
+                    'BlueprintName': 'KoechoUITests',
+                    'UITargetAppPath': '__TESTROOT__/Debug/Koecho.app',
+                    'TestHostBundleIdentifier': 'com.ryotapoi.Koecho.HistoryUITest.xctrunner',
+                }]}],
+            }))
+            with patch.object(verify, 'run_logged', return_value={'success': True}) as run:
+                result = verify.history_ui_tests(['xcrun', 'xcodebuild'], evidence, 10)
+            self.assertFalse(result['success'])
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args.args[0][-1], 'build-for-testing')
 
     def test_event_failures_after_display_limit_are_retained(self):
         with tempfile.TemporaryDirectory() as directory:

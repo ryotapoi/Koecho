@@ -1,37 +1,46 @@
+import Foundation
 import XCTest
 
 @MainActor
 final class HistoryLoadProtectionUITests: XCTestCase {
   private var fixtureHome: URL!
+  private var historyURL: URL!
   private var app: XCUIApplication!
-
-  private var historyURL: URL {
-    fixtureHome.appendingPathComponent(
-      "Library/Application Support/com.ryotapoi.koecho/history.json"
-    )
-  }
 
   override func setUp() async throws {
     continueAfterFailure = false
+    let appPath = try XCTUnwrap(
+      ProcessInfo.processInfo.environment["KOECHO_HISTORY_UI_TEST_APP_PATH"],
+      "Run this suite with scripts/verify.py history-ui-tests --run <run>."
+    )
+    let appURL = URL(fileURLWithPath: appPath)
+    let bundleIdentifier = try XCTUnwrap(Bundle(url: appURL)?.bundleIdentifier)
+    XCTAssertTrue(bundleIdentifier.hasSuffix(".HistoryUITest"))
     fixtureHome = FileManager.default.temporaryDirectory
       .appendingPathComponent("koecho-history-ui-test-\(UUID().uuidString)")
-    let historyDirectory = fixtureHome
-      .appendingPathComponent("Library/Application Support/com.ryotapoi.koecho")
-    try FileManager.default.createDirectory(at: historyDirectory, withIntermediateDirectories: true)
+    historyURL = fixtureHome.appendingPathComponent(
+      "Library/Application Support/\(bundleIdentifier)/history.json"
+    )
+    try FileManager.default.createDirectory(
+      at: historyURL.deletingLastPathComponent(), withIntermediateDirectories: true
+    )
     try Data("invalid history".utf8).write(
       to: historyURL,
       options: .atomic
     )
 
-    app = XCUIApplication()
-    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app = XCUIApplication(url: appURL)
+    app.launchArguments = [
+      "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-voiceInputMode", "off",
+    ]
+    app.launchEnvironment["KOECHO_HISTORY_UI_TEST"] = "1"
     app.launchEnvironment["CFFIXED_USER_HOME"] = fixtureHome.path
     app.launch()
   }
 
   override func tearDown() async throws {
     app?.terminate()
-    try? FileManager.default.removeItem(at: fixtureHome)
+    if let fixtureHome { try? FileManager.default.removeItem(at: fixtureHome) }
   }
 
   func testHistoryResetRequiresConfirmationAndRestoresNormalHistory() throws {
@@ -114,9 +123,8 @@ final class HistoryLoadProtectionUITests: XCTestCase {
 
   private func openHistorySettings() {
     let statusItem = app.statusItems["MenuBarIcon"]
-    statusItem.hover()
-    statusItem.click()
-    let settingsItem = app.menuItems["Settings..."]
+    statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    let settingsItem = statusItem.menuItems["Settings..."]
     XCTAssertTrue(settingsItem.waitForExistence(timeout: 2))
     // Closed menu items can exist with an empty frame, so wait for the visible menu.
     let visibleSettingsItem = XCTNSPredicateExpectation(

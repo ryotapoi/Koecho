@@ -4,12 +4,15 @@ import Testing
 
 @MainActor
 struct AppStartupAccessibilityTests {
-  @Test(arguments: [(nil as String?, 1), ("1", 0), ("0", 1)])
-  func launchRequestsAccessibilityUnlessRunningInPreviews(
-    previewEnvironmentValue: String?, expectedRequests: Int
+  @Test(arguments: [(nil as String?, false, 1), ("1", false, 0), ("0", false, 1), (nil, true, 0)])
+  func launchRequestsAccessibilityUnlessRunningInPreviewsOrHistoryUITests(
+    previewEnvironmentValue: String?, isHistoryUITest: Bool, expectedRequests: Int
   ) {
     var requests = 0
-    _ = KoechoApp(isTesting: false, previewEnvironmentValue: previewEnvironmentValue) {
+    _ = KoechoApp(
+      isTesting: false, previewEnvironmentValue: previewEnvironmentValue,
+      isHistoryUITest: isHistoryUITest
+    ) {
       requests += 1
       return false
     }

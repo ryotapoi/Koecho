@@ -7,6 +7,12 @@ import os
 @main
 struct KoechoApp: App {
   static let isTesting = NSClassFromString("XCTestCase") != nil
+  #if DEBUG
+    private static let isHistoryUITest =
+      ProcessInfo.processInfo.environment["KOECHO_HISTORY_UI_TEST"] == "1"
+  #else
+    private static let isHistoryUITest = false
+  #endif
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "App")
   // MenuBarExtra content can be recreated when presented; keep shared state in the App.
   @State private var appState = makeInitialAppState()
@@ -27,11 +33,12 @@ struct KoechoApp: App {
   init(
     isTesting: Bool = isTesting,
     previewEnvironmentValue: String?,
+    isHistoryUITest: Bool = isHistoryUITest,
     requestAccessibility: () -> Bool
   ) {
     guard !isTesting else { return }
     logger.info("Koecho launched")
-    guard previewEnvironmentValue != "1" else { return }
+    guard previewEnvironmentValue != "1", !isHistoryUITest else { return }
     let trusted = requestAccessibility()
     logger.info("Accessibility trusted: \(trusted)")
   }
@@ -132,7 +139,7 @@ struct KoechoApp: App {
   }
 
   private func startHotkeyService() {
-    guard hotkeyService == nil else { return }
+    guard !Self.isHistoryUITest, hotkeyService == nil else { return }
     let service = HotkeyService(
       hotkeyConfig: appState.settings.hotkey.hotkeyConfig,
       isPanelVisible: { [appState] in appState.isInputPanelVisible },
