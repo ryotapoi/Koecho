@@ -34,8 +34,6 @@ struct InputPanelToolbar: View {
 
   var body: some View {
     let isConfirming = isProcessingConfirmation()
-    let pasteTargetName = pasteTarget?.localizedName ?? pasteTarget?.bundleIdentifier ?? ""
-    let pinLabel = isPasteTargetPinned ? Text("Unpin Paste Target") : Text("Pin Paste Target")
 
     ScrollView(.horizontal) {
       HStack(spacing: 8) {
@@ -61,16 +59,6 @@ struct InputPanelToolbar: View {
         autoRunMenu
 
         Button {
-          if let pasteTarget { onTogglePasteTargetPin(pasteTarget) }
-        } label: {
-          Image(systemName: isPasteTargetPinned ? "pin.fill" : "pin")
-        }
-        .accessibilityLabel(pinLabel)
-        .help(pinLabel)
-        .buttonStyle(.koechoToolbar(isEmphasized: isPasteTargetPinned))
-        .disabled(!canTogglePasteTargetPin || pasteTarget == nil)
-
-        Button {
           onConfirm()
         } label: {
           HStack(spacing: 8) {
@@ -79,25 +67,19 @@ struct InputPanelToolbar: View {
               .toolbarProgress(isShowing: isConfirming)
             Text("Confirm")
               .font(.caption.bold())
-            if let icon = pasteTarget?.icon {
-              Image(nsImage: icon)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 16, height: 16)
-                .accessibilityHidden(true)
-            } else if !pasteTargetName.isEmpty {
-              Text(pasteTargetName)
-                .lineLimit(1)
-                .accessibilityHidden(true)
-            }
           }
         }
         .accessibilityLabel(Text("Confirm"))
-        .accessibilityValue(Text(pasteTargetName))
-        .help(pasteTargetName)
         .buttonStyle(.koechoToolbar(isPrimary: !hasPromptScript))
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(isRunningScript || isConfirming)
+
+        if let pasteTarget {
+          PasteTargetButton(application: pasteTarget, isPinned: isPasteTargetPinned) {
+            onTogglePasteTargetPin(pasteTarget)
+          }
+          .disabled(!canTogglePasteTargetPin)
+        }
       }
       .frame(minWidth: max(0, availableWidth - 24))
       .fixedSize(horizontal: true, vertical: false)
@@ -210,6 +192,54 @@ struct InputPanelToolbar: View {
       .buttonStyle(.koechoToolbar())
       .disabled(true)
     }
+  }
+}
+
+private struct PasteTargetButton: View {
+  let application: NSRunningApplication
+  let isPinned: Bool
+  let onTogglePin: () -> Void
+
+  var body: some View {
+    let name = application.localizedName ?? application.bundleIdentifier ?? ""
+    let action = isPinned ? Text("Unpin Paste Target") : Text("Pin Paste Target")
+
+    Button(action: onTogglePin) {
+      Group {
+        if let icon = application.icon {
+          Image(nsImage: icon)
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 20, height: 20)
+        } else if !name.isEmpty {
+          Text(name)
+            .lineLimit(1)
+        } else {
+          Image(systemName: "app")
+        }
+      }
+      .overlay(alignment: .topTrailing) {
+        if isPinned {
+          Image(systemName: "pin.fill")
+            .font(.system(size: 7))
+            .foregroundStyle(.secondary)
+            .frame(width: 11, height: 11)
+            .background(.regularMaterial, in: Circle())
+            .opacity(0.8)
+            .offset(x: 3, y: -3)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+        }
+      }
+      .padding(.horizontal, 3)
+      .frame(minWidth: 26, minHeight: 30, maxHeight: 30)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(action)
+    .accessibilityValue(Text(name))
+    .help(name.isEmpty ? action : Text("\(action) (\(name))"))
   }
 }
 
