@@ -27,11 +27,19 @@
 
   `scripts/verify.py history-ui-tests --run history-ui-dedicated-scheme` は終了コード0。`build-for-testing` は6.435秒、`test-without-building` は46.771秒で2件合格、失敗・skip・未完了・残留なし。複合警告の表示と、リセットの取消時の破損ファイル保持、確定時の空履歴への書き換え、再起動時の警告解消を確認した。
 
-- [ ] 貼り付け先のウィンドウを閉じた場合も貼り付けの失敗として扱えるかを調べる
+- [x] 貼り付け先のウィンドウを閉じた場合も貼り付けの失敗として扱えるかを調べる
 
-  貼り付け先のアプリを起動したままウィンドウだけを閉じると、Koecho は失敗に気づかずに ⌘V を送り、本文はどこにも入らずにパネルが閉じる。現行はアプリが起動しているかだけを確かめるため。実機の確認で、テキストエディットのウィンドウを閉じただけでは失敗扱いにならず、アプリを終了すると加工前の本文とエラーがパネルに戻った。
+  実機の確認で、テキストエディットを起動したままウィンドウだけを閉じると、Koecho は失敗を検知せずに ⌘V を送り、本文がどこにも入らないままパネルが閉じた。アプリを終了すると加工前の本文とエラーがパネルに戻った。現行は `ForegroundApplications` が宛先を `NSRunningApplication` として選び、`ClipboardPaster` がアプリの終了と前面状態を確認してからウィンドウを指定せずに ⌘V を送る。
 
-  アプリ単位ではなく、最前面のウィンドウや入力欄を取得できるか（アクセシビリティ API など）を調べる。取得できるなら、確定操作時の宛先をウィンドウ単位で覚え、そのウィンドウが無くなっていれば貼り付けの失敗として本文をパネルに戻せるかを判断する。普段使うアプリで取得結果が安定するかを確かめる。採用する場合は、[入力パネルの形式検証](../.agents/skills/verify-formal-input-panel/SKILL.md)の宛先の規則との関係を確認する。
+  一時プローブを `CLANG_MODULE_CACHE_PATH=$PWD/.tmp/ax-probe-cache SWIFT_MODULE_CACHE_PATH=$PWD/.tmp/ax-probe-cache swiftc .tmp/ax-window-probe.swift -o .tmp/ax-window-probe` でコンパイルした（終了コード 0）。アクセシビリティの許可が有効な環境で次のコマンドを実行し、`AXFocusedWindow` が `AXWindows` の一覧に含まれるかを `CFEqual` で比較した（終了コード 0）。PID は観測時の値。
+
+  ```sh
+  for entry in Safari:709 Xcode:6589 VSCode:39694 Obsidian:40091 Rex:57607; do name=${entry%%:*}; pid=${entry##*:}; printf '%s\n' "$name"; .tmp/ax-window-probe "$pid" 3 | rg '^sample'; done
+  ```
+
+  各アプリで 3 回ずつ両属性を取得した。Xcode の一覧は 2 件、VS Code・Obsidian・Rex は各 1 件で、いずれも 3 回ともフォーカス中のウィンドウが一覧に含まれた。Safari は 3 回ともフォーカス中のウィンドウを取得できたが、一覧は 0 件だった。このプローブで調べたのは属性の対応で、取得後にウィンドウを閉じる操作は行っていない。
+
+  ウィンドウ単位の失敗判定は今回採用しない。Apple は両属性の提供を推奨にとどめており、Safari の観測からも、一覧に見当たらないだけで閉鎖と判定すると誤ることが分かった。また、確認から ⌘V の送信までに閉じる可能性があり、ウィンドウを指定しない ⌘V 送信では、元のウィンドウに貼り付けられたかを確認できない。[Apple の AXFocusedWindow の仕様](https://developer.apple.com/documentation/applicationservices/kaxfocusedwindowattribute)、[AXWindows の仕様](https://developer.apple.com/documentation/applicationservices/kaxwindowsattribute)
 
 - [ ] 確定ボタンに貼り付け先のアプリを表示し、ピンで固定できるかを試して作る
 
