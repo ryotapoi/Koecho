@@ -33,9 +33,8 @@ final class MockForegroundApplications {
     )
   }
 
-  func makeMonitor() -> ForegroundApplications {
-    ForegroundApplications(
-      readFrontmostApplication: { self.frontmostApplication }, notifications: notifications
-    )
-  }
+  lazy var monitor = ForegroundApplications(
+    readFrontmostApplication: { [weak self] in self?.frontmostApplication },
+    notifications: notifications
+  )
 }

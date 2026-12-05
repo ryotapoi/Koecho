@@ -12,6 +12,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | モデルの動作 | Swift の遷移と作用の入口 |
 | --- | --- |
 | `OpenWithHotkey`、`HotkeyDuringPaste`、`OpenDeferred`、`Escape` | `InputPanelState.transition` と `InputPanelController.showPanel`・`cancel`。ホットキーは `KoechoApp`、宛先の追跡は `ForegroundApplications`、開閉と選択テキストの取得は `PanelLifecycleManager` |
+| `ToggleTargetPin` | `InputPanelController.togglePasteTargetPin` と `ForegroundApplications`。編集時に確定ボタンに表示している外部アプリを固定し、再操作で解除する |
 | `Edit`、`MarkJapanese`、`DeleteSpeech` | `VoiceInputTextView.shouldChangeText`・`setMarkedText` が `InputPanelState.transition` の `edit`・`markJapanese`・`deleteSpeech` を通る。本文変更後には `discardRestoredInput` が貼り付け失敗からの復元状態を更新する |
 | `ProtectPreview` | キー入力・カーソル操作が `VoiceSessionState.transition` の `protectPreview` に入る。ローカル確定の範囲と IME はテキストビューが持つ |
 | `ChangeRecognition`、`FinishSwitch`、`Speak`、`DeliverSpeech`、`LateSpeech` | `AppState.changeRecognition` が `InputPanelState` の `changeRecognition` に入る。切替は `VoiceInputCoordinator` の停止開始・完了、通知は `speak`・`deliverSpeech` と `VoiceSessionState.transition` を通る。旧回の結果は認識器の所有元とセッションで区別する |
@@ -28,7 +29,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | ① 結果待ちのまま本文を集めない。確定結果で未確定表示を同じ位置で置き換え、削除を尊重し、日本語変換を確定する。停止中、同じ発話について空の確定結果が届いたら、利用者が本文に取り込んだり編集したりしていない途中表示を除く。結果が届かなければ、最後に表示されていた途中表示を残す。音声入力をオフにするか言語を切り替えて、その停止中に確定結果が届かなければ、最後に表示されていた途中表示を本文に残す。利用者が途中表示を本文に取り込んだら、取り込んだ時点で動いていた認識器から届く確定結果は、編集中でも確定の後でも捨て、取り込んだ文字を残す。 | 発話の末尾や変換中文字が失われ、発話が重複したり削除した本文が戻ったりし、認識器が撤回した途中表示が貼り付く | `SpeechPreserved`、`PreviewReplacedInPlace`、`EmptyFinalRespectsEdits`、`ConfirmStopWaitsForSwitch`、`SwitchStopKeepsShownPreview`、`CapturedPreviewIgnoresFinal` |
 | ② 前の回の語・認識結果・宛先を持ち込まない | 新しい本文が書き換わり、前の宛先に送るおそれがある | `PreviousRoundIsolated`、`SpeechOwnedByRound`、`PreviousRoundTargetUnchanged` |
 | ③ 処理結果が出たら入力可能か閉じた状態に戻る | 処理中のまま操作できなくなる | `ReturnsToInput` |
-| A 確定操作を受け付けた時点で宛先を固定し、⌘V の送信前にそのアプリの前面化を要求する。送信の直前にそのアプリが前面であることを確かめ、前面でなければ送らずに貼り付けの失敗とする | 音声停止やスクリプトの待機中に宛先が変わる、または前面化が拒まれて、別のアプリに本文が届く | `PasteTargetAtConfirm`、`RetryRestoresBeforeScript` |
+| A 確定操作を受け付けた時点で宛先を固定し、⌘V の送信前にそのアプリの前面化を要求する。送信の直前にそのアプリが前面であることを確かめ、前面でなければ送らずに貼り付けの失敗とする | ピンで固定した宛先が無視される、音声停止やスクリプトの待機中に宛先が変わる、または前面化が拒まれて、別のアプリに本文が届く | `DestinationChosenAtConfirm`、`PasteTargetAtConfirm`、`RetryRestoresBeforeScript` |
 | C 閉じるまでは Esc で取り消せる | 取り消した本文を送ったり履歴に残したりする | `CancellationHonored` |
 | D 確定中は編集・手動実行・認識切替・自動スクリプト選択と、表示中のパネルへのホットキーでの再確定を受け付けない | 確定したはずの本文や処理が途中で変わり、同じ本文が二重に貼られる | `EditingLocked`、`ManualExcluded`、`RecognitionLocked`、`ScriptSelectionLocked`、`OneSend` |
 | E 貼り付け失敗で加工前の本文をエラー付きで戻す | 元の本文を失ったり再確定で二重に加工したりする | `RetryRestoresBeforeScript` |
@@ -68,7 +69,7 @@ Java、Python 3、[TLA+ v1.7.4](https://github.com/tlaplus/tlaplus/releases/tag/
 python3 specs/input-panel/verify.py
 ```
 
-ログを保持する場合は、新しいディレクトリを `--logs .tmp/verification/formal-input-panel/<run>` で指定する。各ケースのモデル・設定・ログを保存し、状態探索の作業データは一時ディレクトリで破棄する。一括検査には数分かかる。実行環境によっては10分程度を見込む。通常ケースがすべて `PASS`、故障が `DETECTED`、到達例が `REACHED`、コマンドが終了コード 0 で成功。故障と規則の対応は [verify.py](../../../specs/input-panel/verify.py) にある。既知の反例を除外する設定はない。失敗を通すために規則やモデルを弱めない。
+ログを保持する場合は、新しいディレクトリを `--logs .tmp/verification/formal-input-panel/<run>` で指定する。各ケースのモデル・設定・ログを保存し、状態探索の作業データは一時ディレクトリで破棄する。2回分の探索を含むため、一括検査には環境によって10分以上かかる。通常ケースがすべて `PASS`、故障が `DETECTED`、到達例が `REACHED`、コマンドが終了コード 0 で成功。故障と規則の対応は [verify.py](../../../specs/input-panel/verify.py) にある。既知の反例を除外する設定はない。失敗を通すために規則やモデルを弱めない。
 
 反例は、ログに出た操作と待ちの順をモデルの注記から Swift の入口・応答待ち・書き込みへ照合する。実コードで通れる経路は対象となるアプリのテストで確認し、実コードでは通れない経路はモデルと前提を確認する。変更した振る舞いに応じた実行確認は [Verification](../../../docs/verification.md) に従う。
 
@@ -106,7 +107,7 @@ scripts/verify.py app-tests --run formal-voice-recovery --only 'KoechoTests/Inpu
 
 - 最大2回のパネル（各1回の確定）、または同じパネルで最大2回の確定を検査する。各回に本文編集・日本語変換の開始・発話・認識切替・自動スクリプト選択・追加入力欄の表示・手動実行開始を合わせて2操作まで。1回のパネル・1回の確定では3操作を許し、発話・日本語変換・自動スクリプトを重ねる。宛先の候補は外部アプリ2個、前面は外部アプリか Koecho、スクリプトは2個または「なし」、認識の切替は各回1回。
 - 発話1区間について、短い未確定表示を末尾まで含む確定結果で置き換える場合、削除、重複を扱う。停止中に同じ発話の空の確定結果が届く場合と、確定結果が届かず停止が終わる場合を区別する。確定結果が届かなければ、音声入力のオフや言語切替が先に終わる場合はその完了時に本文へ取り込み、確定が停止を待つ場合は確定時に取り込む。自動スクリプトのために途中表示を内部で本文へ移す場合と、利用者が本文に取り込んだり編集したりする場合も区別する。受け取れる結果と表示済みの本文の保持を調べる範囲であり、文字列の整形、発話の照合方法、認識器の出力品質は実装側で検証する。停止、スクリプト、貼り付けは結果を返すか時間切れになると仮定する。
-- 確定の受付で、前面の外部アプリを選ぶ。Koecho が前面の場合はパネルを開いたときも含めた今回の最新の外部アプリを使い、候補がなければ編集状態でエラーを表示する。前面自体を取得できない場合はアプリのテストで扱う。
+- ピンがあればそのアプリを、なければ確定の受付時に前面の外部アプリを選ぶ。ピンなしで Koecho が前面の場合は、パネルを開いたときも含めた今回の最新の外部アプリを使い、候補がなければ編集状態でエラーを表示する。ピンは次の回には引き継がない。`PinnedTargetWithDifferentForeground` はピン先と異なる外部アプリが前面の状態での確定受付に到達する。`ignore-pinned-target` はその場面でピンを無視して前面アプリを選ぶ故障を検出する。前面アプリを取得できない場合や、通知の到達前に前面アプリを取得する場合はアプリのテストで扱う。
 - `resample-target` は閉じる時点で宛先を選び直す故障、`activate-new-foreground` は別のアプリの前面化を要求する故障を検出する。`send-without-front-check` は前面を確かめずに送る故障を検出する。前面化は成功するか、拒まれて前面が変わらない。`RefusedActivationRestores` は前面化が拒まれた場合、`FocusChangeBeforeSendRestores` は前面化の後に前面が変わった場合に、送らずに加工前の本文を戻す経路を示す。前面の確認と ⌘V の送信は一つの処理として表し、その間に前面が変わって ⌘V が別のアプリに届く競合は受け入れる。macOS の前面化、キーの配送、相手アプリでの挿入は実機で確認する。送信前に判明した終了を既存のエラーに渡す処理はアプリとパッケージのテストで扱う。
 - 旧貼り付けによる宛先の上書きは、通常時は貼り付け完了まで次のパネルを開けないため到達しない。その保護を外す `stale-paste-target` で宛先を単独で検査する。
 - クリップボードは貼り付け2回と外部コピー2回を別モデルで調べる。退避の確認から貼り付け用の本文の書き込み成功までは一つの処理として表す。その書き込みと直後の更新番号の読み取りを分け、番号は文字列と独立した書き込みの識別で表す。`overwrite-new-copy` は復元前に読み取った番号が記録と不一致でも復元する故障を検出する。`ExternalCopyAvailableForPaste` と `RecordedCopyAvailableForPaste` はそれぞれ番号の記録後・記録前の外部コピーが ⌘V の送信時に先頭にある経路を示す。キーの配送と貼り付け先が読み取る時刻はモデルの対象外。

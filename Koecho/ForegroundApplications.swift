@@ -1,10 +1,18 @@
 import AppKit
+import Observation
 
-@MainActor
+@MainActor @Observable
 final class ForegroundApplications {
   private let readFrontmostApplication: () -> NSRunningApplication?
-  private var activationObserver: NotificationCenter.ObservationToken?
+  @ObservationIgnored private var activationObserver: NotificationCenter.ObservationToken?
   private var lastExternalApplication: NSRunningApplication?
+  private var pinnedApplication: NSRunningApplication?
+
+  var displayedPasteTarget: NSRunningApplication? {
+    pinnedApplication ?? lastExternalApplication
+  }
+
+  var isPasteTargetPinned: Bool { pinnedApplication != nil }
 
   convenience init() {
     let workspace = NSWorkspace.shared
@@ -27,13 +35,19 @@ final class ForegroundApplications {
   }
 
   func beginPanelRound() -> NSRunningApplication? {
+    pinnedApplication = nil
     lastExternalApplication = nil
     let application = readFrontmostApplication()
     observe(application)
     return application
   }
 
+  func togglePasteTargetPin(for displayedApplication: NSRunningApplication) {
+    pinnedApplication = pinnedApplication == nil ? displayedApplication : nil
+  }
+
   func pasteTargetAtConfirm() -> NSRunningApplication? {
+    if let pinnedApplication { return pinnedApplication }
     guard let application = readFrontmostApplication() else { return nil }
     observe(application)
     return application == NSRunningApplication.current ? lastExternalApplication : application

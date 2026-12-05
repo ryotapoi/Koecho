@@ -41,11 +41,19 @@
 
   ウィンドウ単位の失敗判定は今回採用しない。Apple は両属性の提供を推奨にとどめており、Safari の観測からも、一覧に見当たらないだけで閉鎖と判定すると誤ることが分かった。また、確認から ⌘V の送信までに閉じる可能性があり、ウィンドウを指定しない ⌘V 送信では、元のウィンドウに貼り付けられたかを確認できない。[Apple の AXFocusedWindow の仕様](https://developer.apple.com/documentation/applicationservices/kaxfocusedwindowattribute)、[AXWindows の仕様](https://developer.apple.com/documentation/applicationservices/kaxwindowsattribute)
 
-- [ ] 確定ボタンに貼り付け先のアプリを表示し、ピンで固定できるかを試して作る
+- [x] 確定ボタンに貼り付け先のアプリを表示し、ピンで固定できるかを試して作る
 
   音声入力中に複数のアプリを行き来しながら確かめ、最後に貼り付ける使い方では、どのアプリに貼られるかが画面から分からない。確定ボタンに貼り付け先のアプリのアイコンを小さく表示し、Koecho 以外で前面のアプリが変わるたびに表示を更新する。ピンを押すと、そのとき表示していたアプリに貼り付け先を固定する。ピンを押さなければ、確定操作を受け付けた時点で [要件](../docs/requirements.md) に従い宛先を選ぶ。
 
   まず、パネルを表示したまま Koecho 以外の前面アプリの変化を取得してアイコンを更新できるか、Koecho のメニューや Settings を操作したときに Koecho 自身を貼り付け先と取り違えないかを試作で確かめ、作れるかを判断する。作る場合は、[入力パネルの形式検証](../.agents/skills/verify-formal-input-panel/SKILL.md)の規則 A をピンで固定した宛先にも適用する。
+
+  macOS 27.2.1 の専用署名試作で、パネル表示中に外部アプリ A から B へ切り替えるとアイコンが更新された。Koecho のメニュー開閉と Settings の前面化でも Koecho を宛先にしなかった。実装後は、未ピンなら B の文書だけに、A をピンした場合は前面が B でも A の文書だけに貼り付けられた。次のパネルでのピン解除と、手動でピンを解除したときの追従再開も本人が確認した。
+
+  専用検証手順の `session.py prepare`、`build_launch.py build`、`build_launch.py launch`、`session.py doctor`、`session.py cleanup --remove-build` を試作の `--run pin-target-display` と最終版の `--run pin-paste-target-final` で実行した。いずれも終了コード 0、所有したアプリの残留なし。最終版の実画面を Preview の代わりに確認した。
+
+  `scripts/verify.py build --run pin-paste-target-build-final` は終了コード 0 で通常ビルドと文字列カタログが合格した。`scripts/verify.py app-tests --run pin-paste-target-tests-final` は終了コード 0 で 294 テスト・445 ケースが合格し、失敗・skip・未完了・残留はなかった。
+
+  `_JAVA_OPTIONS=-Xmx3g python3 specs/input-panel/verify.py --logs .tmp/verification/formal-input-panel/pin-paste-target-complete` は終了コード 0。通常 5 件が `PASS`、故障 82 件が `DETECTED`、到達例 79 件が `REACHED`。A をピンして B が前面のまま確定すると A を選ぶ経路へ到達し、B を選ぶ故障は規則 A の違反として検出した。
 
 ### 症状が出たら調べる
 

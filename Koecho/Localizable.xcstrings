@@ -1089,6 +1089,16 @@
         }
       }
     },
+    "Pin Paste Target" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼り付け先を固定"
+          }
+        }
+      }
+    },
     "Plain Text" : {
       "localizations" : {
         "ja" : {
@@ -1890,6 +1900,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "スクリプトを元に戻す"
+          }
+        }
+      }
+    },
+    "Unpin Paste Target" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼り付け先の固定を解除"
           }
         }
       }

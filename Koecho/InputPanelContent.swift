@@ -1,3 +1,4 @@
+import AppKit
 import KoechoCore
 import KoechoPlatform
 import SwiftUI
@@ -6,6 +7,7 @@ struct InputPanelContent: View {
   private let cornerRadius: CGFloat = 20
 
   @Bindable var appState: AppState
+  var foregroundApplications: ForegroundApplications?
   var languages = InputPanelLanguages()
   private func isProcessingConfirmation() -> Bool {
     appState.inputPanel.isConfirming
@@ -13,6 +15,7 @@ struct InputPanelContent: View {
   var onSelectLanguage: (String) async -> Void = { _ in }
   var onExecuteScript: (Script) async -> Void
   var onConfirm: () -> Void
+  var onTogglePasteTargetPin: (NSRunningApplication) -> Void = { _ in }
   var onSwitchEngine: () async -> Void
   var onCancelPrompt: () -> Void
   var onUndoScript: () -> Void = {}
@@ -59,6 +62,10 @@ struct InputPanelContent: View {
             hasPromptScript: hasPromptScript,
             canUndoScript: appState.scriptUndoText != nil,
             hotkeyConfig: appState.settings.hotkey.hotkeyConfig,
+            pasteTarget: foregroundApplications?.displayedPasteTarget,
+            isPasteTargetPinned: foregroundApplications?.isPasteTargetPinned ?? false,
+            canTogglePasteTargetPin: appState.inputPanel.isEditing,
+            onTogglePasteTargetPin: onTogglePasteTargetPin,
             onSwitchEngine: onSwitchEngine,
             onUndoScript: onUndoScript,
             onConfirm: onConfirm

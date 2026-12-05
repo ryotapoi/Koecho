@@ -54,7 +54,7 @@ func makeController(
   let historyStore = HistoryStore(directoryURL: dir)
   let controller = InputPanelController(
     appState: appState,
-    foregroundApplications: foreground.makeMonitor(),
+    foregroundApplications: foreground.monitor,
     selectedTextReader: reader,
     paster: p,
     makeScriptRunner: makeScriptRunner ?? {

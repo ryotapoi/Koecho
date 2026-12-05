@@ -136,6 +136,11 @@ final class InputPanelController {
     logger.info("Panel shown, isKeyWindow: \(self.panel.isKeyWindow)")
   }
 
+  func togglePasteTargetPin(for displayedApplication: NSRunningApplication) {
+    guard appState.inputPanel.isEditing else { return }
+    foregroundApplications.togglePasteTargetPin(for: displayedApplication)
+  }
+
   @discardableResult
   func confirm() -> Task<Void, Never>? {
     guard appState.inputPanel.isEditing else { return nil }
@@ -342,6 +347,7 @@ final class InputPanelController {
     let hostingView = NSHostingView(
       rootView: InputPanelContent(
         appState: appState,
+        foregroundApplications: foregroundApplications,
         languages: panelLanguages,
         onSelectLanguage: { [weak self] identifier in
           await self?.selectLanguage(identifier)
@@ -351,6 +357,9 @@ final class InputPanelController {
         },
         onConfirm: { [weak self] in
           self?.confirm()
+        },
+        onTogglePasteTargetPin: { [weak self] application in
+          self?.togglePasteTargetPin(for: application)
         },
         onSwitchEngine: { [weak self] in
           await self?.toggleVoiceInput()

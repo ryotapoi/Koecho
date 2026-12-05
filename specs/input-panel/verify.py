@@ -14,6 +14,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 VERSION = "1.7.4"
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+PANEL_TWO_ROUND_TIMEOUT = 900
 
 INVARIANTS = """
 TypeOK SpeechPreserved PreviousRoundIsolated PasteTargetAtConfirm CancellationHonored
@@ -25,6 +26,7 @@ ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe De
 ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
 EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview CapturedPreviewIgnoresFinal
 ManualCapturesInput ManualStartsAfterStop ManualFailureKeepsInput
+DestinationChosenAtConfirm
 """.split()
 
 # (fault, violated rule). Each run checks only the named rule.
@@ -53,6 +55,7 @@ FAULTS = (
     ("late-speech-writes", "PreviousRoundIsolated"),
     ("stuck-after-result", "ReturnsToInput"),
     ("use-opening-app", "PasteTargetAtConfirm"),
+    ("ignore-pinned-target", "DestinationChosenAtConfirm"),
     ("resample-target", "PasteTargetAtConfirm"),
     ("activate-new-foreground", "PasteTargetAtConfirm"),
     ("send-without-front-check", "PasteTargetAtConfirm"),
@@ -98,6 +101,7 @@ WITNESSES = (
     ("TerminatedRecovery", 1, 1),
     ("RetrySameRound", 1, 2),
     ("ChangedTargetSent", 1, 1),
+    ("PinnedTargetWithDifferentForeground", 1, 1),
     ("DeletedSpeechConfirmed", 1, 1),
     ("SpeechUnavailable", 1, 1),
     ("ConfirmWaitsForSwitchResult", 1, 1),
@@ -262,7 +266,7 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
 
 def run_suite(work, jar):
     check(work, jar, "panel-two-rounds", "InputPanel", (2, 1, 2),
-          invariants=INVARIANTS, properties=PROPERTIES, timeout=420)
+          invariants=INVARIANTS, properties=PROPERTIES, timeout=PANEL_TWO_ROUND_TIMEOUT)
     for label, bounds in (("panel-retry", (1, 2, 2)), ("panel-combined-input", (1, 1, 3))):
         check(work, jar, label, "InputPanel", bounds, invariants=INVARIANTS, properties=PROPERTIES)
     check(work, jar, "clipboard", "Pasteboard", (2, 2),
@@ -272,7 +276,8 @@ def run_suite(work, jar):
                     "ScriptOwnedByRound", "SpeechOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace",
                     "EmptyFinalRespectsEdits", "SwitchStopKeepsShownPreview",
                     "TypingKeepsShownPreview", "CapturedPreviewIgnoresFinal",
-                    "ManualCapturesInput", "ManualStartsAfterStop", "ManualFailureKeepsInput"}
+                    "ManualCapturesInput", "ManualStartsAfterStop", "ManualFailureKeepsInput",
+                    "DestinationChosenAtConfirm"}
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
                         "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}
@@ -284,6 +289,8 @@ def run_suite(work, jar):
             options = dict(properties=(rule,), expected=(kind, rule))
         label = f"fault-{fault}-{rule}" if fault in {"late-script-writes", "skip-switch-stop"} else f"fault-{fault}"
         bounds = (1, 1, 3) if fault == "manual-skips-switch-stop" else (2 if fault in two_round_faults else 1, 1)
+        if fault == "drop-deferred-open":
+            options["timeout"] = PANEL_TWO_ROUND_TIMEOUT
         check(work, jar, label, "InputPanel", bounds,
               fault=fault, **options)
     for rounds in (1, 2):

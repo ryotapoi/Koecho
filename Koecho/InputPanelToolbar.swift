@@ -1,3 +1,4 @@
+import AppKit
 import KoechoCore
 import KoechoPlatform
 import SwiftUI
@@ -15,6 +16,10 @@ struct InputPanelToolbar: View {
   let hasPromptScript: Bool
   let canUndoScript: Bool
   let hotkeyConfig: HotkeyConfig
+  var pasteTarget: NSRunningApplication?
+  var isPasteTargetPinned = false
+  var canTogglePasteTargetPin = false
+  var onTogglePasteTargetPin: (NSRunningApplication) -> Void = { _ in }
   var onSwitchEngine: () async -> Void
   var onUndoScript: () -> Void
   var onConfirm: () -> Void
@@ -29,6 +34,8 @@ struct InputPanelToolbar: View {
 
   var body: some View {
     let isConfirming = isProcessingConfirmation()
+    let pasteTargetName = pasteTarget?.localizedName ?? pasteTarget?.bundleIdentifier ?? ""
+    let pinLabel = isPasteTargetPinned ? Text("Unpin Paste Target") : Text("Pin Paste Target")
 
     ScrollView(.horizontal) {
       HStack(spacing: 8) {
@@ -54,6 +61,16 @@ struct InputPanelToolbar: View {
         autoRunMenu
 
         Button {
+          if let pasteTarget { onTogglePasteTargetPin(pasteTarget) }
+        } label: {
+          Image(systemName: isPasteTargetPinned ? "pin.fill" : "pin")
+        }
+        .accessibilityLabel(pinLabel)
+        .help(pinLabel)
+        .buttonStyle(.koechoToolbar(isEmphasized: isPasteTargetPinned))
+        .disabled(!canTogglePasteTargetPin || pasteTarget == nil)
+
+        Button {
           onConfirm()
         } label: {
           HStack(spacing: 8) {
@@ -62,9 +79,22 @@ struct InputPanelToolbar: View {
               .toolbarProgress(isShowing: isConfirming)
             Text("Confirm")
               .font(.caption.bold())
+            if let icon = pasteTarget?.icon {
+              Image(nsImage: icon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+            } else if !pasteTargetName.isEmpty {
+              Text(pasteTargetName)
+                .lineLimit(1)
+                .accessibilityHidden(true)
+            }
           }
         }
         .accessibilityLabel(Text("Confirm"))
+        .accessibilityValue(Text(pasteTargetName))
+        .help(pasteTargetName)
         .buttonStyle(.koechoToolbar(isPrimary: !hasPromptScript))
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(isRunningScript || isConfirming)

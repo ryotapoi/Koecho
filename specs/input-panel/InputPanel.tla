@@ -37,6 +37,7 @@ Panel(round, phase, body, front) ==
   [round |-> round, phase |-> phase, body |-> body, openedAt |-> front,
    attempt |-> 0, inputActions |-> 0, recognitionChanged |-> FALSE, speech |-> "none", marked |-> FALSE, prompt |-> FALSE,
    error |-> "none", preview |-> "none",
+   pinnedTarget |-> "none",
    lastExternal |-> IF round = 0 \/ front = "koecho" THEN NoDestination ELSE Destination(round, front)]
 
 Confirmation ==
@@ -99,8 +100,18 @@ FocusChanges(app) ==
 ChangeForeground ==
   \E app \in FrontApps \ {p.front}: p' = FocusChanges(app)
 
-CurrentTarget(s) ==
+TrackingTarget(s) ==
   IF s.front \in Apps THEN s.front ELSE s.panel.lastExternal.app
+
+CurrentTarget(s) ==
+  IF s.panel.pinnedTarget \in Apps THEN s.panel.pinnedTarget ELSE TrackingTarget(s)
+
+\* InputPanelController.togglePasteTargetPin captures the displayed external app.
+ToggleTargetPin ==
+  /\ Phase = "editing"
+  /\ p.panel.pinnedTarget \in Apps \/ p.panel.lastExternal.app \in Apps
+  /\ p' = [p EXCEPT !.panel.pinnedTarget =
+          IF @ = "none" THEN p.panel.lastExternal.app ELSE "none"]
 
 \* VoiceInputTextView.shouldChangeText commits the preview before an edit
 \* outside its range. An edit of the preview itself is ProtectPreview below.
@@ -346,7 +357,8 @@ Confirm ==
                        !.panel.error = "none", !.panel.body = @ \o marked,
                        !.panel.marked = FALSE,
                        !.confirmation = [Confirmation EXCEPT !.expectedScript = p.script,
-                           !.acceptedTarget = CurrentTarget(p),
+                           !.acceptedTarget = IF Fault = "ignore-pinned-target"
+                                               THEN TrackingTarget(p) ELSE CurrentTarget(p),
                            !.expectedSettings = <<p.voice, p.language>>,
                            !.lockedBody = WithoutVoice(p.panel.body) \o marked,
                            !.expectedIME = p.panel.marked,
@@ -487,7 +499,7 @@ DropDeferred ==
   /\ p' = [p EXCEPT !.confirmation.openDue = 0]
 
 Next ==
-  \/ OpenWithHotkey \/ HotkeyDuringPaste \/ ChangeForeground \/ Edit \/ MarkJapanese
+  \/ OpenWithHotkey \/ HotkeyDuringPaste \/ ChangeForeground \/ ToggleTargetPin \/ Edit \/ MarkJapanese
   \/ Speak \/ ProtectPreview \/ DeliverSpeech \/ DeleteSpeech \/ ChangeRecognition \/ FinishSwitch \/ FinishConfirmStop
   \/ SelectScript \/ ShowPrompt \/ StartManual \/ FinishManualStop \/ FinishManual \/ LateScript \/ LateSpeech
   \/ NoTarget \/ Confirm \/ Escape \/ Collect \/ FinishAuto \/ ActivatePasteTarget
@@ -508,6 +520,7 @@ TypeOK ==
   /\ p.panel.phase \in {"closed", "editing", "manual-stopping", "manual", "stopping", "auto", "pasting"}
   /\ p.script \in Scripts
   /\ p.front \in FrontApps
+  /\ p.panel.pinnedTarget \in Apps \cup {"none"}
   /\ p.confirmation.acceptedTarget \in Apps \cup {"none"}
   /\ p.confirmation.postedTo \in FrontApps \cup {"none"}
   /\ p.paste.target \in Apps \cup {"none"}
@@ -616,8 +629,12 @@ PreviousRoundTargetUnchanged == [][OldPasteKeepsDestination]_p
 \* or a closed panel. Otherwise the user may be stuck in a busy state.
 ReturnsToInput == ~Ready ~> Ready
 
-\* A Bind the current or most recent external app at confirm. Request its
-\* activation before sending, and send only while it is frontmost.
+\* A Bind the pinned app or the current tracking target at confirm.
+DestinationChosenAtConfirm ==
+  [] [(Phase = "editing" /\ p'.panel.phase = "stopping") =>
+       p'.confirmation.acceptedTarget = CurrentTarget(p)]_p
+
+\* Request activation of the accepted target and send only while it is frontmost.
 PasteTargetAtConfirm ==
   p.paste.owner # 0 =>
     /\ p.paste.target = p.confirmation.acceptedTarget
@@ -726,6 +743,8 @@ TerminatedRecovery == Phase = "editing" /\ p.panel.error = "terminated"
 RetrySameRound == Phase = "auto" /\ p.panel.attempt = 2 /\ p.confirmation.retryingPaste
 ChangedTargetSent == p.confirmation.acceptedTarget \in Apps \ {p.panel.openedAt} /\
   p.confirmation.postedTo = p.confirmation.acceptedTarget
+PinnedTargetWithDifferentForeground == Phase = "stopping" /\ p.front \in Apps /\
+  p.confirmation.acceptedTarget = p.panel.pinnedTarget /\ p.panel.pinnedTarget \in Apps \ {p.front}
 NoTargetKeepsEditor == Phase = "editing" /\ p.panel.error = "no-target" /\ p.panel.body # <<>>
 KoechoUsesLatestExternal == Phase = "stopping" /\ p.panel.openedAt = "koecho" /\
   p.front = "koecho" /\ p.confirmation.acceptedTarget = p.panel.lastExternal.app /\
