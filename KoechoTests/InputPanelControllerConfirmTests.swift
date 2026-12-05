@@ -218,6 +218,110 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationB)
   }
 
+  @Test func pinAtInputStartAppliesOnlyWhenOpeningANewRound() async {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    let paste = ctx.appState.settings.paste
+    let monitor = ctx.foreground.monitor
+    ctx.controller.showPanel()
+
+    paste.pinsApplicationAtInputStart = true
+    ctx.controller.showPanel()
+    #expect(!monitor.isPasteTargetPinned)
+    ctx.controller.cancel()
+    ctx.controller.showPanel()
+    #expect(monitor.isPasteTargetPinned)
+    #expect(monitor.displayedPasteTarget === ctx.foreground.applicationA)
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    paste.pinsApplicationAtInputStart = false
+    ctx.controller.showPanel()
+    #expect(monitor.isPasteTargetPinned)
+    #expect(monitor.displayedPasteTarget === ctx.foreground.applicationA)
+    ctx.appState.setInputText("pinned")
+    await ctx.controller.confirm()?.value
+
+    ctx.controller.showPanel()
+    #expect(!monitor.isPasteTargetPinned)
+    #expect(monitor.displayedPasteTarget === ctx.foreground.applicationB)
+    #expect(ctx.paster.pastedTexts == ["pinned"])
+    #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationA)
+  }
+
+  @Test(arguments: [false, true])
+  func pinAtInputStartCanUseThePreviousApplicationWhenKoechoIsFrontmost(
+    observeAnotherApplication: Bool
+  ) async {
+    let reader = MockSelectedTextReader()
+    let ctx = makeController(selectedTextReader: reader)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.paste.pinsApplicationAtInputStart = true
+    if observeAnotherApplication {
+      ctx.foreground.activate(ctx.foreground.applicationB)
+    }
+    ctx.foreground.activate(.current)
+    ctx.controller.showPanel()
+
+    let target =
+      observeAnotherApplication ? ctx.foreground.applicationB : ctx.foreground.applicationA
+    #expect(ctx.foreground.monitor.isPasteTargetPinned)
+    #expect(ctx.foreground.monitor.displayedPasteTarget === target)
+    #expect(reader.readPIDs == [NSRunningApplication.current.processIdentifier])
+    ctx.appState.setInputText("from settings")
+    await ctx.controller.confirm()?.value
+    #expect(ctx.paster.pastedApplications.first === target)
+  }
+
+  @Test(arguments: [false, true])
+  func emptyInitialPinCapturesAnExternalApplicationAfterNoTarget(
+    notifyBeforeConfirm: Bool
+  ) async {
+    let foreground = MockForegroundApplications()
+    foreground.frontmostApplication = .current
+    let ctx = makeController(foreground: foreground)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.paste.pinsApplicationAtInputStart = true
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("draft")
+
+    #expect(foreground.monitor.isPasteTargetPinned)
+    #expect(foreground.monitor.displayedPasteTarget == nil)
+    await ctx.controller.confirm()?.value
+    #expect(ctx.paster.pastedTexts.isEmpty)
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(ctx.appState.inputText == "draft")
+    #expect(ctx.appState.errorMessage == String(localized: "No paste target application"))
+
+    if notifyBeforeConfirm {
+      foreground.activate(foreground.applicationA)
+      foreground.activate(foreground.applicationB)
+      #expect(foreground.monitor.displayedPasteTarget === foreground.applicationA)
+    } else {
+      foreground.frontmostApplication = foreground.applicationA
+    }
+    await ctx.controller.confirm()?.value
+    #expect(ctx.paster.pastedTexts == ["draft"])
+    #expect(ctx.paster.pastedApplications.first === foreground.applicationA)
+  }
+
+  @Test func emptyInitialPinCanBeRemovedBeforeAnApplicationActivates() async {
+    let foreground = MockForegroundApplications()
+    foreground.frontmostApplication = .current
+    let ctx = makeController(foreground: foreground)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.paste.pinsApplicationAtInputStart = true
+    ctx.controller.showPanel()
+    ctx.controller.togglePasteTargetPin(for: nil)
+
+    #expect(!foreground.monitor.isPasteTargetPinned)
+    foreground.activate(foreground.applicationA)
+    foreground.activate(foreground.applicationB)
+    #expect(foreground.monitor.displayedPasteTarget === foreground.applicationB)
+    ctx.appState.setInputText("following")
+    await ctx.controller.confirm()?.value
+    #expect(ctx.paster.pastedTexts == ["following"])
+    #expect(ctx.paster.pastedApplications.first === foreground.applicationB)
+  }
+
   @Test func pinnedConfirmKeepsTheRenderedTargetThroughVoiceStopAndAutoScript() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })

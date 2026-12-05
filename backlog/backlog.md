@@ -67,7 +67,7 @@
 
   専用版は run `20261205-paste-target-badge-opacity80` で `session.py prepare`、`build_launch.py build`、`build_launch.py launch`、`session.py doctor`、`session.py cleanup --remove-build` を実行し、すべて終了コード 0 だった。
 
-- [ ] 入力開始時のアプリにピンを付けた状態で始める設定を、Settings に足す
+- [x] 入力開始時のアプリにピンを付けた状態で始める設定を、Settings に足す
 
   「入力開始時のアプリに貼り付ける」のオン・オフを Settings に足す。初期値はオフで、オフの間は従来どおり、利用者がアプリを操作するたびに貼り付け先が変わる。オンの間は、パネルを開いた瞬間に最前面アプリのアイコンが出て、ピンが付いた状態で始まる。ピンは初期状態として付くだけで、クリックすれば外せる。そのほかの操作は制限しない。上の「貼り付け先アプリの表示を確定ボタンから独立させ、クリックでピンを付ける形にする」の後に着手する。
 
@@ -77,7 +77,17 @@
 
   オンでパネルを開くとピン付きで始まり、クリックで外せること、オフでは今までどおりであること、Koecho が前面のときの開始状態を、実際の入力パネルで確かめたら完了とする。
 
-  決めること：Koecho の一つ前に前面だったアプリを取得できるか。貼り付け先が空のままピンが立った状態で確定したときの扱い。
+  2026-12-05 に専用署名版で本人が「全部OK」と回答した。Settings の項目名と補足、オフでの B への追従と貼り付け、オンで B が前面でも A に固定して貼り付けられること、ピンの解除と再固定、Settings が前面のときに直前の A が固定されることを確認した。
+
+  直前の外部アプリを取得できない場合は、宛先が空のまま確定すると既存の宛先なしエラーを表示し、本文を保持して再試行できる。ピンだけの状態からの解除、最初の外部アプリの捕捉、確定の再試行は App tests で確認した。
+
+  `scripts/verify.py package-tests --run 20261205-pin-default-package-retry` は終了コード 0、18.289 秒、369 件合格。`scripts/verify.py build --run 20261205-pin-default-build` は終了コード 0、6.202 秒、文字列カタログ検査も成功した。`scripts/verify.py app-tests --run 20261205-pin-default-app-tests-retry` は終了コード 0、42.027 秒、298 件・451 ケース合格。失敗・スキップ・残留なし。
+
+  `scripts/verify.py app-tests --run 20261205-pin-default-formal-app` で形式モデルに対応する 9 件を `--only` で指定した。終了コード 0、5.272 秒、9 件・12 ケース合格。失敗・スキップ・残留なし。指定したテスト ID は run の `result.json` に保存した。
+
+  `_JAVA_OPTIONS=-Xmx3g python3 specs/input-panel/verify.py --logs .tmp/verification/formal-input-panel/20261205-pin-default-full` は終了コード 0、1434.90 秒。通常 5 件が `PASS`、故障 84 件が `DETECTED`、到達例 83 件が `REACHED`。初期ピンで直前のアプリを宛先として確定できること、オフと空ピンで宛先なしの経路に入れること、空ピンが最初の外部アプリを捕捉して確定できることを確認した。初回捕捉を飛ばす故障と空ピンの解除を妨げる故障を検出した。
+
+  専用版は run `20261205-pin-default-ui` で `session.py prepare`、`build_launch.py build`、`build_launch.py launch`、`session.py doctor`、`session.py cleanup --remove-build` を実行し、すべて終了コード 0 だった。
 
 ### 症状が出たら調べる
 

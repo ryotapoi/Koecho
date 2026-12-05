@@ -19,7 +19,7 @@ struct InputPanelToolbar: View {
   var pasteTarget: NSRunningApplication?
   var isPasteTargetPinned = false
   var canTogglePasteTargetPin = false
-  var onTogglePasteTargetPin: (NSRunningApplication) -> Void = { _ in }
+  var onTogglePasteTargetPin: (NSRunningApplication?) -> Void = { _ in }
   var onSwitchEngine: () async -> Void
   var onUndoScript: () -> Void
   var onConfirm: () -> Void
@@ -74,7 +74,7 @@ struct InputPanelToolbar: View {
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(isRunningScript || isConfirming)
 
-        if let pasteTarget {
+        if pasteTarget != nil || isPasteTargetPinned {
           PasteTargetButton(application: pasteTarget, isPinned: isPasteTargetPinned) {
             onTogglePasteTargetPin(pasteTarget)
           }
@@ -196,17 +196,17 @@ struct InputPanelToolbar: View {
 }
 
 private struct PasteTargetButton: View {
-  let application: NSRunningApplication
+  let application: NSRunningApplication?
   let isPinned: Bool
   let onTogglePin: () -> Void
 
   var body: some View {
-    let name = application.localizedName ?? application.bundleIdentifier ?? ""
+    let name = application?.localizedName ?? application?.bundleIdentifier ?? ""
     let action = isPinned ? Text("Unpin Paste Target") : Text("Pin Paste Target")
 
     Button(action: onTogglePin) {
       Group {
-        if let icon = application.icon {
+        if let icon = application?.icon {
           Image(nsImage: icon)
             .renderingMode(.original)
             .resizable()
@@ -215,12 +215,15 @@ private struct PasteTargetButton: View {
         } else if !name.isEmpty {
           Text(name)
             .lineLimit(1)
-        } else {
+        } else if application != nil {
           Image(systemName: "app")
+        } else {
+          Image(systemName: "pin.fill")
+            .foregroundStyle(.secondary)
         }
       }
       .overlay(alignment: .topTrailing) {
-        if isPinned {
+        if isPinned && application != nil {
           Image(systemName: "pin.fill")
             .font(.system(size: 7))
             .foregroundStyle(.secondary)

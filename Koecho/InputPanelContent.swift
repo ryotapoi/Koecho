@@ -15,7 +15,7 @@ struct InputPanelContent: View {
   var onSelectLanguage: (String) async -> Void = { _ in }
   var onExecuteScript: (Script) async -> Void
   var onConfirm: () -> Void
-  var onTogglePasteTargetPin: (NSRunningApplication) -> Void = { _ in }
+  var onTogglePasteTargetPin: (NSRunningApplication?) -> Void = { _ in }
   var onSwitchEngine: () async -> Void
   var onCancelPrompt: () -> Void
   var onUndoScript: () -> Void = {}

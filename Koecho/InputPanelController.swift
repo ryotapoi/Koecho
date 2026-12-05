@@ -129,14 +129,17 @@ final class InputPanelController {
     guard case .editing(let editor) = appState.advanceInputPanel(action) else { return }
     textView?.isEditable = true
     let voiceEnabled = appState.settings.voiceInput.isVoiceInputEnabled
-    lifecycleManager.show(from: foregroundApplications.beginPanelRound(), duckVolume: voiceEnabled)
+    let openingApplication = foregroundApplications.beginPanelRound(
+      pinInitialApplication: appState.settings.paste.pinsApplicationAtInputStart
+    )
+    lifecycleManager.show(from: openingApplication, duckVolume: voiceEnabled)
     if voiceEnabled { voiceCoordinator.prepareForShow() }
     else { voiceCoordinator.resetState() }
     clearTextView(in: editor.round, startEngine: voiceEnabled)
     logger.info("Panel shown, isKeyWindow: \(self.panel.isKeyWindow)")
   }
 
-  func togglePasteTargetPin(for displayedApplication: NSRunningApplication) {
+  func togglePasteTargetPin(for displayedApplication: NSRunningApplication?) {
     guard appState.inputPanel.isEditing else { return }
     foregroundApplications.togglePasteTargetPin(for: displayedApplication)
   }

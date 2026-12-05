@@ -1078,6 +1078,16 @@
         }
       }
     },
+    "Paste into the app active when input starts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力開始時のアプリに貼り付ける"
+          }
+        }
+      }
+    },
     "Paste target application has been terminated." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1996,6 +2006,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音量ダッキング"
+          }
+        }
+      }
+    },
+    "When off, text is pasted into the frontmost app when you confirm." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフの場合、確定時の最前面のアプリに貼り付けます。"
           }
         }
       }

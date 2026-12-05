@@ -17,6 +17,7 @@ struct KoechoApp: App {
   // MenuBarExtra content can be recreated when presented; keep shared state in the App.
   @State private var appState = makeInitialAppState()
   @State private var historyStore = makeInitialHistoryStore()
+  private let foregroundApplications: ForegroundApplications?
   @State private var panelController: InputPanelController?
   @State private var hotkeyService: HotkeyService?
   @State private var didPurge = false
@@ -36,6 +37,9 @@ struct KoechoApp: App {
     isHistoryUITest: Bool = isHistoryUITest,
     requestAccessibility: () -> Bool
   ) {
+    foregroundApplications =
+      !isTesting && previewEnvironmentValue != "1" && !isHistoryUITest
+      ? ForegroundApplications() : nil
     guard !isTesting else { return }
     logger.info("Koecho launched")
     guard previewEnvironmentValue != "1", !isHistoryUITest else { return }
@@ -197,7 +201,9 @@ struct KoechoApp: App {
   private func ensurePanelController() -> InputPanelController {
     if let existing = panelController { return existing }
     let controller = InputPanelController(
-      appState: appState, foregroundApplications: ForegroundApplications(), historyStore: historyStore
+      appState: appState,
+      foregroundApplications: foregroundApplications ?? ForegroundApplications(),
+      historyStore: historyStore
     )
     controller.availableLocales = downloadedLocales
     panelController = controller

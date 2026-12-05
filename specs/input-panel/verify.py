@@ -20,13 +20,14 @@ INVARIANTS = """
 TypeOK SpeechPreserved PreviousRoundIsolated PasteTargetAtConfirm CancellationHonored
 ManualExcluded OneSend ScriptFixedAtConfirm
 EditingLocked RecognitionLocked ScriptSelectionLocked NoOpenDuringPaste SinglePendingOpen ConfirmStopWaitsForSwitch
+EmptyPinCanBeCleared
 """.split()
 PROPERTIES = """
 ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe DeferredOpenRecorded
 ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
 EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview CapturedPreviewIgnoresFinal
 ManualCapturesInput ManualStartsAfterStop ManualFailureKeepsInput
-DestinationChosenAtConfirm
+DestinationChosenAtConfirm PinFollowsFirstActivation
 """.split()
 
 # (fault, violated rule). Each run checks only the named rule.
@@ -56,6 +57,8 @@ FAULTS = (
     ("stuck-after-result", "ReturnsToInput"),
     ("use-opening-app", "PasteTargetAtConfirm"),
     ("ignore-pinned-target", "DestinationChosenAtConfirm"),
+    ("ignore-first-pin-activation", "PinFollowsFirstActivation"),
+    ("block-empty-unpin", "EmptyPinCanBeCleared"),
     ("resample-target", "PasteTargetAtConfirm"),
     ("activate-new-foreground", "PasteTargetAtConfirm"),
     ("send-without-front-check", "PasteTargetAtConfirm"),
@@ -133,6 +136,10 @@ WITNESSES = (
     ("RefusedActivationRestores", 1, 1),
     ("FocusChangeBeforeSendRestores", 1, 1),
     ("NoTargetKeepsEditor", 1, 1),
+    ("PreviousAppPinnedAtConfirm", 1, 1),
+    ("UnpinnedRoundIgnoresEarlierApps", 2, 1),
+    ("EmptyPinKeepsEditor", 1, 1),
+    ("EmptyPinCapturedAfterNoTarget", 1, 1),
     ("KoechoUsesLatestExternal", 1, 1),
 )
 CLIPBOARD_WITNESSES = (
@@ -277,7 +284,7 @@ def run_suite(work, jar):
                     "EmptyFinalRespectsEdits", "SwitchStopKeepsShownPreview",
                     "TypingKeepsShownPreview", "CapturedPreviewIgnoresFinal",
                     "ManualCapturesInput", "ManualStartsAfterStop", "ManualFailureKeepsInput",
-                    "DestinationChosenAtConfirm"}
+                    "DestinationChosenAtConfirm", "PinFollowsFirstActivation"}
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
                         "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}

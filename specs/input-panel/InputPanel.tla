@@ -33,11 +33,11 @@ ScriptWord(script) == IF script = "A" THEN "autoA" ELSE "autoB"
 NoDestination == [round |-> 0, app |-> "none"]
 Destination(round, app) == [round |-> round, app |-> app]
 
-Panel(round, phase, body, front) ==
+Panel(round, phase, body, front, initialPin) ==
   [round |-> round, phase |-> phase, body |-> body, openedAt |-> front,
    attempt |-> 0, inputActions |-> 0, recognitionChanged |-> FALSE, speech |-> "none", marked |-> FALSE, prompt |-> FALSE,
    error |-> "none", preview |-> "none",
-   pinnedTarget |-> "none",
+   pinnedTarget |-> initialPin,
    lastExternal |-> IF round = 0 \/ front = "koecho" THEN NoDestination ELSE Destination(round, front)]
 
 Confirmation ==
@@ -53,10 +53,11 @@ NoPaste == [owner |-> 0, target |-> "none", before |-> <<>>, after |-> <<>>,
 NoJob == [owner |-> 0, kind |-> "none"]
 
 Init ==
-  p = [panel |-> Panel(0, "closed", <<>>, "a"), confirmation |-> Confirmation,
-       paste |-> NoPaste, job |-> NoJob, staleJobs |-> {}, staleSpeech |-> {},
-       script |-> "off", voice |-> TRUE, language |-> FALSE, front |-> "a",
-       switchWaiting |-> FALSE]
+  \E front \in {"a", "koecho"}:
+    p = [panel |-> Panel(0, "closed", <<>>, front, "none"), confirmation |-> Confirmation,
+         paste |-> NoPaste, job |-> NoJob, staleJobs |-> {}, staleSpeech |-> {},
+         script |-> "off", voice |-> TRUE, language |-> FALSE, front |-> front,
+         externalBeforeKoecho |-> "none", switchWaiting |-> FALSE]
 
 Phase == p.panel.phase
 Confirming == Phase \in {"stopping", "auto"}
@@ -67,9 +68,18 @@ NewRoom == p.panel.round < MaxRounds
 NewBody(round) == {<<>>, <<Word(round, "typed")>>}
 CanSampleInput == p.panel.inputActions < MaxInputActions
 
-Open(s, body) ==
-  [s EXCEPT !.panel = Panel(s.panel.round + 1, "editing", body, s.front),
-            !.confirmation = Confirmation, !.switchWaiting = FALSE]
+\* ForegroundApplications.beginPanelRound samples the setting on each new round.
+Open(s, body, pinAtStart) ==
+  LET initialPin == CASE ~pinAtStart -> "none"
+                      [] s.front \in Apps -> s.front
+                      [] s.externalBeforeKoecho \in Apps -> s.externalBeforeKoecho
+                      [] OTHER -> "awaiting"
+  IN [s EXCEPT !.panel = Panel(s.panel.round + 1, "editing", body, s.front, initialPin),
+               !.confirmation = Confirmation, !.switchWaiting = FALSE]
+
+OpenNewRound ==
+  \E body \in NewBody(p.panel.round + 1), pinAtStart \in BOOLEAN:
+    p' = Open(p, body, pinAtStart)
 
 \* KoechoApp.handleSingleTap/handleDoubleTap/togglePanel; InputPanelController.showPanel
 \* and PanelLifecycleManager.show/clearState. A confirm on the visible panel
@@ -77,25 +87,28 @@ Open(s, body) ==
 OpenWithHotkey ==
   /\ Phase = "closed"
   /\ NewRoom
-  /\ \E body \in NewBody(p.panel.round + 1): p' = Open(p, body)
+  /\ OpenNewRound
 
 \* KoechoApp.togglePanel; retain one opening request until ClipboardPaster.paste returns.
 HotkeyDuringPaste ==
   /\ Phase = "pasting"
   /\ NewRoom
   /\ IF Fault \in {"early-open", "stale-paste-restore", "stale-paste-target"}
-       THEN \E body \in NewBody(p.panel.round + 1): p' = Open(p, body)
+       THEN OpenNewRound
        ELSE /\ Len(p.paste.requests) < 2
             /\ (Len(p.paste.requests) = 0 \/ Fault = "queue-each-hotkey")
             /\ p' = [p EXCEPT !.paste.requests = Append(@, p.panel.round + 1)]
 
-\* ForegroundApplications.beginPanelRound seeds from the opening front.
-\* Activation notifications update the most recent external app in that round,
-\* including during a paste that may return to the same round on failure.
+\* ForegroundApplications.observe preserves the previous external app for a
+\* future start in Koecho. Within a round it tracks and captures activations.
 FocusChanges(app) ==
   [p EXCEPT !.front = app,
+            !.externalBeforeKoecho = IF app = "koecho" THEN p.front ELSE "none",
             !.panel.lastExternal =
-               IF Phase # "closed" /\ app \in Apps THEN Destination(p.panel.round, app) ELSE @]
+               IF Phase # "closed" /\ app \in Apps THEN Destination(p.panel.round, app) ELSE @,
+            !.panel.pinnedTarget =
+               IF Phase # "closed" /\ app \in Apps /\ @ = "awaiting" /\ Fault # "ignore-first-pin-activation"
+               THEN app ELSE @]
 
 ChangeForeground ==
   \E app \in FrontApps \ {p.front}: p' = FocusChanges(app)
@@ -106,10 +119,11 @@ TrackingTarget(s) ==
 CurrentTarget(s) ==
   IF s.panel.pinnedTarget \in Apps THEN s.panel.pinnedTarget ELSE TrackingTarget(s)
 
-\* InputPanelController.togglePasteTargetPin captures the displayed external app.
+\* InputPanelController.togglePasteTargetPin captures the displayed app or releases the pin.
 ToggleTargetPin ==
   /\ Phase = "editing"
-  /\ p.panel.pinnedTarget \in Apps \/ p.panel.lastExternal.app \in Apps
+  /\ p.panel.pinnedTarget # "none" \/ p.panel.lastExternal.app \in Apps
+  /\ p.panel.pinnedTarget # "awaiting" \/ Fault # "block-empty-unpin"
   /\ p' = [p EXCEPT !.panel.pinnedTarget =
           IF @ = "none" THEN p.panel.lastExternal.app ELSE "none"]
 
@@ -490,7 +504,7 @@ OpenDeferred ==
   /\ Phase = "closed"
   /\ p.confirmation.openDue # 0
   /\ NewRoom
-  /\ \E body \in NewBody(p.panel.round + 1): p' = Open(p, body)
+  /\ OpenNewRound
 
 \* Fault: release the deferred opening before dispatching showPanel.
 DropDeferred ==
@@ -520,7 +534,9 @@ TypeOK ==
   /\ p.panel.phase \in {"closed", "editing", "manual-stopping", "manual", "stopping", "auto", "pasting"}
   /\ p.script \in Scripts
   /\ p.front \in FrontApps
-  /\ p.panel.pinnedTarget \in Apps \cup {"none"}
+  /\ p.externalBeforeKoecho \in
+       (IF p.front = "koecho" THEN Apps \cup {"none"} ELSE {"none"})
+  /\ p.panel.pinnedTarget \in Apps \cup {"none", "awaiting"}
   /\ p.confirmation.acceptedTarget \in Apps \cup {"none"}
   /\ p.confirmation.postedTo \in FrontApps \cup {"none"}
   /\ p.paste.target \in Apps \cup {"none"}
@@ -624,6 +640,16 @@ OldPasteKeepsDestination ==
   (p.paste.owner # 0 /\ p.paste.owner # p.panel.round /\ p'.paste = NoPaste) =>
     UNCHANGED p.panel.lastExternal
 PreviousRoundTargetUnchanged == [][OldPasteKeepsDestination]_p
+
+EmptyPinCanBeCleared ==
+  (Phase = "editing" /\ p.panel.pinnedTarget = "awaiting") =>
+    ENABLED (ToggleTargetPin /\ p'.panel.pinnedTarget = "none")
+
+PinFollowsFirstActivation == [] [
+  (Phase # "closed" /\ p'.front \in Apps /\ p'.front # p.front) =>
+    CASE p.panel.pinnedTarget = "awaiting" -> p'.panel.pinnedTarget = p'.front
+      [] OTHER -> UNCHANGED p.panel.pinnedTarget
+]_p
 
 \* ③ All completed work, including errors and timeouts, returns to editing
 \* or a closed panel. Otherwise the user may be stuck in a busy state.
@@ -746,6 +772,15 @@ ChangedTargetSent == p.confirmation.acceptedTarget \in Apps \ {p.panel.openedAt}
 PinnedTargetWithDifferentForeground == Phase = "stopping" /\ p.front \in Apps /\
   p.confirmation.acceptedTarget = p.panel.pinnedTarget /\ p.panel.pinnedTarget \in Apps \ {p.front}
 NoTargetKeepsEditor == Phase = "editing" /\ p.panel.error = "no-target" /\ p.panel.body # <<>>
+PreviousAppPinnedAtConfirm == Phase = "stopping" /\ p.panel.openedAt = "koecho" /\
+  p.front = "koecho" /\ p.panel.lastExternal = NoDestination /\
+  p.panel.pinnedTarget \in Apps /\ p.confirmation.acceptedTarget = p.panel.pinnedTarget
+UnpinnedRoundIgnoresEarlierApps == NoTargetKeepsEditor /\ p.panel.openedAt = "koecho" /\
+  p.externalBeforeKoecho \in Apps /\ p.panel.pinnedTarget = "none" /\ p.panel.lastExternal = NoDestination
+EmptyPinKeepsEditor == NoTargetKeepsEditor /\ p.panel.pinnedTarget = "awaiting"
+EmptyPinCapturedAfterNoTarget == NoTargetKeepsEditor /\ p.panel.openedAt = "koecho" /\
+  p.front \in Apps /\ p.panel.pinnedTarget \in Apps \ {p.front} /\
+  ENABLED (Confirm /\ p'.confirmation.acceptedTarget = p.panel.pinnedTarget)
 KoechoUsesLatestExternal == Phase = "stopping" /\ p.panel.openedAt = "koecho" /\
   p.front = "koecho" /\ p.confirmation.acceptedTarget = p.panel.lastExternal.app /\
   p.confirmation.acceptedTarget \in Apps

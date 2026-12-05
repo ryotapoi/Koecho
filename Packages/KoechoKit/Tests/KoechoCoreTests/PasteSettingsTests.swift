@@ -42,4 +42,28 @@ struct PasteSettingsTests {
     let settings = PasteSettings(defaults: defaults)
     #expect(settings.pasteDelay == 0.0)
   }
+
+  @Test func pinAtInputStartDefaultsOffForMissingAndInvalidValues() throws {
+    let suiteName = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let invalidValues: [Any?] = [nil, "true", 1, Data()]
+    for value in invalidValues {
+      defaults.set(value, forKey: "pinsApplicationAtInputStart")
+      #expect(!PasteSettings(defaults: defaults).pinsApplicationAtInputStart)
+    }
+  }
+
+  @Test func persistsPinAtInputStartInBothDirections() throws {
+    let suiteName = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let settings = PasteSettings(defaults: defaults)
+
+    settings.pinsApplicationAtInputStart = true
+    #expect(PasteSettings(defaults: defaults).pinsApplicationAtInputStart)
+    settings.pinsApplicationAtInputStart = false
+    #expect(!PasteSettings(defaults: defaults).pinsApplicationAtInputStart)
+  }
 }

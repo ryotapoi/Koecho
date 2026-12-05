@@ -18,6 +18,14 @@ struct GeneralSettingsView: View {
       )
       VolumeDuckingSection(volumeDucking: volumeDucking)
       Section("Clipboard") {
+        Toggle(isOn: $paste.pinsApplicationAtInputStart) {
+          VStack(alignment: .leading, spacing: 3) {
+            Text("Paste into the app active when input starts")
+            Text("When off, text is pasted into the frontmost app when you confirm.")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+        }
         TextField("Clipboard restore delay (sec)", value: $paste.pasteDelay, format: .number)
       }
     }
