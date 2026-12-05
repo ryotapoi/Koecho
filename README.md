@@ -5,7 +5,7 @@
 A lightweight voice input app for macOS.
 Invoke with a hotkey, edit text by voice and keyboard, process it with shell scripts, and paste it into the foreground app.
 
-<img src="derived/screenshot-en.png" alt="Koecho floating panel" width="600">
+<img src="derived/demo.gif" alt="Koecho demo: dictate text, jump between replacement candidates with Command+G, replace with Command+R, then switch to English">
 
 ## Features
 
@@ -52,8 +52,10 @@ The system will prompt for these permissions on first launch:
 1. Press the hotkey (default: Fn key) to show the floating panel
 2. Dictate or type your text
 3. Optionally run a script (the text is replaced in place)
-4. Press the hotkey again to confirm and paste into the foreground app
+4. Press the hotkey again to confirm and paste into the paste target app
 5. Press Escape to cancel
+
+The icon to the right of the Confirm button shows the paste target app and follows the frontmost app as you switch. Click the icon to pin it: text is then pasted into that app even if another app comes to the front. Click again to unpin. Turn on "Paste into the app active when input starts" under Settings > General > Clipboard to open the panel with the frontmost app already pinned.
 
 If recognition fails to start, close and reopen the panel to retry. After changing the microphone in Settings, reopen the panel to use the selected input.
 

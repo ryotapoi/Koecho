@@ -4,6 +4,17 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.0 — 2026-12-05
+
+### What's New
+
+- The input panel shows the icon of the paste target app to the right of the Confirm button. The icon follows the frontmost app as you switch apps. Click it to pin the paste target, so text is pasted into that app even if another app comes to the front; click again to unpin.
+- Added "Paste into the app active when input starts" under Settings > General > Clipboard (off by default). When on, the panel opens with the frontmost app pinned. If Koecho itself is frontmost, the app active just before it is pinned; if none is available, the first app you switch to is pinned.
+
+### Internal
+
+- The history protection UI tests now launch a separately identified app, so permission prompts no longer stall them.
+
 ## 2.1.2 — 2026-12-02
 
 ### Bug Fixes
