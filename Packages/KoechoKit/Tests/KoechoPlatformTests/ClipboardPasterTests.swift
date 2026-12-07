@@ -172,6 +172,33 @@ struct ClipboardPasterTests {
     #expect(await waitForString("original", on: pasteboard))
   }
 
+  @Test(arguments: [false, true])
+  func clipboardPasterRestoresEachPasteboardWhenSwitching(copiedOnFirst: Bool) async throws {
+    let paster = ClipboardPaster(cgEventClient: MockCGEventClient())
+    let target = MockClipboardPasteTarget()
+    let first = makeTestPasteboard()
+    let second = makeTestPasteboard()
+    first.clearContents()
+    first.setString("first original", forType: .string)
+    second.clearContents()
+    second.setString("second original", forType: .string)
+    defer { paster.restoreClipboard() }
+
+    try await paster.paste(text: "first paste", to: target, using: first, pasteDelay: 60)
+    #expect(first.string(forType: .string) == "first paste")
+    if copiedOnFirst {
+      first.clearContents()
+      first.setString("external copy", forType: .string)
+    }
+
+    try await paster.paste(text: "second paste", to: target, using: second, pasteDelay: 0.5)
+    #expect(second.string(forType: .string) == "second paste")
+    let expectedFirst = copiedOnFirst ? "external copy" : "first original"
+    #expect(first.string(forType: .string) == expectedFirst)
+    #expect(await waitForString("second original", on: second))
+    #expect(first.string(forType: .string) == expectedFirst)
+  }
+
   @Test(arguments: [false, true], [false, true])
   func clipboardPasterPreservesNewCopy(historyCopy: Bool, immediate: Bool) async throws {
     let pasteboard = makeTestPasteboard()
