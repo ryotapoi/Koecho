@@ -87,9 +87,60 @@ struct ViewPureLogicTests {
     )
 
     #expect(descriptions == [
-      "Scripts",
+      "Scripts are protected until you reset them.",
       "History could not be loaded. It is protected, and new entries are not being recorded. Reset it from the History settings page to resume recording.",
     ])
+  }
+
+  @Test(arguments: [
+    (SettingsLoadFailure.scripts, "Scripts are protected"),
+    (.replacementRules, "Replacement rules are protected"),
+    (.autoRunScriptId, "Auto-run on Confirm was cleared"),
+    (.autoRunShortcut, "Auto-run cycle"),
+    (.scriptTimeout, "Timeout in Script Settings"),
+    (.replacementAllShortcut, "Replace All"),
+    (.replacementShortcut, "Replacement"),
+    (.nextReplacementCandidateShortcut, "Next replacement candidate"),
+    (.previousReplacementCandidateShortcut, "Previous replacement candidate"),
+    (.isAutoReplacementEnabled, "Auto-replace"),
+    (.nextLanguageShortcut, "Switch to next language"),
+    (.voiceInputShortcut, "Voice input"),
+    (.pasteDelay, "Clipboard restore delay (sec)"),
+    (.pinsApplicationAtInputStart, "Paste into the app active when input starts"),
+    (.isHistoryEnabled, "Enable History"),
+    (.historyMaxCount, "Max entries"),
+    (.historyRetentionDays, "Retention days"),
+    (.hotkeyConfig, "Modifier Key"),
+    (.isVolumeDuckingEnabled, "Lower system volume while input panel is open"),
+    (.volumeDuckingLevel, "Target volume"),
+    (.voiceInputMode, "Enable voice input"),
+    (.speechAnalyzerLocale, "Language"),
+    (.audioInputDeviceUID, "Microphone was reset to System Default"),
+    (.audioInputDeviceName, "The saved Microphone name was cleared"),
+  ])
+  func loadFailureDescriptionsNameEachSetting(failure: SettingsLoadFailure, name: String) throws {
+    let descriptions = KoechoApp.loadFailureDescriptions(
+      settingsFailures: [failure], historyIsUnavailable: false
+    )
+    let description = try #require(descriptions.first)
+    #expect(descriptions.count == 1)
+    #expect(description.localizedCaseInsensitiveContains(name))
+  }
+
+  @Test func loadFailureDescriptionsReportWhatRecoveredAndWhatRemainsProtected() {
+    let descriptions = KoechoApp.loadFailureDescriptions(
+      settingsFailures: [.pasteDelay, .voiceInputShortcut, .historyMaxCount, .historyRetentionDays,
+                         .audioInputDeviceUID, .audioInputDeviceName],
+      historyIsUnavailable: false
+    )
+
+    #expect(descriptions.count == 4)
+    #expect(descriptions.contains { $0.contains("restored the default values") && $0.contains("Clipboard restore delay") })
+    #expect(descriptions.contains { $0.contains("cleared the shortcut assignments") && $0.contains("Voice input") })
+    #expect(descriptions.contains { $0.contains("Microphone was reset to System Default") })
+    #expect(descriptions.contains {
+      $0.contains("History cleanup is paused") && $0.contains("Max entries") && $0.contains("Retention days")
+    })
   }
 
   @Test func levelColorUsesExpectedThresholds() {

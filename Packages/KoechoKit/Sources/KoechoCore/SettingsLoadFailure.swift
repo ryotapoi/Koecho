@@ -11,4 +11,16 @@ public enum SettingsLoadFailure: String, CaseIterable, Hashable, Sendable {
   case isAutoReplacementEnabled
   case nextLanguageShortcut
   case voiceInputShortcut
+  case pasteDelay
+  case pinsApplicationAtInputStart
+  case isHistoryEnabled
+  case historyMaxCount
+  case historyRetentionDays
+  case hotkeyConfig
+  case isVolumeDuckingEnabled
+  case volumeDuckingLevel
+  case voiceInputMode
+  case speechAnalyzerLocale
+  case audioInputDeviceUID
+  case audioInputDeviceName
 }

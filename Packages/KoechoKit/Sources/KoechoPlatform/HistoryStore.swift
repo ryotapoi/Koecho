@@ -49,7 +49,7 @@ public final class HistoryStore {
     guard settings.isHistoryEnabled, !isUnavailable else { return }
     let entry = HistoryEntry(text: text)
     entries.insert(entry, at: 0)
-    purge(maxCount: settings.historyMaxCount, retentionDays: settings.historyRetentionDays)
+    purge(settings: settings)
   }
 
   @discardableResult
@@ -86,11 +86,14 @@ public final class HistoryStore {
     return true
   }
 
-  public func purge(maxCount: Int, retentionDays: Int) {
+  public func purge(settings: HistorySettings) {
     guard !isUnavailable else { return }
-    let cutoff = Calendar.current.date(byAdding: .day, value: -retentionDays, to: Date())!
-    entries.removeAll { $0.timestamp < cutoff }
-    if entries.count > maxCount {
+    if let retentionDays = settings.historyRetentionDays,
+      let cutoff = Calendar.current.date(byAdding: .day, value: -retentionDays, to: Date())
+    {
+      entries.removeAll { $0.timestamp < cutoff }
+    }
+    if let maxCount = settings.historyMaxCount, entries.count > maxCount {
       entries = Array(entries.prefix(maxCount))
     }
     save()

@@ -67,15 +67,19 @@ public final class VoiceInputSettings {
     _voiceInputShortcutKey = nil
     _nextLanguageShortcutKey = nil
 
-    _isVoiceInputEnabled = Self.voiceInputEnabled(
-      from: defaults.string(forKey: "voiceInputMode")
-    )
-
-    _speechAnalyzerLocale =
-      defaults.string(forKey: "speechAnalyzerLocale")
+    var reader = SettingsValueReader(defaults: defaults)
+    _isVoiceInputEnabled = reader.read(.voiceInputMode) { stored in
+      switch stored as? String {
+      case "off": false
+      case "dictation", "speechAnalyzer", "on": true
+      default: nil
+      }
+    } ?? true
+    _speechAnalyzerLocale = reader.read(.speechAnalyzerLocale) { $0 as? String }
       ?? Self.systemSpeechAnalyzerLocale()
-    _audioInputDeviceUID = defaults.string(forKey: "audioInputDeviceUID")
-    _audioInputDeviceName = defaults.string(forKey: "audioInputDeviceName")
+    _audioInputDeviceUID = reader.read(.audioInputDeviceUID) { $0 as? String }
+    _audioInputDeviceName = reader.read(.audioInputDeviceName) { $0 as? String }
+    loadFailures = reader.failures
 
     if let storedShortcut = defaults.object(forKey: "voiceInputShortcut") {
       if let data = storedShortcut as? Data {
@@ -117,14 +121,6 @@ public final class VoiceInputSettings {
     return preferred.replacing("_", with: "-")
   }
 
-  nonisolated private static func voiceInputEnabled(from rawValue: String?) -> Bool {
-    switch rawValue {
-    case "off": false
-    case "dictation", "speechAnalyzer", "on", nil: true
-    default: true
-    }
-  }
-
   private func save() {
     do {
       defaults.set(try ShortcutKey.encodeOptional(_voiceInputShortcutKey), forKey: "voiceInputShortcut")
@@ -136,17 +132,17 @@ public final class VoiceInputSettings {
     } catch {
       logger.error("Failed to encode nextLanguageShortcut: \(error.localizedDescription)")
     }
-    defaults.set(_isVoiceInputEnabled ? "on" : "off", forKey: "voiceInputMode")
-    defaults.set(_speechAnalyzerLocale, forKey: "speechAnalyzerLocale")
+    defaults.set(_isVoiceInputEnabled ? "on" : "off", forKey: SettingsLoadFailure.voiceInputMode.rawValue)
+    defaults.set(_speechAnalyzerLocale, forKey: SettingsLoadFailure.speechAnalyzerLocale.rawValue)
     if let uid = _audioInputDeviceUID {
-      defaults.set(uid, forKey: "audioInputDeviceUID")
+      defaults.set(uid, forKey: SettingsLoadFailure.audioInputDeviceUID.rawValue)
     } else {
-      defaults.removeObject(forKey: "audioInputDeviceUID")
+      defaults.removeObject(forKey: SettingsLoadFailure.audioInputDeviceUID.rawValue)
     }
     if let name = _audioInputDeviceName {
-      defaults.set(name, forKey: "audioInputDeviceName")
+      defaults.set(name, forKey: SettingsLoadFailure.audioInputDeviceName.rawValue)
     } else {
-      defaults.removeObject(forKey: "audioInputDeviceName")
+      defaults.removeObject(forKey: SettingsLoadFailure.audioInputDeviceName.rawValue)
     }
   }
 }

@@ -1,6 +1,8 @@
+import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import SwiftUI
 import Testing
 
 @testable import Koecho
@@ -62,7 +64,7 @@ struct AppStartupSettingsTests {
       applicationSupportURL: support
     )
     #expect(verification.entries.isEmpty)
-    verification.purge(maxCount: 1, retentionDays: 1)
+    verification.purge(settings: settings)
     verification.add(text: "verification", settings: settings)
     let verificationFile = support.appendingPathComponent("com.ryotapoi.Koecho.Verification/history.json")
     #expect(FileManager.default.fileExists(atPath: verificationFile.path))
@@ -144,6 +146,45 @@ struct AppStartupSettingsTests {
     #expect(preserved["scriptTimeout"] is String)
     #expect(preserved["voiceInputMode"] is String)
     #expect(preserved["voiceInputShortcut"] is Data)
+  }
+
+  @Test func historySettingsFieldsCanReenterDefaultLimits() throws {
+    let suite = "koecho-history-field-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set("invalid", forKey: "historyMaxCount")
+    defaults.set("invalid", forKey: "historyRetentionDays")
+    let settings = HistorySettings(defaults: defaults)
+    let host = NSHostingView(
+      rootView: HistorySettingsGroup(settings: settings).environment(\.locale, Locale(identifier: "en_US"))
+    )
+    let window = NSWindow(contentViewController: NSViewController())
+    window.contentView = host
+    window.setContentSize(NSSize(width: 600, height: 240))
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+    host.layoutSubtreeIfNeeded()
+
+    func textFields(in view: NSView) -> [NSTextField] {
+      if let field = view as? NSTextField { return [field] }
+      return view.subviews.flatMap { textFields(in: $0) }
+    }
+    let fields = textFields(in: host).filter(\.isEditable)
+    for value in ["500", "30"] {
+      let field = try #require(fields.first { $0.placeholderString == value })
+      #expect(field.stringValue.isEmpty)
+      #expect(window.makeFirstResponder(field))
+      let editor = try #require(field.currentEditor() as? NSTextView)
+      editor.insertText(value, replacementRange: editor.selectedRange())
+      #expect(window.makeFirstResponder(nil))
+    }
+
+    let reloaded = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    #expect(reloaded.loadFailures.isEmpty)
+    #expect(reloaded.historyMaxCount == 500)
+    #expect(reloaded.historyRetentionDays == 30)
   }
 
   @Test func normalStartupRetainsSettingsAndNormalization() throws {

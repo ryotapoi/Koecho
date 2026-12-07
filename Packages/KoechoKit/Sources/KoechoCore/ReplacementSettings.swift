@@ -71,7 +71,9 @@ public final class ReplacementSettings {
     _replacementRules = []
     _replacementShortcutKey = Self.defaultReplacementShortcutKey
     _replacementAllShortcutKey = Self.defaultReplacementAllShortcutKey
-    _isAutoReplacementEnabled = false
+    var reader = SettingsValueReader(defaults: defaults)
+    _isAutoReplacementEnabled = reader.boolean(.isAutoReplacementEnabled) ?? false
+    loadFailures = reader.failures
 
     nextReplacementCandidateShortcutKey = loadCandidateShortcut(
       .nextReplacementCandidateShortcut, default: Self.defaultNextReplacementCandidateShortcutKey)
@@ -129,17 +131,6 @@ public final class ReplacementSettings {
       }
     } else {
       _replacementAllShortcutKey = Self.defaultReplacementAllShortcutKey
-    }
-
-    if let enabled = defaults.object(forKey: "isAutoReplacementEnabled") {
-      if let enabled = enabled as? Bool {
-        _isAutoReplacementEnabled = enabled
-      } else {
-        loadFailures.insert(.isAutoReplacementEnabled)
-        _isAutoReplacementEnabled = false
-      }
-    } else {
-      _isAutoReplacementEnabled = false
     }
 
     save()
@@ -217,6 +208,6 @@ public final class ReplacementSettings {
     } catch {
       logger.error("Failed to encode replacementAllShortcut: \(error.localizedDescription)")
     }
-    defaults.set(_isAutoReplacementEnabled, forKey: "isAutoReplacementEnabled")
+    defaults.set(_isAutoReplacementEnabled, forKey: SettingsLoadFailure.isAutoReplacementEnabled.rawValue)
   }
 }

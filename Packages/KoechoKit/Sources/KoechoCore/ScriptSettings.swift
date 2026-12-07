@@ -63,18 +63,9 @@ public final class ScriptSettings {
     _scripts = []
     _autoRunScriptId = nil
     _autoRunShortcutKey = nil
-    _scriptTimeout = 30.0
-
-    if let timeout = defaults.object(forKey: "scriptTimeout") {
-      if let timeout = timeout as? TimeInterval {
-        _scriptTimeout = max(1, timeout)
-      } else {
-        loadFailures.insert(.scriptTimeout)
-        _scriptTimeout = 30.0
-      }
-    } else {
-      _scriptTimeout = 30.0
-    }
+    var reader = SettingsValueReader(defaults: defaults)
+    _scriptTimeout = max(1, reader.finiteDouble(.scriptTimeout) ?? 30.0)
+    loadFailures = reader.failures
 
     if let storedScripts = defaults.object(forKey: "scripts") {
       if let data = storedScripts as? Data {
@@ -171,7 +162,7 @@ public final class ScriptSettings {
   }
 
   private func save() {
-    defaults.set(_scriptTimeout, forKey: "scriptTimeout")
+    defaults.set(_scriptTimeout, forKey: SettingsLoadFailure.scriptTimeout.rawValue)
     if !isScriptsProtected {
       do {
         let data = try JSONEncoder().encode(_scripts)

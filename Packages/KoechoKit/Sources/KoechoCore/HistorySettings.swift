@@ -3,48 +3,51 @@ import Observation
 
 @MainActor @Observable
 public final class HistorySettings {
+  public static let defaultMaxCount = 500
+  public static let defaultRetentionDays = 30
+
   private let defaults: UserDefaults
+  public let loadFailures: Set<SettingsLoadFailure>
 
-  private var _isHistoryEnabled: Bool
   public var isHistoryEnabled: Bool {
-    get { _isHistoryEnabled }
+    didSet { defaults.set(isHistoryEnabled, forKey: SettingsLoadFailure.isHistoryEnabled.rawValue) }
+  }
+
+  private var maxCountLimit: Int?
+  public var historyMaxCount: Int? {
+    get { maxCountLimit }
     set {
-      _isHistoryEnabled = newValue
-      save()
+      guard let newValue else { return }
+      maxCountLimit = max(1, newValue)
+      defaults.set(maxCountLimit, forKey: SettingsLoadFailure.historyMaxCount.rawValue)
     }
   }
 
-  private var _historyMaxCount: Int
-  public var historyMaxCount: Int {
-    get { _historyMaxCount }
+  private var retentionDaysLimit: Int?
+  public var historyRetentionDays: Int? {
+    get { retentionDaysLimit }
     set {
-      _historyMaxCount = max(1, newValue)
-      save()
-    }
-  }
-
-  private var _historyRetentionDays: Int
-  public var historyRetentionDays: Int {
-    get { _historyRetentionDays }
-    set {
-      _historyRetentionDays = max(1, newValue)
-      save()
+      guard let newValue else { return }
+      retentionDaysLimit = max(1, newValue)
+      defaults.set(retentionDaysLimit, forKey: SettingsLoadFailure.historyRetentionDays.rawValue)
     }
   }
 
   public init(defaults: UserDefaults) {
     self.defaults = defaults
 
-    _isHistoryEnabled = defaults.object(forKey: "isHistoryEnabled") as? Bool ?? true
-    _historyMaxCount = max(1, defaults.object(forKey: "historyMaxCount") as? Int ?? 500)
-    _historyRetentionDays = max(1, defaults.object(forKey: "historyRetentionDays") as? Int ?? 30)
+    var reader = SettingsValueReader(defaults: defaults)
+    isHistoryEnabled = reader.boolean(.isHistoryEnabled) ?? true
+    maxCountLimit = reader.integer(.historyMaxCount, whenMissing: Self.defaultMaxCount).map { max(1, $0) }
+    retentionDaysLimit = reader.integer(.historyRetentionDays, whenMissing: Self.defaultRetentionDays).map { max(1, $0) }
+    loadFailures = reader.failures
 
-    save()
-  }
-
-  private func save() {
-    defaults.set(_isHistoryEnabled, forKey: "isHistoryEnabled")
-    defaults.set(_historyMaxCount, forKey: "historyMaxCount")
-    defaults.set(_historyRetentionDays, forKey: "historyRetentionDays")
+    defaults.set(isHistoryEnabled, forKey: SettingsLoadFailure.isHistoryEnabled.rawValue)
+    if let maxCountLimit {
+      defaults.set(maxCountLimit, forKey: SettingsLoadFailure.historyMaxCount.rawValue)
+    }
+    if let retentionDaysLimit {
+      defaults.set(retentionDaysLimit, forKey: SettingsLoadFailure.historyRetentionDays.rawValue)
+    }
   }
 }

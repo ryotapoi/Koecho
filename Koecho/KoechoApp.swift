@@ -111,10 +111,7 @@ struct KoechoApp: App {
       startHotkeyService()
       if !didPurge {
         didPurge = true
-        historyStore.purge(
-          maxCount: appState.settings.history.historyMaxCount,
-          retentionDays: appState.settings.history.historyRetentionDays
-        )
+        historyStore.purge(settings: appState.settings.history)
       }
       presentSettingsLoadAlertIfNeeded()
     }
@@ -175,27 +172,85 @@ struct KoechoApp: App {
     settingsFailures: [SettingsLoadFailure],
     historyIsUnavailable: Bool
   ) -> [String] {
-    var descriptions = settingsFailures.map(settingsLoadFailureDescription)
+    var descriptions: [String] = []
+    let defaultsRestored = settingsFailures.compactMap(defaultedSettingName).formatted(.list(type: .and))
+    if !defaultsRestored.isEmpty {
+      descriptions.append(String(
+        localized: "Koecho restored the default values for \(defaultsRestored).",
+        comment: "The placeholder lists the names of settings reset to their default values."
+      ))
+    }
+    let unassignedShortcuts = settingsFailures.compactMap(unassignedShortcutName).formatted(.list(type: .and))
+    if !unassignedShortcuts.isEmpty {
+      descriptions.append(String(
+        localized: "Koecho cleared the shortcut assignments for \(unassignedShortcuts). You can reassign them in Settings.",
+        comment: "The placeholder lists the names of shortcuts whose assignments were cleared."
+      ))
+    }
+    if settingsFailures.contains(.autoRunScriptId) {
+      descriptions.append(String(localized: "Auto-run on Confirm was cleared. Choose a script again in the input panel."))
+    }
+    if settingsFailures.contains(.audioInputDeviceUID) {
+      descriptions.append(String(localized: "Microphone was reset to System Default. Select a device in Settings."))
+    } else if settingsFailures.contains(.audioInputDeviceName) {
+      descriptions.append(String(localized: "The saved Microphone name was cleared. Select the device again in Settings to restore its name."))
+    }
+    let pausedLimits = settingsFailures.compactMap(historyLimitName).formatted(.list(type: .and))
+    if !pausedLimits.isEmpty {
+      descriptions.append(String(
+        localized: "History cleanup is paused for \(pausedLimits) until you enter new values in History settings.",
+        comment: "The placeholder lists the names of history settings temporarily suspended to avoid deleting entries."
+      ))
+    }
+    if settingsFailures.contains(.scripts) {
+      descriptions.append(String(localized: "Scripts are protected until you reset them."))
+    }
+    if settingsFailures.contains(.replacementRules) {
+      descriptions.append(String(localized: "Replacement rules are protected until you reset them."))
+    }
     if historyIsUnavailable {
       descriptions.append(String(localized: "History could not be loaded. It is protected, and new entries are not being recorded. Reset it from the History settings page to resume recording."))
     }
     return descriptions
   }
 
-  private static func settingsLoadFailureDescription(_ failure: SettingsLoadFailure) -> String {
+  private static func defaultedSettingName(_ failure: SettingsLoadFailure) -> String? {
     switch failure {
-    case .scripts: String(localized: "Scripts")
-    case .autoRunScriptId: String(localized: "Auto-run script")
-    case .autoRunShortcut: String(localized: "Auto-run shortcut")
-    case .scriptTimeout: String(localized: "Script timeout")
-    case .replacementRules: String(localized: "Replacement rules")
+    case .scriptTimeout: String(localized: "Timeout in Script Settings")
     case .replacementAllShortcut: String(localized: .replaceAllShortcut)
     case .replacementShortcut: String(localized: "Replacement shortcut")
     case .nextReplacementCandidateShortcut: String(localized: .nextReplacementCandidate)
     case .previousReplacementCandidateShortcut: String(localized: .previousReplacementCandidate)
     case .isAutoReplacementEnabled: String(localized: "Auto-replace")
+    case .pasteDelay: String(localized: "Clipboard restore delay (sec)")
+    case .pinsApplicationAtInputStart: String(localized: "Paste into the app active when input starts")
+    case .isHistoryEnabled: String(localized: "Enable History")
+    case .hotkeyConfig:
+      [String(localized: "Modifier Key"), String(localized: "Tap Mode")].formatted(.list(type: .and))
+    case .isVolumeDuckingEnabled: String(localized: "Lower system volume while input panel is open")
+    case .volumeDuckingLevel: String(localized: "Target volume")
+    case .voiceInputMode: String(localized: "Enable voice input")
+    case .speechAnalyzerLocale: String(localized: "Language")
+    case .scripts, .replacementRules, .autoRunScriptId, .autoRunShortcut, .nextLanguageShortcut,
+      .voiceInputShortcut, .historyMaxCount, .historyRetentionDays, .audioInputDeviceUID, .audioInputDeviceName:
+      nil
+    }
+  }
+
+  private static func unassignedShortcutName(_ failure: SettingsLoadFailure) -> String? {
+    switch failure {
+    case .autoRunShortcut: String(localized: "Auto-run cycle shortcut")
     case .nextLanguageShortcut: String(localized: "Switch to next language")
     case .voiceInputShortcut: String(localized: "Voice input shortcut")
+    default: nil
+    }
+  }
+
+  private static func historyLimitName(_ failure: SettingsLoadFailure) -> String? {
+    switch failure {
+    case .historyMaxCount: String(localized: "Max entries")
+    case .historyRetentionDays: String(localized: "Retention days")
+    default: nil
     }
   }
 

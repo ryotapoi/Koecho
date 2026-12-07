@@ -78,10 +78,18 @@ final class HistoryLoadProtectionUITests: XCTestCase {
 
   func testHistoryAndSettingsFailuresAreCombinedInOneDialog() {
     app.terminate()
-    app.launchArguments += ["-scripts", "invalid"]
+    app.launchArguments += [
+      "-scripts", "invalid", "-historyMaxCount", "invalid", "-historyRetentionDays", "invalid",
+    ]
     app.launch()
 
-    dismissLoadAlert(containing: ["Scripts", "History could not be loaded"])
+    dismissLoadAlert(containing: [
+      "Scripts are protected",
+      "History could not be loaded",
+      "History cleanup is paused",
+      "Max entries",
+      "Retention days",
+    ])
   }
 
   private func dismissLoadAlert(containing descriptions: [String]) {
@@ -122,7 +130,9 @@ final class HistoryLoadProtectionUITests: XCTestCase {
   }
 
   private func openHistorySettings() {
+    app.activate()
     let statusItem = app.statusItems["MenuBarIcon"]
+    XCTAssertTrue(statusItem.waitForExistence(timeout: 10))
     statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     let settingsItem = statusItem.menuItems["Settings..."]
     XCTAssertTrue(settingsItem.waitForExistence(timeout: 2))

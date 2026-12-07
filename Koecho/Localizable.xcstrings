@@ -233,22 +233,12 @@
         }
       }
     },
-    "Auto-run script" : {
+    "Auto-run on Confirm was cleared. Choose a script again in the input panel." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動実行スクリプト"
-          }
-        }
-      }
-    },
-    "Auto-run shortcut" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動実行ショートカット"
+            "value" : "「確定時自動実行」の選択を解除しました。入力パネルでスクリプトを選び直してください。"
           }
         }
       }
@@ -685,6 +675,17 @@
         }
       }
     },
+    "History cleanup is paused for %@ until you enter new values in History settings." : {
+      "comment" : "The placeholder lists the names of history settings temporarily suspended to avoid deleting entries.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "履歴の設定で「%@」の値を入力し直すまでは、その制限による自動削除を停止します。"
+          }
+        }
+      }
+    },
     "History Could Not Be Cleared" : {
       "localizations" : {
         "ja" : {
@@ -785,12 +786,34 @@
     "Koecho" : {
       "shouldTranslate" : false
     },
+    "Koecho cleared the shortcut assignments for %@. You can reassign them in Settings." : {
+      "comment" : "The placeholder lists the names of shortcuts whose assignments were cleared.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」のショートカットを未割り当てに戻しました。設定画面で割り当て直せます。"
+          }
+        }
+      }
+    },
     "Koecho could not read your history. It is protected and new entries are not being recorded." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Koecho は履歴を読み込めませんでした。ファイルは保護され、新しい履歴は記録されていません。"
+          }
+        }
+      }
+    },
+    "Koecho restored the default values for %@." : {
+      "comment" : "The placeholder lists the names of settings reset to their default values.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既定値に戻した設定は「%@」です。"
           }
         }
       }
@@ -903,6 +926,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "マイク設定"
+          }
+        }
+      }
+    },
+    "Microphone was reset to System Default. Select a device in Settings." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイクを「システムデフォルト」に戻しました。設定画面でデバイスを選択してください。"
           }
         }
       }
@@ -1269,16 +1302,6 @@
         }
       }
     },
-    "Replacement rules" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "置換ルール"
-          }
-        }
-      }
-    },
     "Replacement Rules" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1557,16 +1580,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "スクリプト設定"
-          }
-        }
-      }
-    },
-    "Script timeout" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトのタイムアウト"
           }
         }
       }
@@ -1863,6 +1876,16 @@
         }
       }
     },
+    "The saved Microphone name was cleared. Select the device again in Settings to restore its name." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのマイク名を消去しました。名前を戻すには、設定画面でデバイスを選び直してください。"
+          }
+        }
+      }
+    },
     "The unreadable history is still protected. Check available disk space and try again." : {
       "localizations" : {
         "ja" : {
@@ -1909,6 +1932,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "タイムアウト"
+          }
+        }
+      }
+    },
+    "Timeout in Script Settings" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプト設定のタイムアウト"
           }
         }
       }

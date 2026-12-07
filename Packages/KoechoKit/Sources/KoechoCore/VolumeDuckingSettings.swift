@@ -4,6 +4,7 @@ import Observation
 @MainActor @Observable
 public final class VolumeDuckingSettings {
   private let defaults: UserDefaults
+  public let loadFailures: Set<SettingsLoadFailure>
 
   private var _isVolumeDuckingEnabled: Bool
   public var isVolumeDuckingEnabled: Bool {
@@ -26,15 +27,16 @@ public final class VolumeDuckingSettings {
   public init(defaults: UserDefaults) {
     self.defaults = defaults
 
-    _isVolumeDuckingEnabled = defaults.object(forKey: "isVolumeDuckingEnabled") as? Bool ?? false
-    _volumeDuckingLevel = max(
-      0, min(1, defaults.object(forKey: "volumeDuckingLevel") as? Float ?? 0.05))
+    var reader = SettingsValueReader(defaults: defaults)
+    _isVolumeDuckingEnabled = reader.boolean(.isVolumeDuckingEnabled) ?? false
+    _volumeDuckingLevel = Float(max(0, min(1, reader.finiteDouble(.volumeDuckingLevel) ?? 0.05)))
+    loadFailures = reader.failures
 
     save()
   }
 
   private func save() {
-    defaults.set(_isVolumeDuckingEnabled, forKey: "isVolumeDuckingEnabled")
-    defaults.set(_volumeDuckingLevel, forKey: "volumeDuckingLevel")
+    defaults.set(_isVolumeDuckingEnabled, forKey: SettingsLoadFailure.isVolumeDuckingEnabled.rawValue)
+    defaults.set(_volumeDuckingLevel, forKey: SettingsLoadFailure.volumeDuckingLevel.rawValue)
   }
 }

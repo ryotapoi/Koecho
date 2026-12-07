@@ -85,7 +85,7 @@ struct HistoryStoreTests {
     try corrupt.write(to: legacy.appendingPathComponent("history.json"))
     let store = HistoryStore(directoryURL: destination, legacyDirectoryURL: legacy)
     #expect(store.isUnavailable)
-    store.purge(maxCount: 1, retentionDays: 1)
+    store.purge(settings: makeSettings(historyMaxCount: 1, historyRetentionDays: 1))
     store.add(text: "blocked", settings: makeSettings())
     #expect(!store.clear())
     #expect(try Data(contentsOf: destination.appendingPathComponent("history.json")) == corrupt)
@@ -105,7 +105,7 @@ struct HistoryStoreTests {
     let destination = blocker.appendingPathComponent("destination")
     let store = HistoryStore(directoryURL: destination, legacyDirectoryURL: legacy)
     #expect(store.isUnavailable)
-    store.purge(maxCount: 0, retentionDays: 0)
+    store.purge(settings: makeSettings(historyMaxCount: 1, historyRetentionDays: 1))
     store.add(text: "blocked", settings: makeSettings())
     store.deleteEntry(id: UUID())
     #expect(!store.clear())
@@ -149,9 +149,83 @@ struct HistoryStoreTests {
     try! data.write(to: fileURL, options: .atomic)
     let store = HistoryStore(directoryURL: dir)
     let settings = makeSettings(historyRetentionDays: 30)
-    store.purge(maxCount: settings.historyMaxCount, retentionDays: settings.historyRetentionDays)
+    store.purge(settings: settings)
     #expect(store.entries.count == 1)
     #expect(store.entries[0].text == "recent")
+  }
+
+  @Test func unreadableRetentionProtectsOnlyAgeUntilExplicitlySet() throws {
+    let directory = makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set("unreadable", forKey: "historyRetentionDays")
+    defaults.set(2, forKey: "historyMaxCount")
+    let oldDate = Date().addingTimeInterval(-60 * 86_400)
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    let file = directory.appendingPathComponent("history.json")
+    try encoder.encode([
+      HistoryEntry(text: "old", timestamp: oldDate),
+      HistoryEntry(text: "older", timestamp: oldDate.addingTimeInterval(-86_400)),
+    ]).write(to: file)
+
+    let settings = HistorySettings(defaults: defaults)
+    let store = HistoryStore(directoryURL: directory)
+    #expect(settings.loadFailures == [.historyRetentionDays])
+    #expect(settings.historyRetentionDays == nil)
+    store.purge(settings: settings)
+    #expect(store.entries.map(\.text) == ["old", "older"])
+    store.add(text: "new", settings: settings)
+    #expect(store.entries.map(\.text) == ["new", "old"])
+    settings.isHistoryEnabled = false
+    #expect(defaults.string(forKey: "historyRetentionDays") == "unreadable")
+
+    let reloadedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    let reloadedStore = HistoryStore(directoryURL: directory)
+    #expect(reloadedSettings.loadFailures == [.historyRetentionDays])
+    reloadedStore.purge(settings: reloadedSettings)
+    #expect(reloadedStore.entries.map(\.text) == ["new", "old"])
+
+    reloadedSettings.historyRetentionDays = HistorySettings.defaultRetentionDays
+    let repairedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    #expect(repairedSettings.loadFailures.isEmpty)
+    reloadedStore.purge(settings: repairedSettings)
+    #expect(HistoryStore(directoryURL: directory).entries.map(\.text) == ["new"])
+  }
+
+  @Test func unreadableMaxCountProtectsOnlyCountUntilExplicitlySet() throws {
+    let directory = makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: "historyMaxCount")
+    let recent = (0...HistorySettings.defaultMaxCount).map { HistoryEntry(text: String($0)) }
+    let expired = HistoryEntry(text: "expired", timestamp: Date().addingTimeInterval(-60 * 86_400))
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    try encoder.encode(recent + [expired]).write(to: directory.appendingPathComponent("history.json"))
+
+    let settings = HistorySettings(defaults: defaults)
+    let store = HistoryStore(directoryURL: directory)
+    #expect(settings.loadFailures == [.historyMaxCount])
+    #expect(settings.historyMaxCount == nil)
+    store.purge(settings: settings)
+    #expect(store.entries.map(\.id) == recent.map(\.id))
+    settings.historyRetentionDays = 7
+
+    let reloadedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    let reloadedStore = HistoryStore(directoryURL: directory)
+    #expect(reloadedSettings.loadFailures == [.historyMaxCount])
+    reloadedStore.add(text: "new", settings: reloadedSettings)
+    #expect(reloadedStore.entries.map(\.text) == ["new"] + recent.map(\.text))
+    reloadedSettings.historyMaxCount = HistorySettings.defaultMaxCount
+    let repairedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    #expect(repairedSettings.loadFailures.isEmpty)
+    reloadedStore.purge(settings: repairedSettings)
+    #expect(HistoryStore(directoryURL: directory).entries.count == HistorySettings.defaultMaxCount)
   }
 
   @Test func clear() {
@@ -220,7 +294,7 @@ struct HistoryStoreTests {
     #expect(store.entries.isEmpty)
     #expect(store.isUnavailable)
 
-    store.purge(maxCount: settings.historyMaxCount, retentionDays: settings.historyRetentionDays)
+    store.purge(settings: settings)
     store.add(text: "new entry", settings: settings)
     #expect(!store.clear())
     store.deleteEntry(id: UUID())
@@ -307,7 +381,8 @@ struct HistoryStoreTests {
     store.add(text: "b", settings: settings)
     store.add(text: "c", settings: settings)
     #expect(store.entries.count == 3)
-    store.purge(maxCount: 2, retentionDays: 30)
+    settings.historyMaxCount = 2
+    store.purge(settings: settings)
     #expect(store.entries.count == 2)
     let reloaded = HistoryStore(directoryURL: dir)
     #expect(reloaded.entries.count == 2)
