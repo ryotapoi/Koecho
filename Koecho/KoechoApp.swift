@@ -15,6 +15,7 @@ struct KoechoApp: App {
   #endif
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "App")
   // MenuBarExtra content can be recreated when presented; keep shared state in the App.
+  @State private var appTermination = AppTermination()
   @State private var appState = makeInitialAppState()
   @State private var historyStore = makeInitialHistoryStore()
   private let foregroundApplications: ForegroundApplications?
@@ -101,7 +102,8 @@ struct KoechoApp: App {
         onSwitchLanguage: { newLocale in
           let controller = ensurePanelController()
           Task { @MainActor in await controller.selectLanguage(newLocale) }
-        }
+        },
+        onQuit: { appTermination.quit { NSApplication.shared.terminate(nil) } }
       )
     }
     .menuBarExtraStyle(.menu)
@@ -259,6 +261,7 @@ struct KoechoApp: App {
     let controller = InputPanelController(
       appState: appState,
       foregroundApplications: foregroundApplications ?? ForegroundApplications(),
+      paster: appTermination.paster,
       historyStore: historyStore
     )
     controller.availableLocales = downloadedLocales

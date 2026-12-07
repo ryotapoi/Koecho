@@ -84,7 +84,7 @@ public func restorePasteboard(_ pasteboard: NSPasteboard, from items: [Pasteboar
 @MainActor
 public final class ClipboardPaster: Pasting {
   @MainActor
-  private struct PendingClipboardRestore {
+  private final class PendingClipboardRestore {
     let pasteboard: NSPasteboard
     let contents: [PasteboardItem]
     private let ownedChangeCount: Int
@@ -102,6 +102,8 @@ public final class ClipboardPaster: Pasting {
   private let cgEventClient: any CGEventClient
   private var restoreTask: Task<Void, Never>?
   private var pendingRestore: PendingClipboardRestore?
+
+  public var hasPendingRestore: Bool { pendingRestore != nil }
 
   public nonisolated init(
     cgEventClient: any CGEventClient = LiveCGEventClient()
@@ -154,7 +156,8 @@ public final class ClipboardPaster: Pasting {
       contents = savePasteboard(pasteboard)
       logger.debug("Saved clipboard contents (\(contents.count) items)")
     }
-    pendingRestore = PendingClipboardRestore(clearing: pasteboard, preserving: contents)
+    let restore = PendingClipboardRestore(clearing: pasteboard, preserving: contents)
+    pendingRestore = restore
 
     guard writeText(text, pasteboard) else {
       logger.error("Failed to write paste text to clipboard")
@@ -169,6 +172,7 @@ public final class ClipboardPaster: Pasting {
     // and the caller's catch block will call restoreClipboard().
     try await Task.sleep(for: .milliseconds(100))
 
+    guard pendingRestore === restore else { throw CancellationError() }
     guard !target.isTerminated else {
       logger.error("Target application terminated while waiting to paste")
       throw ClipboardPasterError.targetAppTerminated
@@ -185,6 +189,13 @@ public final class ClipboardPaster: Pasting {
       guard !Task.isCancelled, let self else { return }
       self.restoreClipboard()
     }
+  }
+
+  public func finishPendingRestore() async {
+    while let restoreTask {
+      await restoreTask.value
+    }
+    restoreClipboard()
   }
 
   public func restoreClipboard() {

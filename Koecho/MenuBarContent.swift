@@ -10,6 +10,7 @@ struct MenuBarContent: View {
   let onOpenPanel: () -> Void
   let onCancelInput: () -> Void
   let onSwitchLanguage: (String) -> Void
+  let onQuit: () -> Void
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
@@ -45,9 +46,7 @@ struct MenuBarContent: View {
 
     Divider()
 
-    Button("Quit Koecho") {
-      NSApplication.shared.terminate(nil)
-    }
+    Button("Quit Koecho", action: onQuit)
   }
 
   var contentToCopy: String? {
@@ -127,7 +126,8 @@ struct MenuBarContent: View {
     downloadedLocales: [],
     onOpenPanel: {},
     onCancelInput: {},
-    onSwitchLanguage: { _ in }
+    onSwitchLanguage: { _ in },
+    onQuit: {}
   )
   .frame(width: 250, height: 300)
 }

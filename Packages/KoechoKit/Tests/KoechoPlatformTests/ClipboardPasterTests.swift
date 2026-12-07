@@ -177,6 +177,47 @@ struct ClipboardPasterTests {
     #expect(await waitForString("original", on: pasteboard))
   }
 
+  @Test func finishingPendingRestoreKeepsTheOriginalAfterTheWaitIsReplaced() async throws {
+    let paster = ClipboardPaster(cgEventClient: MockCGEventClient())
+    let target = MockClipboardPasteTarget()
+    let pasteboard = makeTestPasteboard()
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.clearContents()
+    try #require(pasteboard.setString("original", forType: .string))
+
+    try await paster.paste(text: "first", to: target, using: pasteboard, pasteDelay: 60)
+    let finishing = Task.immediate {
+      await paster.finishPendingRestore()
+      return pasteboard.string(forType: .string)
+    }
+    let secondPaste = Task.immediate {
+      try await paster.paste(text: "second", to: target, using: pasteboard, pasteDelay: 60)
+    }
+    #expect(pasteboard.string(forType: .string) == "second")
+    #expect(await finishing.value == "original")
+    await #expect(throws: CancellationError.self) { try await secondPaste.value }
+  }
+
+  @Test func finishingPendingRestoreBeforeSendRestoresWithoutPostingPaste() async throws {
+    let client = MockCGEventClient()
+    let paster = ClipboardPaster(cgEventClient: client)
+    let target = MockClipboardPasteTarget()
+    let pasteboard = makeTestPasteboard()
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.clearContents()
+    try #require(pasteboard.setString("original", forType: .string))
+
+    let paste = Task.immediate {
+      try await paster.paste(text: "temporary", to: target, using: pasteboard, pasteDelay: 60)
+    }
+    #expect(pasteboard.string(forType: .string) == "temporary")
+    await paster.finishPendingRestore()
+
+    #expect(pasteboard.string(forType: .string) == "original")
+    await #expect(throws: CancellationError.self) { try await paste.value }
+    #expect(client.simulatePasteCallCount == 0)
+  }
+
   @Test func clipboardPasterUsesDelayOfEachOperation() async throws {
     let paster = ClipboardPaster(cgEventClient: MockCGEventClient())
     let target = MockClipboardPasteTarget()

@@ -97,13 +97,14 @@ final class InputPanelController {
   }
 
   convenience init(
-    appState: AppState, foregroundApplications: ForegroundApplications, historyStore: HistoryStore
+    appState: AppState, foregroundApplications: ForegroundApplications, paster: any Pasting,
+    historyStore: HistoryStore
   ) {
     self.init(
       appState: appState,
       foregroundApplications: foregroundApplications,
       selectedTextReader: SelectedTextReader(),
-      paster: ClipboardPaster(),
+      paster: paster,
       makeScriptRunner: { ScriptRunner(timeout: appState.settings.script.scriptTimeout) },
       historyStore: historyStore,
       ducker: OutputVolumeDucker(settings: appState.settings.volumeDucking)

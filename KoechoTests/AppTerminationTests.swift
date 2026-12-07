@@ -1,0 +1,69 @@
+import AppKit
+import Testing
+
+@testable import Koecho
+@testable import KoechoPlatform
+
+private struct StubPasteEvents: CGEventClient {
+  func isProcessTrusted() -> Bool { true }
+  func simulatePaste() throws {}
+}
+
+private struct StubPasteTarget: ClipboardPasteTarget {
+  let isTerminated = false
+  let isFrontmost = true
+  let localizedName: String? = "Test Target"
+
+  func activate() {}
+}
+
+@MainActor
+struct AppTerminationTests {
+  @Test func quitWithoutPasteCanTerminateImmediately() {
+    var didTerminate = false
+    let appTermination = AppTermination()
+    appTermination.quit { didTerminate = true }
+    #expect(didTerminate)
+  }
+
+  @Test(arguments: [false, true])
+  func quitKeepsTheClipboardReadableUntilTermination(copiesAgain: Bool) async throws {
+    let paster = ClipboardPaster(cgEventClient: StubPasteEvents())
+    let appTermination = AppTermination(paster: paster)
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer {
+      paster.restoreClipboard()
+      pasteboard.releaseGlobally()
+    }
+    pasteboard.clearContents()
+    try #require(pasteboard.setString("original", forType: .string))
+    let delay: Duration = .milliseconds(500)
+    let sendStart = ContinuousClock.now
+    try await paster.paste(text: "paste", to: StubPasteTarget(), using: pasteboard, pasteDelay: 0.5)
+
+    var clipboardAtTermination: String?
+    var terminationTime: ContinuousClock.Instant?
+    appTermination.quit {
+      clipboardAtTermination = pasteboard.string(forType: .string)
+      terminationTime = .now
+    }
+    appTermination.quit {
+      Issue.record("Repeated Quit must not request a second termination")
+    }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(terminationTime == nil)
+    #expect(pasteboard.string(forType: .string) == "paste")
+    if copiesAgain {
+      pasteboard.clearContents()
+      try #require(pasteboard.setString("new copy", forType: .string))
+    }
+
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while terminationTime == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let time = try #require(terminationTime)
+    #expect(sendStart.duration(to: time) >= delay)
+    #expect(clipboardAtTermination == (copiesAgain ? "new copy" : "original"))
+  }
+}
