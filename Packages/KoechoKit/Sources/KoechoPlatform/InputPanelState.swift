@@ -204,12 +204,16 @@ public enum InputPanelState {
     return false
   }
 
-  public var isConfirming: Bool {
+  public var confirmationTarget: NSRunningApplication? {
     switch self {
-    case .stopping, .stopped, .auto, .pasting: true
-    case .closed, .deferredOpen, .editing, .manualStopping, .manual: false
+    case .stopping(let attempt), .stopped(let attempt): attempt.target
+    case .auto(let job): job.target
+    case .pasting(let paste): paste.target
+    case .closed, .deferredOpen, .editing, .manualStopping, .manual: nil
     }
   }
+
+  public var isConfirming: Bool { confirmationTarget != nil }
 
   public var isRunningScript: Bool {
     switch self {

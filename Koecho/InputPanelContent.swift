@@ -33,6 +33,10 @@ struct InputPanelContent: View {
     appState.promptScript != nil
   }
 
+  var displayedPasteTarget: NSRunningApplication? {
+    appState.inputPanel.confirmationTarget ?? foregroundApplications?.displayedPasteTarget
+  }
+
   var body: some View {
     GeometryReader { geometry in
       ScrollView(.vertical) {
@@ -62,7 +66,7 @@ struct InputPanelContent: View {
             hasPromptScript: hasPromptScript,
             canUndoScript: appState.scriptUndoText != nil,
             hotkeyConfig: appState.settings.hotkey.hotkeyConfig,
-            pasteTarget: foregroundApplications?.displayedPasteTarget,
+            pasteTarget: displayedPasteTarget,
             isPasteTargetPinned: foregroundApplications?.isPasteTargetPinned ?? false,
             canTogglePasteTargetPin: appState.inputPanel.isEditing,
             onTogglePasteTargetPin: onTogglePasteTargetPin,

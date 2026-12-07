@@ -218,6 +218,65 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedApplications.first === ctx.foreground.applicationB)
   }
 
+  enum UnpinnedConfirmationOutcome: CaseIterable {
+    case pasted, scriptFailed, pasteFailed
+  }
+
+  @Test(arguments: UnpinnedConfirmationOutcome.allCases)
+  func unpinnedConfirmationDisplaysTheAcceptedTargetUntilCompletion(
+    outcome: UnpinnedConfirmationOutcome
+  ) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let foreground = ctx.foreground
+    let script = Script(
+      name: "Prefix", scriptPath: outcome == .scriptFailed ? "exit 7" : "printf 'processed: '; cat")
+    ctx.appState.settings.script.scripts = [script]
+    ctx.appState.settings.script.autoRunScriptId = script.id
+    ctx.controller.showPanel()
+    await Task.yield()
+    let hostingView = try #require(
+      ctx.controller.panel.contentView as? NSHostingView<InputPanelContent>)
+    let content = hostingView.rootView
+
+    foreground.activate(foreground.applicationB)
+    #expect(content.displayedPasteTarget === foreground.applicationB)
+    foreground.activate(foreground.applicationA)
+    try #require(content.displayedPasteTarget === foreground.applicationA)
+    try #require(!foreground.monitor.isPasteTargetPinned)
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.replaceText("hello")
+    engine.onStop = {
+      foreground.activate(foreground.applicationB)
+      #expect(content.displayedPasteTarget === foreground.applicationA)
+      #expect(!foreground.monitor.isPasteTargetPinned)
+    }
+    ctx.paster.onPasteAttempt = {
+      #expect(content.displayedPasteTarget === foreground.applicationA)
+      #expect(!foreground.monitor.isPasteTargetPinned)
+    }
+    if outcome == .pasteFailed {
+      ctx.paster.errorToThrow = ClipboardPasterError.failedToCreateCGEvent
+    }
+
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+    engine.onStop = nil
+
+    if outcome == .pasted {
+      #expect(ctx.paster.pastedTexts == ["processed: hello"])
+      #expect(!ctx.appState.isInputPanelVisible)
+      ctx.controller.showPanel()
+    } else {
+      #expect(ctx.paster.pastedTexts.isEmpty)
+      #expect(ctx.appState.inputPanel.isEditing)
+    }
+    let expectedTargets =
+      outcome == .scriptFailed ? [] : [foreground.applicationA.processIdentifier]
+    #expect(ctx.paster.pastedApplications.map(\.processIdentifier) == expectedTargets)
+    #expect(content.displayedPasteTarget === foreground.applicationB)
+  }
+
   @Test func pinAtInputStartAppliesOnlyWhenOpeningANewRound() async {
     let ctx = makeController()
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
