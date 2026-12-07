@@ -555,6 +555,8 @@ final class InputPanelController {
       String(localized: "Could not confirm that the paste target application is in front.")
     case ClipboardPasterError.failedToCreateCGEvent:
       String(localized: "Failed to simulate paste keystroke.")
+    case ClipboardPasterError.failedToWriteClipboard:
+      String(localized: "Could not write the text to the clipboard.")
     default:
       String(describing: error)
     }

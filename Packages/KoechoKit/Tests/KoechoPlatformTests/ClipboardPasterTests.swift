@@ -48,6 +48,42 @@ struct ClipboardPasterTests {
     return pasteboard.string(forType: .string) == expected
   }
 
+  @Test(arguments: [false, true], [false, true])
+  func failedWriteSkipsPasteAndRestoresOnlyOwnedContents(
+    consecutivePaste: Bool, lostOwnership: Bool
+  ) async throws {
+    let pasteboard = makeTestPasteboard()
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.clearContents()
+    try #require(pasteboard.setString("original", forType: .string))
+    let cgEventClient = MockCGEventClient()
+    let paster = ClipboardPaster(cgEventClient: cgEventClient)
+    let target = MockClipboardPasteTarget()
+    if consecutivePaste {
+      try await paster.paste(text: "first", to: target, using: pasteboard, pasteDelay: 60)
+      #expect(pasteboard.string(forType: .string) == "first")
+    }
+    let earlierPasteCount = consecutivePaste ? 1 : 0
+
+    await #expect(throws: ClipboardPasterError.failedToWriteClipboard) {
+      try await paster.paste(text: "failed", to: target, using: pasteboard, pasteDelay: 0) {
+        text, board in
+        #expect(text == "failed")
+        #expect(board.pasteboardItems?.isEmpty != false)
+        if lostOwnership {
+          board.clearContents()
+          #expect(board.setString("new copy", forType: .string))
+        }
+        return false
+      }
+    }
+    #expect(target.activateCallCount == earlierPasteCount)
+    #expect(cgEventClient.simulatePasteCallCount == earlierPasteCount)
+
+    paster.restoreClipboard()
+    #expect(pasteboard.string(forType: .string) == (lostOwnership ? "new copy" : "original"))
+  }
+
   @Test func savePasteboardEmpty() {
     let pb = makeTestPasteboard()
     pb.clearContents()
@@ -215,7 +251,7 @@ struct ClipboardPasterTests {
         UUID().uuidString)
       let history = HistoryStore(directoryURL: directory)
       let entry = HistoryEntry(text: "new copy")
-      history.copyToClipboard(entry: entry, using: pasteboard)
+      #expect(history.copyToClipboard(entry: entry, using: pasteboard))
     } else {
       pasteboard.clearContents()
       pasteboard.setString("new copy", forType: .string)

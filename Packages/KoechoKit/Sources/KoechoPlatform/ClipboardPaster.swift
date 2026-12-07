@@ -16,6 +16,7 @@ public nonisolated enum ClipboardPasterError: Error, Equatable {
   case failedToCreateCGEvent
   case targetAppTerminated
   case targetAppNotFrontmost
+  case failedToWriteClipboard
 }
 
 public nonisolated struct PasteboardItem: Sendable {
@@ -90,20 +91,10 @@ public final class ClipboardPaster: Pasting {
 
     var ownsPasteboard: Bool { pasteboard.changeCount == ownedChangeCount }
 
-    init(writing text: String, to pasteboard: NSPasteboard) {
-      self.init(writing: text, to: pasteboard, contents: savePasteboard(pasteboard))
-    }
-
-    private init(writing text: String, to pasteboard: NSPasteboard, contents: [PasteboardItem]) {
+    init(clearing pasteboard: NSPasteboard, preserving contents: [PasteboardItem]) {
       self.pasteboard = pasteboard
       self.contents = contents
-      pasteboard.clearContents()
-      pasteboard.setString(text, forType: .string)
-      ownedChangeCount = pasteboard.changeCount
-    }
-
-    func replacingPasteText(_ text: String) -> Self {
-      Self(writing: text, to: pasteboard, contents: contents)
+      ownedChangeCount = pasteboard.clearContents()
     }
   }
 
@@ -134,7 +125,10 @@ public final class ClipboardPaster: Pasting {
     text: String,
     to target: some ClipboardPasteTarget,
     using pasteboard: NSPasteboard = .general,
-    pasteDelay: TimeInterval
+    pasteDelay: TimeInterval,
+    writeText: (String, NSPasteboard) -> Bool = { text, board in
+      board.setString(text, forType: .string)
+    }
   ) async throws {
     guard cgEventClient.isProcessTrusted() else {
       logger.error("Accessibility not trusted")
@@ -153,12 +147,18 @@ public final class ClipboardPaster: Pasting {
       restoreTask = nil
     }
 
+    let contents: [PasteboardItem]
     if let pendingRestore, pendingRestore.ownsPasteboard {
-      self.pendingRestore = pendingRestore.replacingPasteText(text)
+      contents = pendingRestore.contents
     } else {
-      let restore = PendingClipboardRestore(writing: text, to: pasteboard)
-      pendingRestore = restore
-      logger.debug("Saved clipboard contents (\(restore.contents.count) items)")
+      contents = savePasteboard(pasteboard)
+      logger.debug("Saved clipboard contents (\(contents.count) items)")
+    }
+    pendingRestore = PendingClipboardRestore(clearing: pasteboard, preserving: contents)
+
+    guard writeText(text, pasteboard) else {
+      logger.error("Failed to write paste text to clipboard")
+      throw ClipboardPasterError.failedToWriteClipboard
     }
 
     target.activate()

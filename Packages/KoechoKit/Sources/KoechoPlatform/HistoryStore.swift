@@ -74,9 +74,20 @@ public final class HistoryStore {
     return true
   }
 
-  public func copyToClipboard(entry: HistoryEntry, using pasteboard: NSPasteboard = .general) {
+  public func copyToClipboard(
+    entry: HistoryEntry, using pasteboard: NSPasteboard = .general
+  ) -> Bool {
+    copyToClipboard(entry: entry, using: pasteboard) { text, board in
+      board.setString(text, forType: .string)
+    }
+  }
+
+  func copyToClipboard(
+    entry: HistoryEntry, using pasteboard: NSPasteboard,
+    writeText: (String, NSPasteboard) -> Bool
+  ) -> Bool {
     pasteboard.clearContents()
-    pasteboard.setString(entry.text, forType: .string)
+    return writeText(entry.text, pasteboard)
   }
 
   public func purge(settings: HistorySettings) {

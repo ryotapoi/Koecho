@@ -95,10 +95,12 @@ struct HistoryView: View {
   }
 
   private func copyEntry(_ entry: HistoryEntry) {
-    historyStore.copyToClipboard(entry: entry)
+    let succeeded = historyStore.copyToClipboard(entry: entry)
     withAnimation {
-      copiedEntryID = entry.id
+      copiedEntryID = HistoryViewLogic.copiedEntryID(
+        afterCopying: entry.id, succeeded: succeeded, previouslyCopied: copiedEntryID)
     }
+    guard succeeded else { return }
     resetCopiedTask?.cancel()
     resetCopiedTask = Task {
       try? await Task.sleep(for: .seconds(1.5))
@@ -135,6 +137,14 @@ private struct HistoryUnavailableContent: View {
 }
 
 enum HistoryViewLogic {
+  static func copiedEntryID(
+    afterCopying entryID: UUID, succeeded: Bool, previouslyCopied: UUID?
+  ) -> UUID? {
+    if succeeded { return entryID }
+    if previouslyCopied == entryID { return nil }
+    return previouslyCopied
+  }
+
   static func filteredEntries(searchText: String, entries: [HistoryEntry]) -> [HistoryEntry] {
     if searchText.isEmpty {
       return entries

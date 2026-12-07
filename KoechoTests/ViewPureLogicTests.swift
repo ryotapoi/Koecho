@@ -52,6 +52,24 @@ struct ViewPureLogicTests {
     #expect(filtered == entries)
   }
 
+  @Test func onlySuccessfulHistoryCopiesShowFeedback() {
+    let entryID = UUID()
+    let otherEntryID = UUID()
+
+    #expect(
+      HistoryViewLogic.copiedEntryID(
+        afterCopying: entryID, succeeded: true, previouslyCopied: otherEntryID) == entryID)
+    #expect(
+      HistoryViewLogic.copiedEntryID(
+        afterCopying: entryID, succeeded: false, previouslyCopied: nil) == nil)
+    #expect(
+      HistoryViewLogic.copiedEntryID(
+        afterCopying: entryID, succeeded: false, previouslyCopied: entryID) == nil)
+    #expect(
+      HistoryViewLogic.copiedEntryID(
+        afterCopying: entryID, succeeded: false, previouslyCopied: otherEntryID) == otherEntryID)
+  }
+
   @Test func filteredEntriesUsesLocalizedStandardContains() {
     let entries = makeHistoryEntries()
 

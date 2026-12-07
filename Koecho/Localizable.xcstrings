@@ -405,6 +405,16 @@
         }
       }
     },
+    "Could not write the text to the clipboard." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップボードにテキストを書き込めませんでした。"
+          }
+        }
+      }
+    },
     "Custom" : {
       "localizations" : {
         "ja" : {

@@ -349,8 +349,21 @@ struct HistoryStoreTests {
     let store = HistoryStore(directoryURL: dir)
     let entry = HistoryEntry(text: "clipboard test")
     let pb = makeTestPasteboard()
-    store.copyToClipboard(entry: entry, using: pb)
+    defer { pb.releaseGlobally() }
+    #expect(store.copyToClipboard(entry: entry, using: pb))
     #expect(pb.string(forType: .string) == "clipboard test")
+  }
+
+  @Test func copyToClipboardReportsWriteFailure() {
+    let store = HistoryStore(directoryURL: makeTempDirectory())
+    let entry = HistoryEntry(text: "clipboard test")
+    let pasteboard = makeTestPasteboard()
+    defer { pasteboard.releaseGlobally() }
+    let copied = store.copyToClipboard(entry: entry, using: pasteboard) { text, _ in
+      #expect(text == entry.text)
+      return false
+    }
+    #expect(!copied)
   }
 
   @Test func purgePersistsResult() {
