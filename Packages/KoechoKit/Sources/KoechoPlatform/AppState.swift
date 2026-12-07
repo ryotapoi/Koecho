@@ -72,13 +72,6 @@ public final class AppState {
     lastContent = text
   }
 
-  @discardableResult
-  public func copyLastContentToClipboard(using pasteboard: NSPasteboard = .general) -> Bool {
-    guard let lastContent else { return false }
-    pasteboard.clearContents()
-    return pasteboard.setString(lastContent, forType: .string)
-  }
-
   public func offerScriptUndo(restoring text: String) {
     scriptUndoText = text
   }

@@ -353,26 +353,6 @@ struct HistoryStoreTests {
     #expect(pb.string(forType: .string) == "clipboard test")
   }
 
-  @Test func copyLatestToClipboardCopiesFirstEntry() {
-    let dir = makeTempDirectory()
-    let store = HistoryStore(directoryURL: dir)
-    let settings = makeSettings()
-    let pb = makeTestPasteboard()
-    store.add(text: "first", settings: settings)
-    store.add(text: "second", settings: settings)
-    let result = store.copyLatestToClipboard(using: pb)
-    #expect(result == true)
-    #expect(pb.string(forType: .string) == "second")
-  }
-
-  @Test func copyLatestToClipboardReturnsFalseWhenEmpty() {
-    let dir = makeTempDirectory()
-    let store = HistoryStore(directoryURL: dir)
-    let pb = makeTestPasteboard()
-    let result = store.copyLatestToClipboard(using: pb)
-    #expect(result == false)
-  }
-
   @Test func purgePersistsResult() {
     let dir = makeTempDirectory()
     let settings = makeSettings(historyMaxCount: 500)

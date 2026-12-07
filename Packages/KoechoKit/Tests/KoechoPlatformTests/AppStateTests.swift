@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import KoechoCore
 import Testing
 
@@ -6,27 +6,18 @@ import Testing
 
 @MainActor
 struct AppStateTests {
-  @Test func lastContentIsTransientIndependentAndCopiedWithoutConsumption() throws {
+  @Test func lastContentRetainsNonblankTextForTheCurrentInstance() {
     let suiteName = "last-content-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let state = AppState(settings: Settings(defaults: defaults))
-    let pasteboard = NSPasteboard.withUniqueName()
-    defer { pasteboard.releaseGlobally() }
-    pasteboard.setString("untouched", forType: .string)
     #expect(state.lastContent == nil)
-    #expect(!state.copyLastContentToClipboard(using: pasteboard))
-    #expect(pasteboard.string(forType: .string) == "untouched")
     state.retainLastContent("  recovered\n")
     for empty in ["", " \n\t"] { state.retainLastContent(empty) }
     state.setInputText("editing")
     state.offerScriptUndo(restoring: "before")
     state.settings.history.isHistoryEnabled = false
-    for _ in 0..<2 {
-      #expect(state.copyLastContentToClipboard(using: pasteboard))
-      #expect(pasteboard.string(forType: .string) == "  recovered\n")
-      #expect(state.lastContent == "  recovered\n")
-    }
+    #expect(state.lastContent == "  recovered\n")
     state.retainLastContent("next")
     #expect(state.lastContent == "next")
     #expect(AppState(settings: state.settings).lastContent == nil)

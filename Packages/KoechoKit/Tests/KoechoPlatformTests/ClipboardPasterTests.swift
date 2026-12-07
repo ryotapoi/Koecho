@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import KoechoCore
 import Testing
 
@@ -210,16 +211,11 @@ struct ClipboardPasterTests {
       text: "temporary", to: MockClipboardPasteTarget(), using: pasteboard, pasteDelay: 0.15)
 
     if historyCopy {
-      let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-      let suite = "ClipboardPasterTests.\(UUID().uuidString)"
-      let defaults = UserDefaults(suiteName: suite)!
-      defer {
-        defaults.removePersistentDomain(forName: suite)
-        try? FileManager.default.removeItem(at: directory)
-      }
+      let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        UUID().uuidString)
       let history = HistoryStore(directoryURL: directory)
-      history.add(text: "new copy", settings: HistorySettings(defaults: defaults))
-      #expect(history.copyLatestToClipboard(using: pasteboard))
+      let entry = HistoryEntry(text: "new copy")
+      history.copyToClipboard(entry: entry, using: pasteboard)
     } else {
       pasteboard.clearContents()
       pasteboard.setString("new copy", forType: .string)

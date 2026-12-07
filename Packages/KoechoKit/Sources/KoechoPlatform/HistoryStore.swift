@@ -79,13 +79,6 @@ public final class HistoryStore {
     pasteboard.setString(entry.text, forType: .string)
   }
 
-  @discardableResult
-  public func copyLatestToClipboard(using pasteboard: NSPasteboard = .general) -> Bool {
-    guard let entry = entries.first else { return false }
-    copyToClipboard(entry: entry, using: pasteboard)
-    return true
-  }
-
   public func purge(settings: HistorySettings) {
     guard !isUnavailable else { return }
     if let retentionDays = settings.historyRetentionDays,
