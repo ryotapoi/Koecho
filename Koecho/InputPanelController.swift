@@ -183,13 +183,13 @@ final class InputPanelController {
     } else {
       rawText = appState.inputText
     }
-    let input: InputPanelState.CollectedInput
+    let input: String
     if let restored = attempt.editor.restoredScriptInput, rawText.utf8.elementsEqual(restored.utf8) {
-      input = .restored(restored)
+      input = restored
     } else {
       let replacedText = appState.settings.replacement.isAutoReplacementEnabled
         ? replacementService.applyRules(to: rawText) : rawText
-      input = .prepared(replacedText.trimmingCharacters(in: .whitespacesAndNewlines))
+      input = replacedText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     switch appState.advanceInputPanel(.collect(attempt.id, input)) {
@@ -212,11 +212,11 @@ final class InputPanelController {
   }
 
   private func applyAutoRunScript(_ job: InputPanelState.Auto) async {
-    appState.setInputText(job.input.text)
-    textView?.replaceText(job.input.text)
+    appState.setInputText(job.input)
+    textView?.replaceText(job.input)
 
     do {
-      let output = try await scriptService.runAutoScript(job.script, on: job.input.text)
+      let output = try await scriptService.runAutoScript(job.script, on: job.input)
       guard case .pasting(let paste) = appState.advanceInputPanel(
         .finishAuto(job.id, output: output)
       ) else { return }

@@ -37,22 +37,6 @@ public enum InputPanelState {
     public let speechTarget: SpeechTarget
   }
 
-  public enum CollectedInput {
-    case prepared(String)
-    case restored(String)
-
-    public var text: String {
-      switch self {
-      case .prepared(let text), .restored(let text): text
-      }
-    }
-
-    fileprivate var restoration: String? {
-      if case .restored(let input) = self { return input }
-      return nil
-    }
-  }
-
   public enum RecognitionChange {
     case enabled(Bool)
     case language(String)
@@ -63,7 +47,7 @@ public enum InputPanelState {
     public let round: Round
     public let target: NSRunningApplication
     public let script: Script
-    public let input: CollectedInput
+    public let input: String
   }
 
   public struct Paste {
@@ -115,7 +99,7 @@ public enum InputPanelState {
     case finishManual(UUID, body: String)
     case confirm(id: UUID, target: NSRunningApplication, script: Script?, speechTarget: SpeechTarget)
     case finishConfirmStop(UUID)
-    case collect(UUID, CollectedInput)
+    case collect(UUID, String)
     case finishAuto(UUID, output: String?)
     case finishPaste(UUID, succeeded: Bool)
     case escape
@@ -176,19 +160,19 @@ public enum InputPanelState {
     case (.finishConfirmStop(let id), .stopping(let attempt)) where attempt.id == id:
       return .advanced(.stopped(attempt))
     case (.collect(let id, let input), .stopped(let attempt)) where attempt.id == id:
-      guard !input.text.isEmpty else { return .advanced(.closed) }
+      guard !input.isEmpty else { return .advanced(.closed) }
       if let script = attempt.script {
         return .advanced(.auto(Auto(
           id: id, round: attempt.editor.round, target: attempt.target, script: script, input: input)))
       }
       return .advanced(.pasting(Paste(
-        id: id, roundID: attempt.editor.round.id, target: attempt.target, body: .plain(input.text))))
+        id: id, roundID: attempt.editor.round.id, target: attempt.target, body: .plain(input))))
     case (.finishAuto(let id, let output), .auto(let job)) where job.id == id:
       if let output {
         return .advanced(.pasting(Paste(
-          id: id, roundID: job.round.id, target: job.target, body: .scripted(input: job.input.text, output: output))))
+          id: id, roundID: job.round.id, target: job.target, body: .scripted(input: job.input, output: output))))
       }
-      return .advanced(.editing(Editor(round: job.round, restoredScriptInput: job.input.restoration)))
+      return .advanced(.editing(Editor(round: job.round, restoredScriptInput: job.input)))
     case (.finishPaste(let id, let succeeded), .pasting(let paste)) where paste.id == id:
       if succeeded { return .advanced(paste.openRequested ? .deferredOpen : .closed) }
       let restored: String?

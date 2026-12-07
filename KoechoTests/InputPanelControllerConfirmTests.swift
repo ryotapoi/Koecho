@@ -1313,6 +1313,60 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedTexts == ["draft!"])
   }
 
+  @Test(arguments: [false, true])
+  func firstAutoScriptFailureReusesInputUntilEdited(editsBeforeSuccess: Bool) async throws {
+    let inputs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: inputs) }
+    let failure = Script(
+      name: "Failure",
+      scriptPath: """
+        cat >> '\(inputs.path)'
+        printf '\\n' >> '\(inputs.path)'
+        exit 7
+        """)
+    let copy = Script(name: "Copy", scriptPath: "cat")
+    let ctx = makeController()
+    ctx.appState.settings.script.scripts = [failure, copy]
+    ctx.appState.settings.script.autoRunScriptId = failure.id
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "draft", replacement: "draft!"))
+    ctx.controller.showPanel()
+    await Task.yield()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.replaceText("  draft\n")
+    ctx.appState.setInputText("  draft\n")
+
+    for expectedInputs in ["draft!\n", "draft!\ndraft!\n"] {
+      let confirmation = try #require(ctx.controller.confirm())
+      await confirmation.value
+
+      #expect(try String(contentsOf: inputs, encoding: .utf8) == expectedInputs)
+      #expect(ctx.appState.isInputPanelVisible)
+      #expect(ctx.appState.inputText == "draft!")
+      #expect(textView.string == "draft!")
+      #expect(textView.isEditable)
+      #expect(ctx.appState.errorMessage != nil)
+      #expect(ctx.paster.pastedTexts.isEmpty)
+      #expect(ctx.historyStore.entries.isEmpty)
+    }
+
+    if editsBeforeSuccess {
+      ctx.appState.settings.replacement.isAutoReplacementEnabled = false
+      textView.insertText("?", replacementRange: NSRange(location: 6, length: 0))
+      ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+      #expect(textView.string == "draft!?")
+    }
+    ctx.appState.settings.script.autoRunScriptId = copy.id
+    let retry = try #require(ctx.controller.confirm())
+    await retry.value
+
+    let expected = editsBeforeSuccess ? "draft!!?" : "draft!"
+    #expect(ctx.paster.pastedTexts == [expected])
+    #expect(ctx.historyStore.entries.map(\.text) == [expected])
+  }
+
   enum ManualRetry: CaseIterable {
     case failure, unchanged, changed
   }

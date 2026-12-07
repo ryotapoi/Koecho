@@ -63,6 +63,6 @@ func beginTestConfirmation(in state: AppState) -> UUID {
 @MainActor
 func failTestConfirmation(_ id: UUID, in state: AppState) {
   state.advanceInputPanel(.finishConfirmStop(id))
-  state.advanceInputPanel(.collect(id, .prepared(state.inputText)))
+  state.advanceInputPanel(.collect(id, state.inputText))
   state.advanceInputPanel(.finishAuto(id, output: nil))
 }
