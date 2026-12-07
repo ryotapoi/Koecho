@@ -96,7 +96,8 @@ struct KoechoApp: App {
         appState: appState,
         historyStore: historyStore,
         downloadedLocales: downloadedLocales,
-        onTogglePanel: { togglePanel() },
+        onOpenPanel: { ensurePanelController().showPanel() },
+        onCancelInput: { ensurePanelController().cancelEntirePanel() },
         onSwitchLanguage: { newLocale in
           let controller = ensurePanelController()
           Task { @MainActor in await controller.selectLanguage(newLocale) }

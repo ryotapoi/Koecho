@@ -260,6 +260,11 @@ final class InputPanelController {
     }
   }
 
+  func cancelEntirePanel() {
+    cancelPrompt()
+    cancel()
+  }
+
   func cancel() {
     switch appState.advanceInputPanel(.escape) {
     case .editing:

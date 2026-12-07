@@ -283,6 +283,16 @@
         }
       }
     },
+    "Cancel Input" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力をキャンセル"
+          }
+        }
+      }
+    },
     "Choose Icon" : {
       "localizations" : {
         "ja" : {
@@ -329,16 +339,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "クリップボード復元の遅延（秒）"
-          }
-        }
-      }
-    },
-    "Close Input Panel" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "入力パネルを閉じる"
           }
         }
       }

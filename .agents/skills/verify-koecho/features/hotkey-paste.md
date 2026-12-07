@@ -24,7 +24,7 @@
 
 - 実装の入口: `Koecho/HotkeySettingsView.swift`、`InputPanelController.swift`、`Packages/KoechoKit/Sources/KoechoPlatform/HotkeyService.swift`、`ClipboardPaster.swift`。
 
-- `Tap Mode` が一回のトグルと二回押し表示のどちらかで、開き方・確定の仕方が変わる。表示中の `Close Input Panel` も確定操作になる。
+- `Tap Mode` が一回のトグルと二回押し表示のどちらかで、開き方・確定の仕方が変わる。表示中のメニューの `Cancel Input`（入力をキャンセル）はパネルを閉じて編集中の入力を破棄する。
 - `Confirm` は `⌘ Return` のショートカットを持つ。ボタンの表示上の修飾キー印は現在のホットキー設定に従う。
 - ペースト先はパネル表示前に前面だったアプリ。Settings や権限画面が割り込んだ後は、対象アプリを前面にしてから新しいセッションを始める。
 - 権限、global hotkey、ペーストの必須 gate は[検証の正本](../../../../docs/verification.md)を参照。

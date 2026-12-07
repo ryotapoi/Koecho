@@ -15,7 +15,7 @@ struct MenuBarContentTests {
     let history = HistoryStore(directoryURL: directory)
     let menu = MenuBarContent(
       appState: appState, historyStore: history, downloadedLocales: [],
-      onTogglePanel: {}, onSwitchLanguage: { _ in })
+      onOpenPanel: {}, onCancelInput: {}, onSwitchLanguage: { _ in })
     let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
     pasteboard.setString("untouched", forType: .string)

@@ -7,13 +7,16 @@ struct MenuBarContent: View {
   let appState: AppState
   let historyStore: HistoryStore
   let downloadedLocales: [LocaleItem]
-  let onTogglePanel: () -> Void
+  let onOpenPanel: () -> Void
+  let onCancelInput: () -> Void
   let onSwitchLanguage: (String) -> Void
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
-    Button(appState.isInputPanelVisible ? "Close Input Panel" : "Open Input Panel") {
-      onTogglePanel()
+    if appState.isInputPanelVisible {
+      Button("Cancel Input", action: onCancelInput)
+    } else {
+      Button("Open Input Panel", action: onOpenPanel)
     }
 
     Menu("Auto-run on Confirm") {
@@ -122,7 +125,8 @@ struct MenuBarContent: View {
     appState: appState,
     historyStore: store,
     downloadedLocales: [],
-    onTogglePanel: {},
+    onOpenPanel: {},
+    onCancelInput: {},
     onSwitchLanguage: { _ in }
   )
   .frame(width: 250, height: 300)

@@ -9,6 +9,55 @@ import Testing
 // MARK: - Script controller connections
 
 extension InputPanelControllerTests {
+  @Test(arguments: [false, true])
+  func cancelEntirePanelClosesWithoutRunningAutoScriptOrPasting(promptIsOpen: Bool) async throws {
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let promptScript = Script(
+      name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    let autoScript = Script(name: "Uppercase", scriptPath: "tr a-z A-Z")
+    var scriptRunnerCount = 0
+    let ctx = makeController(makeScriptRunner: {
+      scriptRunnerCount += 1
+      return ScriptRunner(timeout: 5)
+    })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.script.scripts = [promptScript, autoScript]
+    ctx.appState.settings.script.autoRunScriptId = autoScript.id
+
+    ctx.controller.showPanel()
+    await Task.yield()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.insertText("cancel me", replacementRange: NSRange(location: 0, length: 0))
+    try #require(ctx.appState.inputText == "cancel me")
+    if promptIsOpen {
+      try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+      await ctx.controller.shortcutScriptTask?.value
+      try #require(ctx.appState.promptScript == promptScript)
+    }
+
+    ctx.controller.cancelEntirePanel()
+
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(!ctx.controller.panel.isVisible)
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.lastContent == "cancel me")
+    #expect(scriptRunnerCount == 0)
+    #expect(ctx.paster.pastedTexts.isEmpty)
+
+    ctx.controller.showPanel()
+    await Task.yield()
+    let reopenedTextView = try #require(findVoiceInputTextView(in: ctx.controller))
+    #expect(ctx.controller.panel.isVisible)
+    #expect(ctx.appState.inputText.isEmpty)
+    #expect(reopenedTextView.string.isEmpty)
+
+    reopenedTextView.insertText("confirm me", replacementRange: NSRange(location: 0, length: 0))
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+    #expect(scriptRunnerCount == 1)
+    #expect(ctx.paster.pastedTexts == ["CONFIRM ME"])
+  }
+
   @Test func confirmKeepsAcceptedTargetWhileAutoRunScriptWaits() async throws {
     let files = FileManager.default
     let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
