@@ -23,7 +23,7 @@ struct KoechoApp: App {
   @State private var hotkeyService: HotkeyService?
   @State private var didPurge = false
   @State private var didShowSettingsLoadAlert = false
-  @State private var downloadedLocales: [LocaleItem] = []
+  @State private var inputPanelLanguages = InputPanelLanguages()
 
   init() {
     self.init(
@@ -96,7 +96,7 @@ struct KoechoApp: App {
       MenuBarContent(
         appState: appState,
         historyStore: historyStore,
-        downloadedLocales: downloadedLocales,
+        downloadedLocales: inputPanelLanguages.locales,
         onOpenPanel: { ensurePanelController().showPanel() },
         onCancelInput: { ensurePanelController().cancelEntirePanel() },
         onSwitchLanguage: { newLocale in
@@ -262,9 +262,9 @@ struct KoechoApp: App {
       appState: appState,
       foregroundApplications: foregroundApplications ?? ForegroundApplications(),
       paster: appTermination.paster,
-      historyStore: historyStore
+      historyStore: historyStore,
+      languages: inputPanelLanguages
     )
-    controller.availableLocales = downloadedLocales
     panelController = controller
     return controller
   }
@@ -298,19 +298,7 @@ struct KoechoApp: App {
   }
 
   private func refreshDownloadedLocales() async {
-    let manager = SpeechAnalyzerLocaleManager()
-    let items = await manager.refreshMenuLocales()
-    downloadedLocales = items
-    panelController?.availableLocales = items
-
-    // Menu items carry AssetInventory-form identifiers, which can differ in
-    // string form from the supportedLocales-form identifiers the Settings
-    // Picker uses as tags. Only correct when no normalized match exists, so
-    // a valid selection is never rewritten into the other identifier form.
-    let current = appState.settings.voiceInput.speechAnalyzerLocale
-    if manager.findNormalizedMatch(for: current, in: items) == nil,
-      let corrected = manager.correctSelection(currentSelection: current, items: items)
-    {
+    await inputPanelLanguages.refresh(voiceInput: appState.settings.voiceInput) { corrected in
       await changeRecognition(.language(corrected))
     }
   }

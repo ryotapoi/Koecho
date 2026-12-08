@@ -17,7 +17,7 @@ final class InputPanelController {
   @ObservationIgnored private var replacementService: ReplacementService!
   @ObservationIgnored private var scriptService: ScriptExecutionService!
   @ObservationIgnored private(set) var shortcutScriptTask: Task<Void, Never>?
-  private let panelLanguages = InputPanelLanguages()
+  private let panelLanguages: InputPanelLanguages
   var availableLocales: [LocaleItem] {
     get { panelLanguages.locales }
     set { panelLanguages.locales = newValue }
@@ -37,12 +37,14 @@ final class InputPanelController {
     makeScriptRunner: @escaping () -> ScriptRunner,
     makeEngine: (() -> any VoiceInputEngine)? = nil,
     historyStore: HistoryStore,
-    ducker: any VolumeDucking
+    ducker: any VolumeDucking,
+    languages: InputPanelLanguages = InputPanelLanguages()
   ) {
     self.appState = appState
     self.foregroundApplications = foregroundApplications
     self.paster = paster
     self.historyStore = historyStore
+    self.panelLanguages = languages
 
     self.panel = InputPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 240))
 
@@ -98,7 +100,7 @@ final class InputPanelController {
 
   convenience init(
     appState: AppState, foregroundApplications: ForegroundApplications, paster: any Pasting,
-    historyStore: HistoryStore
+    historyStore: HistoryStore, languages: InputPanelLanguages
   ) {
     self.init(
       appState: appState,
@@ -107,7 +109,8 @@ final class InputPanelController {
       paster: paster,
       makeScriptRunner: { ScriptRunner(timeout: appState.settings.script.scriptTimeout) },
       historyStore: historyStore,
-      ducker: OutputVolumeDucker(settings: appState.settings.volumeDucking)
+      ducker: OutputVolumeDucker(settings: appState.settings.volumeDucking),
+      languages: languages
     )
   }
 
