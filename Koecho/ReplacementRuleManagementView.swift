@@ -125,11 +125,12 @@ struct ReplacementRuleManagementView: View {
     }
   }
 
-  private func ruleBinding(for id: UUID) -> Binding<ReplacementRule>? {
-    guard let index = settings.replacementRules.firstIndex(where: { $0.id == id }) else {
-      return nil
-    }
-    return $settings.replacementRules[index]
+  func ruleBinding(for id: UUID) -> Binding<ReplacementRule>? {
+    guard let rule = settings.replacementRules.first(where: { $0.id == id }) else { return nil }
+    return Binding(
+      get: { settings.replacementRules.first(where: { $0.id == id }) ?? rule },
+      set: { settings.updateReplacementRule($0) }
+    )
   }
 
   private func addRule() {
