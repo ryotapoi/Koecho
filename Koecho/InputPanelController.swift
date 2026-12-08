@@ -401,7 +401,7 @@ final class InputPanelController {
         },
         onFocusTextEditor: { [weak self] in
           self?.voiceCoordinator.currentVoiceTarget = .textEditor
-          self?.focusTextView()
+          self?.restoreTextEditorFocusAfterPrompt()
         }
       ))
     let minimumSize = panel.minSize
@@ -510,9 +510,17 @@ final class InputPanelController {
     replacementService.handleInput()
   }
 
-  private func focusTextView() {
-    guard let textView else { return }
-    textView.makeFirstResponder(in: panel)
+  private func restoreTextEditorFocusAfterPrompt() {
+    guard case .editing(let editor) = appState.inputPanel else { return }
+    let roundID = editor.round.id
+    // SwiftUI can clear the field editor's focus after this change callback returns.
+    Task { [weak self] in
+      guard let self, case .editing(let current) = self.appState.inputPanel,
+        current.round.id == roundID, self.appState.promptScript == nil,
+        self.panel.isVisible, let textView = self.textView, textView.isEditable
+      else { return }
+      textView.makeFirstResponder(in: self.panel)
+    }
   }
 
   private func clearTextView(in round: InputPanelState.Round, startEngine: Bool) {

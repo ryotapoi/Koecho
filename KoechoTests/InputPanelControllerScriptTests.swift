@@ -168,6 +168,83 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "hello")
   }
 
+  @Test(arguments: [false, true])
+  func promptKeepsBodySelectionAndRestoresKeyboardInput(useEscape: Bool) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let panel = ctx.controller.panel
+    let script = Script(name: "Prompt", scriptPath: "cat", requiresPrompt: true)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+
+    func waitFor(_ condition: () -> Bool) async throws {
+      let deadline = ContinuousClock.now + .seconds(2)
+      while !condition(), ContinuousClock.now < deadline {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try #require(condition())
+    }
+
+    ctx.controller.showPanel()
+    let body = try #require(findVoiceInputTextView(in: ctx.controller))
+    try await waitFor { panel.firstResponder === body }
+    body.insertText("left right", replacementRange: NSRange(location: 0, length: 0))
+    let originalSelection = NSRange(location: 5, length: useEscape ? 0 : 2)
+    body.setSelectedRange(originalSelection)
+
+    let contentView = try #require(panel.contentView)
+    let bodyPoint = NSPoint(x: body.bounds.minX + 8, y: body.bounds.minY + 8)
+    func hitIsInEditor() -> Bool {
+      let point = contentView.superview?.convert(bodyPoint, from: body) ?? body.convert(bodyPoint, to: nil)
+      let hit = contentView.hitTest(point)
+      return hit?.isDescendant(of: body.enclosingScrollView ?? body) == true
+    }
+    try #require(hitIsInEditor())
+
+    ctx.appState.advanceInputPanel(.showPrompt(script))
+    try await waitFor { (panel.firstResponder as? NSTextView)?.isFieldEditor == true }
+    #expect(!body.isEditable)
+    #expect(!body.acceptsFirstResponder)
+    #expect(!hitIsInEditor())
+    #expect(body.selectedRange() == originalSelection)
+
+    let letter = try #require(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: panel.windowNumber, context: nil, characters: "x",
+      charactersIgnoringModifiers: "x", isARepeat: false, keyCode: 7))
+    panel.sendEvent(letter)
+    try await waitFor { ctx.appState.promptText == "x" }
+    engine.delegate?.voiceInput(didFinalize: " spoken")
+    #expect(ctx.appState.promptText == "x spoken")
+    #expect(ctx.appState.inputText == "left right")
+    #expect(body.selectedRange() == originalSelection)
+
+    if useEscape {
+      panel.cancelOperation(nil)
+    } else {
+      ctx.controller.cancelPrompt()
+    }
+    try await waitFor { panel.firstResponder === body }
+
+    #expect(ctx.appState.promptScript == nil)
+    #expect(panel.isKeyWindow)
+    #expect(body.isEditable)
+    #expect(body.selectedRange() == originalSelection)
+    #expect(hitIsInEditor())
+
+    let leftArrow = try #require(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: panel.windowNumber, context: nil, characters: "\u{F702}",
+      charactersIgnoringModifiers: "\u{F702}", isARepeat: false, keyCode: 123))
+    panel.sendEvent(leftArrow)
+    let insertionPosition = useEscape ? 4 : 5
+    #expect(body.selectedRange() == NSRange(location: insertionPosition, length: 0))
+    panel.sendEvent(letter)
+    #expect(ctx.appState.inputText == (useEscape ? "leftx right" : "left xright"))
+    engine.delegate?.voiceInput(didFinalize: " spoken")
+    #expect(ctx.appState.inputText == (useEscape ? "leftx spoken right" : "left x spokenright"))
+  }
+
   @Test func escapeWhilePromptCancelsPromptOnly() async throws {
     let shortcut = ShortcutKey(modifiers: [.control], character: "p")
     let script = Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)

@@ -108,7 +108,7 @@ struct InputPanelContent: View {
     ZStack(alignment: .topLeading) {
       VoiceInputTextEditor(
         text: appState.inputText,
-        isDisabled: !appState.inputPanel.isEditing,
+        isDisabled: !appState.inputPanel.isEditing || hasPromptScript,
         replacementRules: appState.settings.replacement.replacementRules,
         isAutoReplacementEnabled: appState.settings.replacement.isAutoReplacementEnabled,
         onRefreshReplacementCandidates: onRefreshReplacementCandidates,
@@ -121,6 +121,7 @@ struct InputPanelContent: View {
         onViewCreated: onTextViewCreated
       )
       .opacity(inputEditorOpacity)
+      .allowsHitTesting(!hasPromptScript)
       .frame(maxHeight: .infinity)
       .popover(
         isPresented: Binding(

@@ -117,6 +117,7 @@ final class ReplacementService {
 
   private func replaceOccurrences(_ matches: [ReplacementMatch], in text: String, rules: [ReplacementRule]) {
     guard let textView,
+      appState.promptScript == nil,
       appState.advanceInputPanel(.edit) != nil,
       !textView.hasMarkedText(), textView.volatileRange == nil,
       textView.string == text, appState.inputText == text,

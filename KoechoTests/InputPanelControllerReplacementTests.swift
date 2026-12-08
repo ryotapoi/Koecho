@@ -90,6 +90,53 @@ extension InputPanelControllerTests {
 
   // MARK: - Replacement shortcuts
 
+  @Test(arguments: [false, true])
+  func replacementShortcutsKeepTheBodyIntactWhilePromptIsOpen(replaceAll: Bool) async throws {
+    let ctx = makeController()
+    let panel = ctx.controller.panel
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = false
+    ctx.appState.settings.replacement.replacementRules = [
+      ReplacementRule(pattern: "a", replacement: "long")
+    ]
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    let text = "a a"
+    let selection = NSRange(location: 0, length: 1)
+    ctx.appState.setInputText(text)
+    view.replaceText(text, selecting: selection)
+    ctx.appState.advanceInputPanel(
+      .showPrompt(Script(name: "Prompt", scriptPath: "cat", requiresPrompt: true)))
+
+    func waitFor(_ condition: () -> Bool) async throws {
+      let deadline = ContinuousClock.now + .seconds(2)
+      while !condition(), ContinuousClock.now < deadline {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try #require(condition())
+    }
+
+    try await waitFor { (panel.firstResponder as? NSTextView)?.isFieldEditor == true }
+    let character = replaceAll ? "R" : "r"
+    let event = try #require(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: replaceAll ? [.command, .shift] : [.command],
+      timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: character,
+      charactersIgnoringModifiers: character, isARepeat: false, keyCode: 15))
+    #expect(panel.performKeyEquivalent(with: event))
+    #expect(ctx.appState.inputText == text)
+    #expect(view.string == text)
+    #expect(view.selectedRange() == selection)
+
+    ctx.controller.cancelPrompt()
+    try await waitFor { panel.firstResponder === view }
+    #expect(panel.performKeyEquivalent(with: event))
+    let expectedText = replaceAll ? "long long" : "long a"
+    #expect(ctx.appState.inputText == expectedText)
+    #expect(view.string == expectedText)
+    #expect(view.selectedRange() == NSRange(location: 0, length: 4))
+  }
+
   @Test func candidateShortcutsNavigateAndReplaceAdjacentCandidates() throws {
     let ctx = makeController()
     let panel = ctx.controller.panel

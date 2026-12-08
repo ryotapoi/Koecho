@@ -354,6 +354,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
       onChange: { [weak self] in self?.needsDisplay = true })
   }
 
+  override var acceptsFirstResponder: Bool { isEditable && super.acceptsFirstResponder }
+
   override func becomeFirstResponder() -> Bool {
     let result = super.becomeFirstResponder()
     if result {
