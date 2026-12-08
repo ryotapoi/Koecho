@@ -89,7 +89,9 @@ public final class HistoryStore {
 
   public func purge(settings: HistorySettings) {
     guard !isUnavailable else { return }
-    saveAndPublish(retainedEntries(from: entries, settings: settings))
+    let retained = retainedEntries(from: entries, settings: settings)
+    guard entries.isEmpty || retained.count < entries.count else { return }
+    saveAndPublish(retained)
   }
 
   private func retainedEntries(

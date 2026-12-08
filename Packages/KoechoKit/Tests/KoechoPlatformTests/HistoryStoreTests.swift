@@ -398,11 +398,21 @@ struct HistoryStoreTests {
     #expect(FileManager.default.fileExists(atPath: fileURL.path))
   }
 
-  @Test func emptyDirectoryLoadsEmpty() {
+  @Test func purgeCreatesHistoryFileInEmptyDirectory() throws {
     let dir = makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
     let store = HistoryStore(directoryURL: dir)
     #expect(store.entries.isEmpty)
     #expect(!store.isUnavailable)
+
+    store.purge(settings: HistorySettings(defaults: defaults))
+
+    let data = try Data(contentsOf: dir.appendingPathComponent("history.json"))
+    #expect(try JSONDecoder().decode([HistoryEntry].self, from: data).isEmpty)
   }
 
   private func makeTestPasteboard() -> NSPasteboard {
@@ -429,6 +439,27 @@ struct HistoryStoreTests {
       return false
     }
     #expect(!copied)
+  }
+
+  @Test func purgeKeepsOriginalFileWhenAllEntriesAreRetained() throws {
+    let dir = makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = HistorySettings(defaults: defaults)
+    let fileURL = dir.appendingPathComponent("history.json")
+    let initialStore = HistoryStore(directoryURL: dir)
+    initialStore.add(text: "keep", settings: settings)
+    let original = Data(" \n\t".utf8) + (try Data(contentsOf: fileURL))
+    try original.write(to: fileURL)
+    let store = HistoryStore(directoryURL: dir)
+    #expect(store.entries.map(\.text) == ["keep"])
+
+    store.purge(settings: settings)
+
+    #expect(store.entries.map(\.text) == ["keep"])
+    #expect(try Data(contentsOf: fileURL) == original)
   }
 
   @Test func purgePersistsResult() {
@@ -459,6 +490,7 @@ struct HistoryStoreTests {
     #expect(store.entries[0].text == "3")
     #expect(store.entries[1].text == "2")
     let reloaded = HistoryStore(directoryURL: dir)
-    #expect(reloaded.entries.count == 2)
+    #expect(reloaded.entries.map(\.text) == ["3", "2"])
+    #expect(reloaded.entries.map(\.id) == store.entries.map(\.id))
   }
 }
