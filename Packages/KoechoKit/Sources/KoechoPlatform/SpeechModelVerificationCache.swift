@@ -1,6 +1,3 @@
-import Foundation
-import KoechoCore
-
 /// Session-scoped cache of locales whose SpeechAnalyzer model has been
 /// verified as installed. Keys are `SpeechLocale.normalizationKey` values.
 ///
@@ -16,6 +13,8 @@ final class SpeechModelVerificationCache {
   static let shared = SpeechModelVerificationCache()
 
   private var verifiedLocaleKeys: Set<String> = []
+  private var localeReleaseRevisions: [String: UInt64] = [:]
+  private(set) var releaseRevision: UInt64 = 0
 
   /// Check if a locale's model has been verified this session.
   func isVerified(localeKey: String) -> Bool {
@@ -23,12 +22,18 @@ final class SpeechModelVerificationCache {
   }
 
   /// Mark a locale's model as verified for this session.
-  func markVerified(localeKey: String) {
+  func markVerified(localeKey: String, after revision: UInt64) {
+    guard !wasReleased(localeKey: localeKey, after: revision) else { return }
     verifiedLocaleKeys.insert(localeKey)
   }
 
-  /// Invalidate the cache for a locale (e.g. after releasing a model).
-  func invalidate(for locale: Locale) {
-    verifiedLocaleKeys.remove(SpeechLocale.normalizationKey(locale))
+  func wasReleased(localeKey: String, after revision: UInt64) -> Bool {
+    localeReleaseRevisions[localeKey, default: 0] > revision
+  }
+
+  func recordRelease(localeKey: String) {
+    releaseRevision += 1
+    localeReleaseRevisions[localeKey] = releaseRevision
+    verifiedLocaleKeys.remove(localeKey)
   }
 }

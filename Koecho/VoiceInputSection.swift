@@ -166,17 +166,24 @@ func updateSpeechAnalyzerSelection(
 // MARK: - LanguageManagementSheet
 
 private struct LanguageManagementSheet: View {
+  private enum LanguageOperation: Equatable {
+    case downloading
+    case releasing
+    case downloadFailed(String)
+    case releaseFailed
+  }
+
   let manager: SpeechAnalyzerLocaleManager
   let onSpeechLocalesChanged: @MainActor () async -> Void
 
   @Environment(\.dismiss) private var dismiss
-  @State private var downloadingIdentifiers: Set<String> = []
-  @State private var downloadErrorDetails: [String: String] = [:]
+  @State private var operations: [String: LanguageOperation] = [:]
 
   var body: some View {
     NavigationStack {
       List {
         ForEach(manager.allLocales) { item in
+          let operation = operations[item.normalizedKey]
           VStack(alignment: .leading) {
             HStack {
               VStack(alignment: .leading) {
@@ -184,13 +191,14 @@ private struct LanguageManagementSheet: View {
                 Text(item.identifier).font(.caption).foregroundStyle(.secondary)
               }
               Spacer()
-              if downloadingIdentifiers.contains(item.identifier) {
+              if case .downloading = operation {
                 ProgressView().controlSize(.small)
-              } else if item.isReserved {
+              } else if item.isReserved || operation == .releasing {
                 Button("Release") {
                   Task { await releaseLocale(item) }
                 }
                 .buttonStyle(.bordered)
+                .disabled(operation == .releasing)
               } else {
                 Button("Download") {
                   Task { await downloadLocale(item) }
@@ -198,8 +206,11 @@ private struct LanguageManagementSheet: View {
                 .buttonStyle(.borderedProminent)
               }
             }
-            if let detail = downloadErrorDetails[item.identifier] {
+            if case .downloadFailed(let detail) = operation {
               speechModelDownloadError(detail)
+            } else if case .releaseFailed = operation {
+              Text("Could not release the language.")
+                .font(.caption).foregroundStyle(.red)
             }
           }
         }
@@ -215,20 +226,27 @@ private struct LanguageManagementSheet: View {
   }
 
   private func downloadLocale(_ item: LocaleItem) async {
-    downloadingIdentifiers.insert(item.identifier)
-    downloadErrorDetails[item.identifier] = nil
+    operations[item.normalizedKey] = .downloading
     do {
       try await manager.downloadLocale(item)
       await onSpeechLocalesChanged()
+      operations[item.normalizedKey] = nil
     } catch {
-      downloadErrorDetails[item.identifier] = error.localizedDescription
+      operations[item.normalizedKey] = .downloadFailed(error.localizedDescription)
     }
-    downloadingIdentifiers.remove(item.identifier)
   }
 
   private func releaseLocale(_ item: LocaleItem) async {
-    await manager.releaseLocale(item)
-    await onSpeechLocalesChanged()
+    let key = item.normalizedKey
+    guard operations[key] != .releasing else { return }
+    operations[key] = .releasing
+    switch await manager.releaseLocale(item) {
+    case .released:
+      operations[key] = nil
+      await onSpeechLocalesChanged()
+    case .stillReserved:
+      operations[key] = .releaseFailed
+    }
   }
 }
 

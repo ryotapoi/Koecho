@@ -40,6 +40,9 @@ public final class SpeechAnalyzerLocaleManager {
     var reservedLocales: @MainActor () async -> [Locale] = {
       await AssetInventory.reservedLocales
     }
+    var release: @MainActor (Locale) async -> Bool = {
+      await AssetInventory.release(reservedLocale: $0)
+    }
     var installationRequest: @MainActor (Locale) async throws -> (() async throws -> Void)? = {
       locale in
       let transcriber = DictationTranscriber(
@@ -85,9 +88,12 @@ public final class SpeechAnalyzerLocaleManager {
 
   public func loadLocales(currentSelection: String) async -> String? {
     async let supportedTask = dependencies.supportedLocales()
-    async let reservedKeysTask = reservedLocaleKeys()
+    let reservations = await readReservations()
     let supported = await supportedTask
-    let reservedKeys = await reservedKeysTask
+    let reservedKeys = Set(
+      await currentReservations(startingWith: reservations).map {
+        SpeechLocale.normalizationKey($0)
+      })
 
     var items = supported.map { locale -> LocaleItem in
       let key = SpeechLocale.normalizationKey(locale)
@@ -103,13 +109,21 @@ public final class SpeechAnalyzerLocaleManager {
     isLoading = false
 
     let effectiveSelection = correctedSelection ?? currentSelection
+    let selectionKey = SpeechLocale.normalizationKey(effectiveSelection)
+    guard !verificationCache.wasReleased(localeKey: selectionKey, after: reservations.revision)
+    else { return nil }
+
     await downloadAsset(for: effectiveSelection, currentSelection: effectiveSelection)
+
+    guard !verificationCache.wasReleased(localeKey: selectionKey, after: reservations.revision)
+    else { return nil }
 
     return correctedSelection
   }
 
   public func refreshReservedList(currentSelection: String) async -> String? {
-    let reservedKeys = await reservedLocaleKeys()
+    let revision = verificationCache.releaseRevision
+    let reservedKeys = Set(await currentReservations().map { SpeechLocale.normalizationKey($0) })
 
     for i in allLocales.indices {
       allLocales[i].isReserved = reservedKeys.contains(allLocales[i].normalizedKey)
@@ -117,7 +131,10 @@ public final class SpeechAnalyzerLocaleManager {
 
     let reservedItems = reservedLocales
     guard !reservedItems.isEmpty else {
-      await downloadAsset(for: currentSelection, currentSelection: currentSelection)
+      let selectionKey = SpeechLocale.normalizationKey(currentSelection)
+      if !verificationCache.wasReleased(localeKey: selectionKey, after: revision) {
+        await downloadAsset(for: currentSelection, currentSelection: currentSelection)
+      }
       return nil
     }
     return correctSelection(currentSelection: currentSelection, items: reservedItems)
@@ -134,7 +151,7 @@ public final class SpeechAnalyzerLocaleManager {
 
     var completion: SelectionDownload = .idle
     do {
-      try await prepareModel(for: identifier, localeKey: localeKey, isVerified: isVerified)
+      try await prepareModel(for: identifier, localeKey: localeKey, useCachedVerification: true)
     } catch {
       if !Task.isCancelled { completion = .failed(error.localizedDescription) }
     }
@@ -147,29 +164,34 @@ public final class SpeechAnalyzerLocaleManager {
 
   public func downloadLocale(_ item: LocaleItem) async throws {
     let localeKey = SpeechLocale.normalizationKey(item.identifier)
-    try await prepareModel(for: item.identifier, localeKey: localeKey, isVerified: false)
+    try await prepareModel(for: item.identifier, localeKey: localeKey, useCachedVerification: false)
   }
 
-  public func releaseLocale(_ item: LocaleItem) async {
-    let targetKey = SpeechLocale.normalizationKey(item.identifier)
-    let reserved = await dependencies.reservedLocales()
-    guard
-      let reservedLocale = reserved.first(where: {
-        SpeechLocale.normalizationKey($0) == targetKey
-      })
-    else { return }
+  public enum ReleaseResult: Equatable, Sendable {
+    case released
+    case stillReserved
+  }
 
-    if let index = allLocales.firstIndex(where: { $0.identifier == item.identifier }) {
-      allLocales[index].isReserved = false
+  public func releaseLocale(_ item: LocaleItem) async -> ReleaseResult {
+    let targetKey = SpeechLocale.normalizationKey(item.identifier)
+    let matches: (Locale) -> Bool = { SpeechLocale.normalizationKey($0) == targetKey }
+    let reserved = await currentReservations()
+
+    if let reservedLocale = reserved.first(where: matches) {
+      let didRelease = await dependencies.release(reservedLocale)
+      if !didRelease, await currentReservations().contains(where: matches) {
+        setReservation(true, for: targetKey)
+        return .stillReserved
+      }
     }
-    // Release removes the reservation, not necessarily the files in installedLocales.
-    // A retained file is not proof that the model can be used without a new reservation.
-    await AssetInventory.release(reservedLocale: reservedLocale)
-    verificationCache.invalidate(for: Locale(identifier: item.identifier))
+
+    verificationCache.recordRelease(localeKey: targetKey)
+    setReservation(false, for: targetKey)
+    return .released
   }
 
   public func refreshMenuLocales() async -> [LocaleItem] {
-    let reserved = await dependencies.reservedLocales()
+    let reserved = await currentReservations()
     return reserved.map { locale in
       let key = SpeechLocale.normalizationKey(locale)
       return makeLocaleItem(from: locale, normalizedKey: key, isReserved: true)
@@ -222,27 +244,54 @@ public final class SpeechAnalyzerLocaleManager {
     )
   }
 
-  private func reservedLocaleKeys() async -> Set<String> {
-    let reserved = await dependencies.reservedLocales()
-    return Set(reserved.map { SpeechLocale.normalizationKey($0) })
+  private struct ReservationSnapshot {
+    let revision: UInt64
+    let locales: [Locale]
   }
 
-  private func prepareModel(for identifier: String, localeKey: String, isVerified: Bool)
+  private func readReservations() async -> ReservationSnapshot {
+    let revision = verificationCache.releaseRevision
+    return ReservationSnapshot(revision: revision, locales: await dependencies.reservedLocales())
+  }
+
+  private func currentReservations(startingWith initial: ReservationSnapshot? = nil) async
+    -> [Locale]
+  {
+    var snapshot: ReservationSnapshot
+    if let initial {
+      snapshot = initial
+    } else {
+      snapshot = await readReservations()
+    }
+    while snapshot.revision != verificationCache.releaseRevision {
+      snapshot = await readReservations()
+    }
+    return snapshot.locales
+  }
+
+  private func prepareModel(for identifier: String, localeKey: String, useCachedVerification: Bool)
     async throws
   {
+    let revision = verificationCache.releaseRevision
     try await SpeechModelPreparation.ensureModelAvailable(
       localeKey: localeKey,
-      isVerified: { _ in isVerified },
-      markVerified: verificationCache.markVerified(localeKey:),
+      verificationCache: verificationCache,
+      useCachedVerification: useCachedVerification,
       installationRequest: {
         try await dependencies.installationRequest(Locale(identifier: identifier))
       }
     )
     try Task.checkCancellation()
-    let reservedKeys = await reservedLocaleKeys()
+    guard !verificationCache.wasReleased(localeKey: localeKey, after: revision) else { return }
+    let reserved = await dependencies.reservedLocales()
     try Task.checkCancellation()
+    guard !verificationCache.wasReleased(localeKey: localeKey, after: revision) else { return }
 
-    let isReserved = reservedKeys.contains(localeKey)
+    setReservation(
+      reserved.contains { SpeechLocale.normalizationKey($0) == localeKey }, for: localeKey)
+  }
+
+  private func setReservation(_ isReserved: Bool, for localeKey: String) {
     for index in allLocales.indices
     where allLocales[index].normalizedKey == localeKey && allLocales[index].isReserved != isReserved
     {

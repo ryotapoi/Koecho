@@ -405,6 +405,16 @@
         }
       }
     },
+    "Could not release the language." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "言語を削除できませんでした。"
+          }
+        }
+      }
+    },
     "Could not write the text to the clipboard." : {
       "localizations" : {
         "ja" : {

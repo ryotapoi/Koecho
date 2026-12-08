@@ -13,13 +13,14 @@ enum SpeechModelPreparation {
 
   static func ensureModelAvailable(
     localeKey: String,
-    isVerified: (String) -> Bool,
-    markVerified: (String) -> Void,
+    verificationCache: SpeechModelVerificationCache,
+    useCachedVerification: Bool = true,
     installationRequest: () async throws -> (() async throws -> Void)?,
     updateStatus: (VoiceInputEngineStatus?) -> Void = { _ in }
   ) async throws {
     try Task.checkCancellation()
-    guard !isVerified(localeKey) else { return }
+    if useCachedVerification, verificationCache.isVerified(localeKey: localeKey) { return }
+    let revision = verificationCache.releaseRevision
 
     do {
       let downloadAndInstall = try await installationRequest()
@@ -32,7 +33,7 @@ enum SpeechModelPreparation {
         updateStatus(nil)
       }
       try Task.checkCancellation()
-      markVerified(localeKey)
+      verificationCache.markVerified(localeKey: localeKey, after: revision)
     } catch {
       try Task.checkCancellation()
       updateStatus(nil)

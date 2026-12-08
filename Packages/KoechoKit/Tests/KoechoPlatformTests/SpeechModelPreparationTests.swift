@@ -5,14 +5,16 @@ import Testing
 
 @MainActor
 struct SpeechModelPreparationTests {
+  private let localeKey = "ja_jp"
+
   @Test func verifiedLocaleSkipsInstallationRequest() async throws {
     var installationRequestCalls = 0
-    var markedLocales: [String] = []
+    let cache = SpeechModelVerificationCache()
 
+    cache.markVerified(localeKey: localeKey, after: cache.releaseRevision)
     try await SpeechModelPreparation.ensureModelAvailable(
-      localeKey: "ja_jp",
-      isVerified: { _ in true },
-      markVerified: { markedLocales.append($0) },
+      localeKey: localeKey,
+      verificationCache: cache,
       installationRequest: {
         installationRequestCalls += 1
         return nil
@@ -21,18 +23,17 @@ struct SpeechModelPreparationTests {
     )
 
     #expect(installationRequestCalls == 0)
-    #expect(markedLocales.isEmpty)
+    #expect(cache.isVerified(localeKey: localeKey))
   }
 
   @Test func missingRequestMarksVerifiedWithoutStatusUpdate() async throws {
     var installationRequestCalls = 0
-    var markedLocales: [String] = []
+    let cache = SpeechModelVerificationCache()
     var statuses: [VoiceInputEngineStatus?] = []
 
     try await SpeechModelPreparation.ensureModelAvailable(
-      localeKey: "ja_jp",
-      isVerified: { _ in false },
-      markVerified: { markedLocales.append($0) },
+      localeKey: localeKey,
+      verificationCache: cache,
       installationRequest: {
         installationRequestCalls += 1
         return nil
@@ -41,19 +42,18 @@ struct SpeechModelPreparationTests {
     )
 
     #expect(installationRequestCalls == 1)
-    #expect(markedLocales == ["ja_jp"])
+    #expect(cache.isVerified(localeKey: localeKey))
     #expect(statuses.isEmpty)
   }
 
   @Test func successfulDownloadUpdatesStatusAndMarksVerified() async throws {
-    var markedLocales: [String] = []
+    let cache = SpeechModelVerificationCache()
     var statuses: [VoiceInputEngineStatus?] = []
     var didDownload = false
 
     try await SpeechModelPreparation.ensureModelAvailable(
-      localeKey: "ja_jp",
-      isVerified: { _ in false },
-      markVerified: { markedLocales.append($0) },
+      localeKey: localeKey,
+      verificationCache: cache,
       installationRequest: {
         {
           didDownload = true
@@ -64,18 +64,17 @@ struct SpeechModelPreparationTests {
 
     #expect(didDownload)
     #expect(statuses == [.downloadingModel, nil])
-    #expect(markedLocales == ["ja_jp"])
+    #expect(cache.isVerified(localeKey: localeKey))
   }
 
   @Test func installationRequestFailureClearsStatusAndDoesNotMarkVerified() async {
-    var markedLocales: [String] = []
+    let cache = SpeechModelVerificationCache()
     var statuses: [VoiceInputEngineStatus?] = []
 
     await #expect(throws: TestModelError.failure) {
       try await SpeechModelPreparation.ensureModelAvailable(
-        localeKey: "ja_jp",
-        isVerified: { _ in false },
-        markVerified: { markedLocales.append($0) },
+        localeKey: localeKey,
+        verificationCache: cache,
         installationRequest: {
           throw TestModelError.failure
         },
@@ -83,18 +82,17 @@ struct SpeechModelPreparationTests {
       )
     }
     #expect(statuses == [nil])
-    #expect(markedLocales.isEmpty)
+    #expect(!cache.isVerified(localeKey: localeKey))
   }
 
   @Test func downloadFailureClearsStatusAndDoesNotMarkVerified() async {
-    var markedLocales: [String] = []
+    let cache = SpeechModelVerificationCache()
     var statuses: [VoiceInputEngineStatus?] = []
 
     await #expect(throws: TestModelError.failure) {
       try await SpeechModelPreparation.ensureModelAvailable(
-        localeKey: "ja_jp",
-        isVerified: { _ in false },
-        markVerified: { markedLocales.append($0) },
+        localeKey: localeKey,
+        verificationCache: cache,
         installationRequest: {
           { throw TestModelError.failure }
         },
@@ -102,7 +100,7 @@ struct SpeechModelPreparationTests {
       )
     }
     #expect(statuses == [.downloadingModel, nil])
-    #expect(markedLocales.isEmpty)
+    #expect(!cache.isVerified(localeKey: localeKey))
   }
 }
 
@@ -112,18 +110,16 @@ private enum TestModelError: Error {
 
 extension SpeechModelPreparationTests {
   @Test func cancelledCacheHitThrowsWithoutVerifyingOrReporting() async {
+    let cache = SpeechModelVerificationCache()
+    cache.markVerified(localeKey: localeKey, after: cache.releaseRevision)
     let wait = SpeechPreparationSuspension<Bool>()
     var calls = 0
     let task = Task { @MainActor in
       _ = await wait.wait()
       do {
         try await SpeechModelPreparation.ensureModelAvailable(
-          localeKey: "ja_jp",
-          isVerified: { _ in
-            calls += 1
-            return true
-          },
-          markVerified: { _ in calls += 1 },
+          localeKey: localeKey,
+          verificationCache: cache,
           installationRequest: {
             calls += 1
             return nil
@@ -140,18 +136,20 @@ extension SpeechModelPreparationTests {
     wait.resume(returning: true)
     await task.value
     #expect(calls == 0)
+    #expect(cache.isVerified(localeKey: localeKey))
   }
 
   @Test(arguments: [false, true], [false, true])
   func cancelledRequestOrDownloadCannotVerifyOrReportFailure(download: Bool, fail: Bool) async {
     let wait = SpeechPreparationSuspension<Bool>()
-    var marks = 0
+    let cache = SpeechModelVerificationCache()
     var downloads = 0
     var statuses: [VoiceInputEngineStatus?] = []
     let task = Task { @MainActor in
       do {
         try await SpeechModelPreparation.ensureModelAvailable(
-          localeKey: "ja_jp", isVerified: { _ in false }, markVerified: { _ in marks += 1 },
+          localeKey: localeKey,
+          verificationCache: cache,
           installationRequest: {
             if !download {
               _ = await wait.wait()
@@ -176,7 +174,7 @@ extension SpeechModelPreparationTests {
     task.cancel()
     wait.resume(returning: true)
     await task.value
-    #expect(marks == 0)
+    #expect(!cache.isVerified(localeKey: localeKey))
     #expect(downloads == (download ? 1 : 0))
     #expect(statuses == (download ? [.downloadingModel] : []))
   }

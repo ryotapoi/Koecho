@@ -25,7 +25,8 @@ struct SpeechAnalyzerLocaleManagerTests {
 
     if cached {
       models.reserved.append(Locale(identifier: "fr-FR"))
-      models.cache.markVerified(localeKey: SpeechLocale.normalizationKey("fr-FR"))
+      models.cache.markVerified(
+        localeKey: SpeechLocale.normalizationKey("fr-FR"), after: models.cache.releaseRevision)
     } else {
       models.installationRequest = { [unowned models, weak manager] _ in
         #expect(manager?.isDownloading == true)
@@ -60,7 +61,7 @@ struct SpeechAnalyzerLocaleManagerTests {
     let manager = models.manager()
     _ = await manager.loadLocales(currentSelection: "ja_JP")
     let french = try #require(manager.allLocales.first { $0.identifier == "fr_FR" })
-    models.cache.markVerified(localeKey: french.normalizedKey)
+    models.cache.markVerified(localeKey: french.normalizedKey, after: models.cache.releaseRevision)
     models.installationRequest = { [unowned models, weak manager] _ in
       #expect(manager?.isDownloading == false)
       return { models.reserved.append(Locale(identifier: "fr-FR")) }
@@ -73,13 +74,168 @@ struct SpeechAnalyzerLocaleManagerTests {
     #expect(manager.allLocales.first { $0.identifier == french.identifier }?.isReserved == true)
   }
 
+  @Test func refusedReleaseKeepsLanguageReservedDuringAndAfterTheRequest() async throws {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    let japanese = try #require(manager.reservedLocales.first)
+    let release = SpeechPreparationSuspension<Bool>()
+    models.release = { _ in await release.wait() }
+
+    let task = Task { await manager.releaseLocale(japanese) }
+    await release.waitForArrival()
+    #expect(manager.allLocales.first { $0.id == japanese.id }?.isReserved == true)
+    #expect(manager.reservedLocales == [japanese])
+    release.resume(returning: false)
+    #expect(await task.value == .stillReserved)
+
+    #expect(manager.allLocales.first { $0.id == japanese.id }?.isReserved == true)
+    #expect(manager.reservedLocales == [japanese])
+    #expect(models.cache.isVerified(localeKey: japanese.normalizedKey))
+  }
+
+  @Test func oldModelDownloadCannotVerifyTheReleasedLanguage() async throws {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    let japanese = try #require(manager.reservedLocales.first)
+    let pendingDownload = SpeechPreparationSuspension<Bool>()
+    let otherDownload = SpeechPreparationSuspension<Bool>()
+    models.installationRequest = { locale in
+      let download = locale.identifier == "ja_JP" ? pendingDownload : otherDownload
+      return { _ = await download.wait() }
+    }
+    let task = Task { try await models.manager().downloadLocale(japanese) }
+    await pendingDownload.waitForArrival()
+    let other = Task { await manager.downloadAsset(for: "fr-FR", currentSelection: "fr_FR") }
+    await otherDownload.waitForArrival()
+
+    let equivalent = LocaleItem(
+      identifier: "ja-JP", displayName: japanese.displayName,
+      normalizedKey: japanese.normalizedKey, isReserved: true)
+    #expect(await manager.releaseLocale(equivalent) == .released)
+    pendingDownload.resume(returning: true)
+    otherDownload.resume(returning: true)
+    try await task.value
+    await other.value
+
+    #expect(!models.cache.isVerified(localeKey: japanese.normalizedKey))
+    #expect(models.cache.isVerified(localeKey: SpeechLocale.normalizationKey("fr_FR")))
+    #expect(manager.reservedLocales.isEmpty)
+
+    models.installationRequest = { [unowned models] locale in
+      { models.reserved.append(locale) }
+    }
+    await manager.downloadAsset(for: "ja-JP", currentSelection: "ja_JP")
+    #expect(models.installationRequests.map(\.identifier) == ["ja_JP", "fr-FR", "ja-JP"])
+    #expect(models.cache.isVerified(localeKey: japanese.normalizedKey))
+    #expect(manager.reservedLocales == [japanese])
+  }
+
+  @Test(arguments: [false, true])
+  func oldReservationReadCannotRestoreTheReleasedLanguage(anotherLanguageIsReserved: Bool)
+    async throws
+  {
+    let models = LocaleModels()
+    let manager = models.manager()
+    if anotherLanguageIsReserved { models.reserved.append(Locale(identifier: "fr-FR")) }
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    let japanese = try #require(manager.reservedLocales.first { $0.identifier == "ja_JP" })
+    let snapshot = models.reserved
+    let read = SpeechPreparationSuspension<[Locale]>()
+    models.reservationRead = { await read.wait() }
+    let refresh = Task { await manager.refreshReservedList(currentSelection: "ja_JP") }
+    await read.waitForArrival()
+
+    models.reservationRead = nil
+    #expect(await manager.releaseLocale(japanese) == .released)
+    read.resume(returning: snapshot)
+    _ = await refresh.value
+
+    #expect(
+      manager.reservedLocales.map(\.identifier) == (anotherLanguageIsReserved ? ["fr_FR"] : []))
+    #expect(models.installationRequests.isEmpty)
+    #expect(!models.cache.isVerified(localeKey: japanese.normalizedKey))
+  }
+
+  @Test(arguments: [false, true])
+  func alreadyAbsentLanguageIsClearedEvenWithoutAReleaseSuccess(disappearsDuringRelease: Bool)
+    async throws
+  {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    let japanese = try #require(manager.reservedLocales.first)
+    var releaseCalls = 0
+    models.release = { [unowned models] _ in
+      releaseCalls += 1
+      models.reserved = []
+      return false
+    }
+    if !disappearsDuringRelease { models.reserved = [] }
+
+    #expect(await manager.releaseLocale(japanese) == .released)
+
+    #expect(releaseCalls == (disappearsDuringRelease ? 1 : 0))
+    #expect(manager.reservedLocales.isEmpty)
+    #expect(!models.cache.isVerified(localeKey: japanese.normalizedKey))
+  }
+
+  @Test func oldReservationReadAfterPreparationCannotRestoreTheReleasedLanguage() async throws {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    let french = try #require(manager.allLocales.first { $0.identifier == "fr_FR" })
+    let read = SpeechPreparationSuspension<[Locale]>()
+    models.reserved.append(Locale(identifier: "fr-FR"))
+    let snapshot = models.reserved
+    models.reservationRead = { await read.wait() }
+    let task = Task { try await manager.downloadLocale(french) }
+    await read.waitForArrival()
+
+    models.reservationRead = nil
+    #expect(await models.manager().releaseLocale(french) == .released)
+    read.resume(returning: snapshot)
+    try await task.value
+
+    #expect(manager.reservedLocales.map(\.identifier) == ["ja_JP"])
+    #expect(!models.cache.isVerified(localeKey: french.normalizedKey))
+  }
+
+  @Test(arguments: [false, true])
+  func initialSelectionCorrectionRequiresTheLanguageToSurvivePreparation(releasesLanguage: Bool)
+    async throws
+  {
+    let models = LocaleModels()
+    let manager = models.manager()
+    let japaneseKey = SpeechLocale.normalizationKey("ja-JP")
+    models.cache.recordRelease(localeKey: japaneseKey)
+    let download = SpeechPreparationSuspension<Bool>()
+    models.installationRequest = { _ in
+      { _ = await download.wait() }
+    }
+
+    let load = Task { await manager.loadLocales(currentSelection: "ja-JP") }
+    await download.waitForArrival()
+    let japanese = try #require(manager.reservedLocales.first)
+    if releasesLanguage {
+      #expect(await manager.releaseLocale(japanese) == .released)
+    }
+    download.resume(returning: true)
+
+    #expect(await load.value == (releasesLanguage ? nil : "ja_JP"))
+    #expect(manager.reservedLocales == (releasesLanguage ? [] : [japanese]))
+    #expect(models.cache.isVerified(localeKey: japaneseKey) == !releasesLanguage)
+    #expect(models.installationRequests.map(\.identifier) == ["ja_JP"])
+  }
+
   @Test(arguments: [false, true], [false, true])
   func earlierPreparationDoesNotChangeCurrentDownloadDisplay(
     earlierFails: Bool, currentFails: Bool
   ) async {
     let models = LocaleModels()
     let manager = models.manager()
-    models.cache.invalidate(for: Locale(identifier: "ja_JP"))
+    models.cache.recordRelease(localeKey: SpeechLocale.normalizationKey("ja_JP"))
     let earlierModel = SpeechPreparationSuspension<String?>()
     let currentModel = SpeechPreparationSuspension<String?>()
     models.installationRequest = { locale in
@@ -279,18 +435,30 @@ private final class LocaleModels {
   let cache = SpeechModelVerificationCache()
   var reserved = [Locale(identifier: "ja_JP")]
   var beforeReservationRead: () async -> Void = {}
+  var reservationRead: (() async -> [Locale])?
+  var release: ((Locale) async -> Bool)?
   var installationRequests: [Locale] = []
   var installationRequest: (Locale) async throws -> (() async throws -> Void)? = { _ in nil }
 
+  init() {
+    cache.markVerified(
+      localeKey: SpeechLocale.normalizationKey("ja_JP"), after: cache.releaseRevision)
+  }
+
   func manager() -> SpeechAnalyzerLocaleManager {
-    cache.markVerified(localeKey: SpeechLocale.normalizationKey("ja_JP"))
-    return SpeechAnalyzerLocaleManager(
+    SpeechAnalyzerLocaleManager(
       verificationCache: cache,
       dependencies: .init(
         supportedLocales: { ["ja_JP", "fr_FR"].map(Locale.init(identifier:)) },
         reservedLocales: {
           await self.beforeReservationRead()
+          if let reservationRead = self.reservationRead { return await reservationRead() }
           return self.reserved
+        },
+        release: { locale in
+          if let release = self.release { return await release(locale) }
+          self.reserved.removeAll { $0 == locale }
+          return true
         },
         installationRequest: { locale in
           self.installationRequests.append(locale)

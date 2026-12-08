@@ -266,8 +266,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     do {
       try await SpeechModelPreparation.ensureModelAvailable(
         localeKey: localeKey,
-        isVerified: verificationCache.isVerified(localeKey:),
-        markVerified: verificationCache.markVerified(localeKey:),
+        verificationCache: verificationCache,
         installationRequest: { [dependencies] in
           try await dependencies.installationRequest(transcriber)
         },
