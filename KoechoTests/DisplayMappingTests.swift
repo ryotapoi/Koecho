@@ -50,6 +50,51 @@ import Testing
     #expect(ScriptPresentation.symbolName(for: custom) == "text.bubble.fill")
   }
 
+  @Test func renamingCustomScriptKeepsDefaultIconAfterReload() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = ScriptSettings(defaults: defaults)
+    var script = Script(name: "Rewrite", scriptPath: "rewrite.sh")
+    settings.addScript(script)
+
+    #expect(ScriptPresentation.symbolName(for: script) == "play.fill")
+    script.requiresPrompt = true
+    settings.updateScript(script)
+    #expect(ScriptPresentation.symbolName(for: script) == "text.bubble.fill")
+    let renamed = try #require(ScriptPresentation.renaming(script, to: "  Edit Text  "))
+    settings.updateScript(renamed)
+
+    let reloaded = ScriptSettings(defaults: defaults)
+    var saved = try #require(reloaded.scripts.first { $0.id == script.id })
+    #expect(ScriptPresentation.label(for: saved) == "Edit Text")
+    #expect(saved.display == nil)
+    #expect(ScriptPresentation.symbolName(for: saved) == "text.bubble.fill")
+    saved.requiresPrompt = false
+    #expect(ScriptPresentation.symbolName(for: saved) == "play.fill")
+  }
+
+  @Test(arguments: ["play.fill", ""])
+  func renamingAndTogglingPromptPreserveExplicitIcon(_ icon: String) throws {
+    let script = Script(name: "Rewrite", scriptPath: "rewrite.sh")
+    let selected = try #require(
+      ScriptPresentation.selectingSymbol(icon, name: script.name, for: script))
+    var renamed = try #require(ScriptPresentation.renaming(selected, to: "Edit Text"))
+    renamed.requiresPrompt = true
+
+    #expect(renamed.display == .init(name: "Edit Text", symbolName: icon))
+    #expect(ScriptPresentation.symbolName(for: renamed) == icon)
+  }
+
+  @Test func displayEditsRejectRemovingBothNameAndIcon() throws {
+    let script = Script(name: "Rewrite", scriptPath: "rewrite.sh")
+    #expect(ScriptPresentation.selectingSymbol("", name: "  ", for: script) == nil)
+
+    let selected = try #require(
+      ScriptPresentation.selectingSymbol("", name: script.name, for: script))
+    #expect(ScriptPresentation.renaming(selected, to: "  ") == nil)
+  }
+
   @Test func explicitScriptDisplayUsesOnlySpecifiedElements() {
     var builtin = Script(id: UUID(), builtin: BuiltinScript(feature: .blockQuote)!)
     builtin.display = .init(name: "", symbolName: "star")

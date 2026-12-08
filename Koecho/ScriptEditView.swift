@@ -5,14 +5,16 @@ struct ScriptEditView: View {
   @Binding var script: Script
   let shortcutConflict: InputPanelShortcutConflict?
   @State private var displayName: String
-  @State private var symbolName: String
   @State private var isIconPickerPresented = false
 
   init(script: Binding<Script>, shortcutConflict: InputPanelShortcutConflict? = nil) {
     _script = script
     self.shortcutConflict = shortcutConflict
     _displayName = State(initialValue: ScriptPresentation.label(for: script.wrappedValue))
-    _symbolName = State(initialValue: ScriptPresentation.symbolName(for: script.wrappedValue))
+  }
+
+  private var symbolName: String {
+    ScriptPresentation.symbolName(for: script)
   }
 
   private var canSaveDisplay: Bool {
@@ -42,8 +44,11 @@ struct ScriptEditView: View {
               selectedSymbol: symbolName,
               canChooseNone: !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ) { selected in
-              symbolName = selected
-              saveDisplayIfValid()
+              if let updated = ScriptPresentation.selectingSymbol(
+                selected, name: displayName, for: script)
+              {
+                script = updated
+              }
               isIconPickerPresented = false
             }
           }
@@ -53,7 +58,11 @@ struct ScriptEditView: View {
             .accessibilityLabel("Display Name")
             .textFieldStyle(.roundedBorder)
             .frame(minWidth: 0, maxWidth: .infinity)
-            .onChange(of: displayName) { _, _ in saveDisplayIfValid() }
+            .onChange(of: displayName) { _, name in
+              if let updated = ScriptPresentation.renaming(script, to: name) {
+                script = updated
+              }
+            }
         }
         .frame(minWidth: 0, maxWidth: .infinity)
       }
@@ -73,11 +82,7 @@ struct ScriptEditView: View {
       } else {
         if let builtin = script.builtin {
           LabeledContent("Feature") {
-            if let width = builtin.indentationWidth {
-              Text("\(builtin.feature.displayName) (\(width.rawValue))")
-            } else {
-              Text(builtin.feature.displayName)
-            }
+            Text(builtin.displayName)
           }
         }
       }
@@ -104,16 +109,6 @@ struct ScriptEditView: View {
       ShortcutKeyRecorder(label: label, shortcutKey: $script.shortcutKey)
         .frame(width: 120)
     }
-  }
-
-  private func saveDisplayIfValid() {
-    guard let display = ScriptPresentation.validatedDisplay(name: displayName, symbolName: symbolName) else { return }
-    let name = display.name
-    let symbol = display.symbolName
-    let currentName = ScriptPresentation.label(for: script)
-    let currentSymbol = ScriptPresentation.symbolName(for: script)
-    guard name != currentName || symbol != currentSymbol else { return }
-    script.display = display
   }
 
   private func chooseFile() {

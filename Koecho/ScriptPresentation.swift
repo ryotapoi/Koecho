@@ -30,6 +30,32 @@ enum ScriptPresentation {
     return script.builtin?.displayName ?? script.name
   }
 
+  static func renaming(_ script: Script, to name: String) -> Script? {
+    guard let display = validatedDisplay(name: name, symbolName: symbolName(for: script)),
+      display.name != label(for: script)
+    else { return nil }
+
+    var updated = script
+    if script.display != nil {
+      updated.display?.name = display.name
+    } else if script.kind == .custom {
+      updated.name = display.name
+    } else {
+      updated.display = display
+    }
+    return updated
+  }
+
+  static func selectingSymbol(_ symbolName: String, name: String, for script: Script) -> Script? {
+    guard let display = validatedDisplay(name: name, symbolName: symbolName),
+      display != script.display
+    else { return nil }
+
+    var updated = script
+    updated.display = display
+    return updated
+  }
+
   static func validatedDisplay(name: String, symbolName: String) -> Script.Display? {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let symbolName = symbolName.trimmingCharacters(in: .whitespacesAndNewlines)
