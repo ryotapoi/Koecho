@@ -2,16 +2,21 @@ import Foundation
 import os
 
 private struct ReplacementRuleApplication {
-  let matches: [ReplacementMatch]
-  let result: String
+  private let regex: NSRegularExpression
+  private let template: String
+  private let text: String
+  private let range: NSRange
 
   init?(rule: ReplacementRule, to text: String) {
     guard let regex = buildRegex(for: rule) else { return nil }
-    let template = buildTemplate(for: rule)
-    let range = NSRange(text.startIndex..., in: text)
-    let matches = regex.matches(in: text, range: range)
+    self.regex = regex
+    self.template = buildTemplate(for: rule)
+    self.text = text
+    self.range = NSRange(text.startIndex..., in: text)
+  }
 
-    self.matches = matches.map { match in
+  func matches() -> [ReplacementMatch] {
+    regex.matches(in: text, range: range).map { match in
       ReplacementMatch(
         range: match.range,
         replacement: regex.replacementString(
@@ -22,13 +27,16 @@ private struct ReplacementRuleApplication {
         )
       )
     }
-    result = regex.stringByReplacingMatches(in: text, range: range, withTemplate: template)
+  }
+
+  func replacingMatches() -> String {
+    regex.stringByReplacingMatches(in: text, range: range, withTemplate: template)
   }
 }
 
 public func applyReplacementRules(_ rules: [ReplacementRule], to text: String) -> String {
   rules.reduce(text) { result, rule in
-    ReplacementRuleApplication(rule: rule, to: result)?.result ?? result
+    ReplacementRuleApplication(rule: rule, to: result)?.replacingMatches() ?? result
   }
 }
 
@@ -45,17 +53,19 @@ public func applyReplacementRules(
   var edits: [ReplacementMatch] = []
   for rule in rules {
     guard let application = ReplacementRuleApplication(rule: rule, to: result) else { continue }
-    if !application.result.utf16.elementsEqual(result.utf16) {
+    let matches = application.matches()
+    let replacedText = application.replacingMatches()
+    if !replacedText.utf16.elementsEqual(result.utf16) {
       let source = result as NSString
-      let changedMatches = application.matches.filter {
+      let changedMatches = matches.filter {
         !source.substring(with: $0.range).utf16.elementsEqual($0.replacement.utf16)
       }
       edits.append(contentsOf: changedMatches.reversed())
     }
-    for match in application.matches.reversed() {
+    for match in matches.reversed() {
       point = mapReplacementPoint(point, through: match)
     }
-    result = application.result
+    result = replacedText
   }
   return (result, characterBoundary(atOrAfter: point, in: result), edits)
 }
@@ -69,14 +79,29 @@ public func findReplacementCandidates(_ rules: [ReplacementRule], in text: Strin
   var candidates: [ReplacementMatch] = []
   for rule in rules {
     guard let application = ReplacementRuleApplication(rule: rule, to: text) else { continue }
-    for match in application.matches where match.range.length > 0 {
-      guard !candidates.contains(where: {
-        NSIntersectionRange($0.range, match.range).length > 0
-      }) else { continue }
-      candidates.append(match)
-    }
+    candidates = mergeCandidates(candidates, with: application.matches())
   }
-  return candidates.sorted { $0.range.location < $1.range.location }
+  return candidates
+}
+
+private func mergeCandidates(
+  _ accepted: [ReplacementMatch], with matches: [ReplacementMatch]
+) -> [ReplacementMatch] {
+  guard !matches.isEmpty else { return accepted }
+  var merged: [ReplacementMatch] = []
+  var remaining = accepted[...]
+  for match in matches where match.range.length > 0 {
+    while let first = remaining.first, NSMaxRange(first.range) <= match.range.location {
+      merged.append(first)
+      remaining = remaining.dropFirst()
+    }
+    if let first = remaining.first, first.range.location < NSMaxRange(match.range) {
+      continue
+    }
+    merged.append(match)
+  }
+  merged.append(contentsOf: remaining)
+  return merged
 }
 
 /// Apply one current-document match, using the same UTF-16 point mapping as
@@ -188,10 +213,10 @@ public func findReplacementMatches(_ rules: [ReplacementRule], in text: String)
       continue
     }
     // All matches use the pre-rule coordinates, so edit from right to left.
-    for match in application.matches.reversed() {
+    for match in application.matches().reversed() {
       replacePreviewSegment(match, in: &segments)
     }
-    intermediateText = application.result
+    intermediateText = application.replacingMatches()
   }
   return segments.filter(\.isReplacement).map {
     ReplacementMatch(range: $0.originalRange, replacement: String(decoding: $0.units, as: UTF16.self))

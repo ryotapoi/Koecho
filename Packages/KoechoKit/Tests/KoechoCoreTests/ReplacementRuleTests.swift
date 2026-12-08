@@ -541,6 +541,24 @@ struct ReplacementRuleTests {
     ], in: "cater").first?.replacement == "er-cat")
   }
 
+  @Test func candidatesKeepEarlierOverlapsAndAdjacentMatchesInDocumentOrder() {
+    let candidates = findReplacementCandidates([
+      ReplacementRule(pattern: "gh", replacement: "$1\\"),
+      ReplacementRule(pattern: "(c)(d)", replacement: "$2$1", usesRegularExpression: true),
+      ReplacementRule(pattern: "bcdefg", replacement: "overlap"),
+      ReplacementRule(patterns: ["ab", "ef", "ij"], replacement: "adjacent"),
+      ReplacementRule(pattern: "(?=a)", replacement: "zero-width", usesRegularExpression: true),
+    ], in: "😀abcdefghij")
+
+    #expect(candidates == [
+      ReplacementMatch(range: NSRange(location: 2, length: 2), replacement: "adjacent"),
+      ReplacementMatch(range: NSRange(location: 4, length: 2), replacement: "dc"),
+      ReplacementMatch(range: NSRange(location: 6, length: 2), replacement: "adjacent"),
+      ReplacementMatch(range: NSRange(location: 8, length: 2), replacement: "$1\\"),
+      ReplacementMatch(range: NSRange(location: 10, length: 2), replacement: "adjacent"),
+    ])
+  }
+
   @Test func singleDeletionMapsUTF16PointsInsideAndAfterMatch() {
     let text = "😀removeZ"
     let match = findReplacementCandidates([ReplacementRule(pattern: "remove", replacement: "")], in: text)[0]
