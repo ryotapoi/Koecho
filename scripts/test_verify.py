@@ -1,4 +1,5 @@
 """Regression checks for false passes, truncation and owned timeout cleanup."""
+import io
 import json
 from pathlib import Path
 import plistlib
@@ -172,6 +173,58 @@ class VerificationTests(unittest.TestCase):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_build_and_strings_sync_only_the_resolved_koecho_extraction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            catalog = root / 'Koecho/Localizable.xcstrings'
+            catalog.parent.mkdir()
+            catalog.write_text('{"strings": {}}')
+            (catalog.parent / 'Active.swift').touch()
+            old = root / 'Library/Developer/Xcode/DerivedData/Koecho-old'
+            old_objects = old / 'Build/Intermediates.noindex/Koecho.build/Debug/Koecho.build/Objects-normal'
+            actual_objects = root / 'custom intermediates/Objects-normal'
+            for objects in (old_objects, actual_objects):
+                (objects / 'arm64').mkdir(parents=True)
+                for filename in ('Active', 'Deleted', 'ExtractedAppShortcutsMetadata'):
+                    (objects / 'arm64' / (filename + '.stringsdata')).write_text(str(objects))
+            stale_arch = actual_objects / 'x86_64'
+            stale_arch.mkdir()
+            (stale_arch / 'Active.stringsdata').write_text('previous build')
+            (stale_arch / 'ExtractedAppShortcutsMetadata.stringsdata').write_text('previous build')
+            (old / 'info.plist').write_bytes(plistlib.dumps({
+                'WorkspacePath': str(root / 'Koecho.xcodeproj')}))
+            settings = [
+                {'target': 'KoechoTests', 'buildSettings': {'OBJECT_FILE_DIR_normal': str(old_objects)}},
+                {'target': 'Koecho', 'buildSettings': {
+                    'OBJECT_FILE_DIR_normal': str(actual_objects), 'ARCHS': 'arm64'}},
+            ]
+            expected = [actual_objects / 'arm64' / filename for filename in (
+                'Active.stringsdata', 'ExtractedAppShortcutsMetadata.stringsdata')]
+            build = ['xcrun', 'xcodebuild', '-project', str(root / 'Koecho.xcodeproj'), '-scheme', 'Koecho',
+                     '-configuration', 'Debug', '-destination', 'platform=macOS', 'build']
+
+            for action, arguments in (('build', ['--run', 'strings-build']), ('strings', [])):
+                with self.subTest(action=action), patch.object(verify, 'ROOT', root), \
+                     patch.object(verify, 'CATALOG', catalog), patch.object(Path, 'home', return_value=root), \
+                     patch.object(sys, 'argv', ['verify.py', action, *arguments]), \
+                     patch.object(sys, 'stdout', io.StringIO()), \
+                     patch.object(verify, 'run_logged', return_value={'success': True}) as run_build, \
+                     patch.object(verify.subprocess, 'check_output', return_value=json.dumps(settings)) as query, \
+                     patch.object(verify.subprocess, 'run') as sync:
+                    with self.assertRaises(SystemExit) as result:
+                        verify.main()
+                    self.assertEqual(result.exception.code, 0)
+                    sync.assert_called_once()
+                    command = sync.call_args.args[0]
+                    self.assertEqual(command[:3], ['xcrun', 'xcstringstool', 'sync'])
+                    self.assertEqual(command[4:], [item for path in expected for item in ('--stringsdata', str(path))])
+                    query.assert_called_once()
+                    self.assertEqual(query.call_args.args[0], [*build, '-showBuildSettings', '-json'])
+                    if action == 'build':
+                        self.assertEqual(run_build.call_args.args[0], build)
+                    else:
+                        run_build.assert_not_called()
+
     def test_catalog_problems_require_synced_translated_and_non_stale_strings(self):
         ja = {'localizations': {'ja': {'stringUnit': {'state': 'translated', 'value': 'x'}}}}
         before = {'strings': {'Kept': ja, 'Gone': ja, 'Brand': {'shouldTranslate': False}}}

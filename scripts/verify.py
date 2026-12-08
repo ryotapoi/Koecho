@@ -254,20 +254,26 @@ def app_list(path):
 CATALOG = ROOT / 'Koecho/Localizable.xcstrings'
 
 
-def derived_data():
-    workspace = ROOT / 'Koecho.xcodeproj'
-    for info in (Path.home() / 'Library/Developer/Xcode/DerivedData').glob('Koecho-*/info.plist'):
-        with info.open('rb') as file:
-            if Path(plistlib.load(file).get('WorkspacePath', '')).resolve() == workspace:
-                return info.parent
-    raise RuntimeError(f'No DerivedData for {workspace}; build first')
+def project_build_command(scheme):
+    return ['xcrun', 'xcodebuild', '-project', str(ROOT / 'Koecho.xcodeproj'),
+            '-scheme', scheme, '-configuration', 'Debug', '-destination', 'platform=macOS']
 
 
-def app_stringsdata(directory):
+def app_stringsdata(build_command, timeout):
+    output = subprocess.check_output([*build_command, '-showBuildSettings', '-json'],
+                                     cwd=ROOT, text=True, timeout=timeout)
+    for entry in json.loads(output):
+        if entry['target'] == 'Koecho':
+            settings = entry['buildSettings']
+            objects = Path(settings['OBJECT_FILE_DIR_normal'])
+            architectures = settings['ARCHS'].split()
+            break
+    else:
+        raise RuntimeError('No build settings for the Koecho target')
     sources = {path.stem for path in (ROOT / 'Koecho').rglob('*.swift')}
-    objects = directory / 'Build/Intermediates.noindex/Koecho.build/Debug/Koecho.build/Objects-normal'
     # Objects of deleted sources outlive them and would keep their strings from turning stale.
-    return sorted(path for path in objects.glob('*/*.stringsdata')
+    return sorted(path for architecture in architectures
+                  for path in (objects / architecture).glob('*.stringsdata')
                   if path.stem in sources or path.stem.startswith(('Generated', 'Extracted')))
 
 
@@ -301,12 +307,12 @@ def catalog_problems(before, after):
     return {key: value for key, value in problems.items() if value}
 
 
-def check_catalog():
+def check_catalog(build_command, timeout):
     """Rewrite the catalog as an Xcode build would, then require it unchanged, translated and free of stale keys.
 
     Xcode rewrites the file only when its content changes, so formatting alone is not a problem.
     """
-    files = app_stringsdata(derived_data())
+    files = app_stringsdata(build_command, timeout)
     if not files:
         raise RuntimeError('No stringsdata for the Koecho target; build first')
     text = CATALOG.read_text()
@@ -355,7 +361,9 @@ def main():
         print(json.dumps(xcresult(ns.path, 'test-details' if ns.test_id else 'summary', ns.test_id), indent=2))
         return
     if ns.action == 'strings':
-        result = check_catalog()
+        if ns.timeout <= 0:
+            parser.error('--timeout must be positive')
+        result = check_catalog([*project_build_command('Koecho'), 'build'], ns.timeout)
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if result['success'] else 1)
     if ns.action == 'log':
@@ -386,8 +394,7 @@ def main():
                 command.extend(['--filter', ns.filter])
     else:
         scheme = 'Koecho History UI' if ns.action == 'history-ui-tests' else 'Koecho'
-        command = ['xcrun', 'xcodebuild', '-project', str(ROOT / 'Koecho.xcodeproj'),
-                   '-scheme', scheme, '-configuration', 'Debug', '-destination', 'platform=macOS']
+        command = project_build_command(scheme)
         if ns.action == 'history-ui-tests':
             result = history_ui_tests(command, evidence, ns.timeout)
             save(evidence / 'result.json', result)
@@ -424,7 +431,7 @@ def main():
         result['success'] = result['success'] and cleanup['success']
     try:
         if ns.action == 'build' and result['success']:
-            result['strings'] = check_catalog()
+            result['strings'] = check_catalog(command, ns.timeout)
             result['success'] = result['strings']['success']
         elif ns.action == 'app-list':
             tests = app_list(evidence / 'tests.json')
