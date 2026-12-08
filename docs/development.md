@@ -8,13 +8,6 @@
 - 設定を追加・変更した場合は、既定値、保存後の再読み込み、破損値、nil の扱いを該当する Settings のテストで確認する。
 - ログには `os.Logger` を使い、用途別のエラーは適切な enum で表す。音声認識本文の診断ログへの出力禁止は [要件](requirements.md) に従う。
 
-## High-risk として扱う変更
-
-次の変更では [verification.md](verification.md) の必須 gate を確認する。
-
-- ディクテーション制御・テキストコミットの lifecycle、volatile テキスト、`isSuppressingCallbacks`、NSTextView / textStorage の直接操作。
-- UserDefaults の永続化パターン変更・設定マイグレーション、権限依存機能（Accessibility / Input Monitoring）、CGEvent ペースト、グローバルホットキー（NSEvent）、外部スクリプト実行（Process + Pipe）、並行性（`@MainActor` 境界、async/await、AVAudioEngine callback）。
-
 ## 言語と変更履歴
 
 - コード、コードコメント、コミットメッセージは英語、ドキュメントは日本語で書く。
