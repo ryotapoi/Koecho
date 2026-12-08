@@ -606,7 +606,7 @@ extension InputPanelControllerTests {
     await ctx.controller.confirm()?.value
 
     let expected = switch preview {
-    case .deleted, .deletedAfterSelection, .deletedThenRepeated: "before|after"
+    case .deleted, .deletedAfterSelection, .deletedThenRepeated, .deletedThenNewUtterance: "before|after"
     case .noFinal, .previewWithoutFinalBeforeEmptyUtterance: "before|wholeafter"
     case .previewWithoutFinalBeforeNewUtterance: "before|whole nextafter"
     case .locallyFinalized: "updated|wholeafter"

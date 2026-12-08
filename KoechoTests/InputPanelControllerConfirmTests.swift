@@ -101,6 +101,8 @@ extension InputPanelControllerTests {
 
     engine.onStop = { [weak engine] in
       engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: " next utterance")
     }
     let confirmation = try #require(ctx.controller.confirm())
     await confirmation.value
@@ -902,10 +904,8 @@ extension InputPanelControllerTests {
 
     let expected = switch (speech.edit, speech.result) {
     case (.untouched, .none): "before|last draftafter"
-    case (.untouched, .empty), (.deleted, _), (.nextUtteranceAfterDeletion, .none),
-      (.nextUtteranceAfterDeletion, .empty): "before|after"
+    case (.untouched, .empty), (.deleted, _), (.nextUtteranceAfterDeletion, _): "before|after"
     case (.untouched, .complete): "before|whole phraseafter"
-    case (.nextUtteranceAfterDeletion, .complete): "before|draftafter"
     case (.deletedWithSurroundingText, _): "beforefter"
     case (.deletedInStepsAfterMoving, _): "Xbefore|typedafter"
     case (.incorporated, _): "before|draftafter"

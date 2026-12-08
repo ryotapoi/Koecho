@@ -8,20 +8,9 @@ struct VoiceSessionState {
     case activated(UUID, session: UUID)
   }
 
-  enum Capture {
-    case originalInterval(UUID)
-    case laterInterval(UUID)
-
-    var session: UUID {
-      switch self {
-      case .originalInterval(let session), .laterInterval(let session): session
-      }
-    }
-  }
-
   enum Preview {
     case listening(Restart)
-    case captured(Capture, Restart)
+    case captured(session: UUID, Restart)
     case restarted
   }
 
@@ -39,7 +28,6 @@ struct VoiceSessionState {
   enum Action {
     case protectPreview(UUID)
     case receivePreview
-    case advancePastPreview(UUID, deletedPreview: Bool)
     case receiveFinal(UUID)
     case requestRestart(UUID)
     case startRestart(UUID)
@@ -65,31 +53,21 @@ struct VoiceSessionState {
     }
   }
 
-  func acceptsFinal(from session: UUID) -> Bool {
-    guard case .captured(let capture, _) = preview, capture.session == session else { return true }
-    if case .laterInterval = capture { return stop != nil }
-    return false
+  func isCapturedSession(_ session: UUID) -> Bool {
+    guard case .captured(let capturedSession, _) = preview else { return false }
+    return capturedSession == session
   }
 
   @discardableResult
   mutating func transition(_ action: Action) -> Bool {
     switch action {
     case .protectPreview(let session):
-      preview = .captured(.originalInterval(session), .idle)
+      preview = .captured(session: session, .idle)
     case .receivePreview:
       if case .captured = preview { return false }
       if case .restarted = preview { preview = .listening(.idle) }
-    case .advancePastPreview(let session, let deletedPreview):
-      if case .captured(let capture, let restart) = preview, capture.session == session {
-        guard stop != nil else { return false }
-        if case .originalInterval = capture {
-          guard deletedPreview else { return false }
-          preview = .captured(.laterInterval(session), restart)
-        }
-      }
     case .receiveFinal(let session):
-      guard acceptsFinal(from: session) else { return false }
-      if case .captured(let capture, _) = preview, capture.session == session { return true }
+      guard !isCapturedSession(session) else { return false }
       preview = .listening(restart)
     case .requestRestart(let id):
       guard stop == nil, case .idle = restart else { return false }
@@ -128,8 +106,8 @@ struct VoiceSessionState {
     switch preview {
     case .listening, .restarted:
       preview = .listening(restart)
-    case .captured(let capture, _):
-      preview = .captured(capture, restart)
+    case .captured(let session, _):
+      preview = .captured(session: session, restart)
     }
   }
 }

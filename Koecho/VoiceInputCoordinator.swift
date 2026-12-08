@@ -243,7 +243,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       }
     case .editing:
       let target = currentVoiceTarget
-      guard recognition.acceptsFinal(from: sessionID) else {
+      guard !recognition.isCapturedSession(sessionID) else {
         logger.notice(
           "Discarded final result while waiting for recognizer restart (length: \(text.count, privacy: .public))")
         return
@@ -301,9 +301,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   func voiceInputDidAdvancePastPreview() {
-    guard recognition.transition(.advancePastPreview(
-      sessionID, deletedPreview: textView?.hasDeletedVoicePreview == true)
-    ) else { return }
+    guard !recognition.isCapturedSession(sessionID) else { return }
     discardPendingSpeech()
   }
 
