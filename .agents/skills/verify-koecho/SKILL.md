@@ -83,3 +83,16 @@ helper の回帰テストは repository root で `python3 -B -m unittest discove
 ```
 
 所有 PID が同じ実行パス・起動時刻のときだけ停止する。最終終了時は `--remove-build` を付け、同じ run の scratch を片付ける。未所有の process が残る場合は停止せず、cleanup の失敗を記録する。専用版に限定した直近の OSLog が必要な場合は `build_launch.py logs --run <run>` を使う。
+
+### 中断からの回復
+
+`prepare` または `prepare-build` の中断後は、同じ run に `cleanup` を実行する。所有記録がその run を指し、固定パスにプロセスがなければ、`session.json` が欠けていても所有を解放できる。
+
+`launch` が中断した場合、同じ run の `session.json` に `launch.requested_at` が記録され、`owned` が空で、固定実行パスに起動要求以降のプロセスが一つだけあると確認できたときは、元の run に `adopt` を実行してから `cleanup` を実行する。開始時刻は `ps` の秒精度で照合する。
+
+```sh
+.agents/skills/verify-koecho/scripts/session.py adopt --run 20261002-screen-capture
+.agents/skills/verify-koecho/scripts/session.py cleanup --run 20261002-screen-capture
+```
+
+所有 PID が記録済みか、固定パスにプロセスがない場合は、同じ run の `cleanup` から始める。所有の解放を確認した後、別の未使用 run で `prepare` または `prepare-build` を実行する。

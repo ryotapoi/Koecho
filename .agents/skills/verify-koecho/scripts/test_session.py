@@ -140,6 +140,97 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(self.saved()['build_only'])
         self.assertEqual(history.read_text(), 'normal history fixture')
 
+    def test_cleanup_after_interrupted_prepare_releases_build_for_next_run(self):
+        evidence = self.evidence / 'build.log'
+        evidence.write_text('retained evidence')
+        build = self.scratch / 'DerivedData'
+        build.mkdir()
+
+        with mock.patch.object(session, 'processes', return_value={}), \
+             mock.patch.object(session.os, 'kill') as kill:
+            self.run_action('cleanup')
+            self.assertFalse((self.scratch / 'owner.json').exists())
+            self.assertTrue(self.saved()['build_retained'])
+            self.assertTrue(build.is_dir())
+            self.assertEqual(evidence.read_text(), 'retained evidence')
+            self.run = 'next-run'
+            self.run_action('prepare')
+            kill.assert_not_called()
+        self.assertEqual(json.loads((self.scratch / 'owner.json').read_text())['run'], self.run)
+
+    def test_interrupted_session_write_keeps_partial_state_unpublished(self):
+        (self.scratch / 'owner.json').unlink()
+        write_text = Path.write_text
+
+        def interrupt_write(path, data):
+            write_text(path, data[:1])
+            raise KeyboardInterrupt
+
+        for action in ('prepare', 'prepare-build'):
+            with self.subTest(action=action):
+                self.run = action
+                with mock.patch.object(session, 'processes', return_value={}), \
+                     mock.patch.object(Path, 'write_text', autospec=True, side_effect=interrupt_write):
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.run_action(action)
+                self.assertFalse((self.evidence.parent / self.run / 'session.json').exists())
+                self.assertFalse((self.scratch / 'owner.json').exists())
+
+    def test_interrupted_launch_recovers_through_adopt_and_cleanup(self):
+        started = int(time.time())
+        self.process['started'] = time.strftime('%a %b %d %H:%M:%S %Y', time.localtime(started))
+        self.state(prepared_at=started - 60, launch={'requested_at': started + 0.5})
+        running = dict(self.owned)
+
+        def terminate(pid, sig):
+            running.clear()
+
+        with mock.patch.object(session, 'processes', side_effect=lambda: dict(running)), \
+             mock.patch.object(session, 'identity', return_value={'requirement': 'fixture'}), \
+             mock.patch.object(session.os, 'kill', side_effect=terminate) as kill:
+            with self.assertRaisesRegex(AssertionError, 'Verification process remains'):
+                self.run_action('cleanup', '--remove-build')
+            kill.assert_not_called()
+            self.run_action('adopt')
+            self.assertEqual(self.saved()['owned'], self.owned)
+            self.run_action('cleanup', '--remove-build')
+            kill.assert_called_once_with(12345, session.signal.SIGTERM)
+            self.assertFalse(self.scratch.exists())
+            self.assertFalse(self.saved()['build_retained'])
+            self.run = 'next-run'
+            self.run_action('prepare')
+        self.assertEqual(json.loads((self.scratch / 'owner.json').read_text())['run'], self.run)
+
+    def test_adopt_rejects_process_started_between_prepare_and_launch_request(self):
+        started = int(time.time())
+        self.process['started'] = time.strftime('%a %b %d %H:%M:%S %Y', time.localtime(started))
+        self.state(prepared_at=started - 60, launch={'requested_at': started + 1})
+        with mock.patch.object(session, 'processes', return_value=self.owned), \
+             mock.patch.object(session, 'identity', return_value={'requirement': 'fixture'}), \
+             mock.patch.object(session.os, 'kill') as kill:
+            with self.assertRaisesRegex(AssertionError, 'Process predates'):
+                self.run_action('adopt')
+            with self.assertRaisesRegex(AssertionError, 'Verification process remains'):
+                self.run_action('cleanup', '--remove-build')
+            kill.assert_not_called()
+        self.assertEqual(self.saved()['owned'], {})
+        self.assertTrue((self.scratch / 'owner.json').exists())
+
+    def test_missing_session_does_not_authorize_cleanup(self):
+        marker = self.scratch / 'owner.json'
+        for owner, processes, error in (
+            (self.run, self.owned, 'Verification process remains'),
+            ('another-run', {}, 'another run'),
+        ):
+            with self.subTest(owner=owner):
+                marker.write_text(json.dumps({'run': owner}))
+                with mock.patch.object(session, 'processes', return_value=processes), \
+                     mock.patch.object(session.os, 'kill') as kill:
+                    with self.assertRaisesRegex(AssertionError, error):
+                        self.run_action('cleanup', '--remove-build')
+                    kill.assert_not_called()
+                self.assertEqual(json.loads(marker.read_text())['run'], owner)
+
     def test_build_only_rejects_adoption(self):
         self.state(build_only=True)
         with mock.patch.object(session, 'processes', return_value=self.owned):

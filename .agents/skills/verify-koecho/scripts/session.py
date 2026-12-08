@@ -9,6 +9,7 @@ import plistlib
 import signal
 import shutil
 import subprocess
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -51,6 +52,12 @@ def require_owner(run):
     marker = SCRATCH / 'owner.json'
     assert marker.exists() and json.loads(marker.read_text())['run'] == run, 'Scratch belongs to another run'
 
+def save_state(path, state):
+    with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        pending = Path(staging) / path.name
+        pending.write_text(json.dumps(state, indent=2))
+        pending.replace(path)
+
 def owned_process(state):
     current = processes()
     assert 'identity' in state, 'Identification incomplete: adopt did not verify the app signature'
@@ -80,26 +87,34 @@ def main():
         SCRATCH.mkdir(parents=True, exist_ok=True)
         marker = SCRATCH / 'owner.json'
         assert not marker.exists(), 'Another run owns the fixed build; clean up that run first'
-        with marker.open('x') as file:
-            json.dump({'run': ns.run, 'root': str(ROOT)}, file)
         state = {'owned': {}, 'prepared_at': time.time(),
                  'build_only': ns.action == 'prepare-build'}
-        state_file.write_text(json.dumps(state, indent=2))
+        save_state(state_file, state)
+        with marker.open('x') as file:
+            json.dump({'run': ns.run, 'root': str(ROOT)}, file)
         print(evidence); return
-    state = json.loads(state_file.read_text())
+    had_session = True
+    try:
+        state = json.loads(state_file.read_text())
+    except FileNotFoundError:
+        if ns.action != 'cleanup':
+            raise
+        had_session = False
+        state = {'owned': {}}
     if ns.action == 'adopt':
         require_owner(ns.run)
         assert not state.get('build_only'), 'Build-only run cannot adopt a process'
         current = processes()
         assert not state['owned'], 'Run already has an owned process'
         assert len(current) == 1, 'Expected one newly launched verification process'
-        pid, process = next(iter(current.items()))
+        process = next(iter(current.values()))
         launched = time.mktime(time.strptime(process['started'], '%a %b %d %H:%M:%S %Y'))
-        assert launched >= int(state['prepared_at']), 'Process predates this run'
+        earliest_start = state['launch']['requested_at'] if 'launch' in state else state['prepared_at']
+        assert launched >= int(earliest_start), 'Process predates the launch request or preparation'
         state['owned'] = current
-        state_file.write_text(json.dumps(state, indent=2))
+        save_state(state_file, state)
         state['identity'] = identity()
-        state_file.write_text(json.dumps(state, indent=2))
+        save_state(state_file, state)
     elif ns.action == 'doctor':
         require_owner(ns.run)
         pid, ident = owned_process(state)
@@ -119,18 +134,20 @@ def main():
                 time.sleep(.1)
             remaining = processes()
             assert not remaining, f'Verification process remains at fixed path: {remaining}'
+            evidence.mkdir(parents=True, exist_ok=True)
             if ns.remove_build and SCRATCH.exists():
                 shutil.rmtree(SCRATCH)
             elif SCRATCH.exists():
                 (SCRATCH / 'owner.json').unlink()
         except Exception as error:
-            state['cleanup_error'] = str(error)
-            state_file.write_text(json.dumps(state, indent=2))
+            if had_session:
+                state['cleanup_error'] = str(error)
+                save_state(state_file, state)
             raise
         state.pop('cleanup_error', None)
         state['cleanup'] = 'owned process stopped; evidence, preferences and TCC retained'
         state['build_retained'] = SCRATCH.exists()
-        state_file.write_text(json.dumps(state, indent=2))
+        save_state(state_file, state)
     print(json.dumps(state, indent=2))
 
 if __name__ == '__main__':
