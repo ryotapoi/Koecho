@@ -28,7 +28,7 @@ ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe De
 ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
 EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview CapturedPreviewIgnoresFinal
 ManualCapturesInput ManualStartsAfterStop ManualFailureKeepsInput
-DestinationChosenAtConfirm PinFollowsFirstActivation
+DestinationChosenAtConfirm PinFollowsFirstActivation NoTargetPreservesBody
 """.split()
 
 # (fault, violated rule). Each run checks only the named rule.
@@ -63,6 +63,7 @@ FAULTS = (
     ("resample-target", "PasteTargetAtConfirm"),
     ("activate-new-foreground", "PasteTargetAtConfirm"),
     ("send-without-front-check", "PasteTargetAtConfirm"),
+    ("drop-edit-on-no-target", "NoTargetPreservesBody"),
     ("esc-only-prompt", "CancellationHonored"),
     ("cancel-after-close", "CancellationHonored"),
     ("manual-during-confirm", "ManualExcluded"),
@@ -73,6 +74,7 @@ FAULTS = (
     ("manual-accepts-old-speech", "SpeechOwnedByRound"),
     ("restore-processed-body", "RetryRestoresBeforeScript"),
     ("empty-on-target-exit", "RetryRestoresBeforeScript"),
+    ("skip-restore-on-timeout", "RetryRestoresBeforeScript"),
     ("double-send", "OneSend"),
     ("late-script-writes", "ScriptOwnedByRound"),
     ("late-script-retagged", "ScriptOwnedByRound"),
@@ -134,8 +136,6 @@ WITNESSES = (
     ("EditingFinalIgnoredAfterLocal", 1, 1),
     ("EditingFinalIgnoredAfterEdit", 1, 1),
     ("LateFinalIgnoredAfterLocal", 1, 1),
-    ("RefusedActivationRestores", 1, 1),
-    ("FocusChangeBeforeSendRestores", 1, 1),
     ("NoTargetKeepsEditor", 1, 1),
     ("PreviousAppPinnedAtConfirm", 1, 1),
     ("UnpinnedRoundIgnoresEarlierApps", 2, 1),
@@ -206,7 +206,7 @@ def verified_jar():
 
 
 def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
-          properties=(), witness=None, expected=None, timeout=180):
+          properties=(), witness=None, specification="Spec", expected=None, timeout=180):
     case = work / label
     case.mkdir()
     source = ROOT / f"{module}.tla"
@@ -222,7 +222,7 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
     constants = BOUND_NAMES[module]
     if module == "InputPanel" and len(bounds) == 2:
         bounds = (*bounds, 2)
-    config = ["SPECIFICATION Spec", "CHECK_DEADLOCK FALSE", "CONSTANTS", f'  Fault = "{fault}"']
+    config = [f"SPECIFICATION {specification}", "CHECK_DEADLOCK FALSE", "CONSTANTS", f'  Fault = "{fault}"']
     config.extend(f"  {key} = {value}" for key, value in zip(constants, bounds))
     if invariants:
         config.append("INVARIANTS " + " ".join(invariants))
@@ -285,7 +285,7 @@ def run_suite(work, jar):
                     "EmptyFinalRespectsEdits", "SwitchStopKeepsShownPreview",
                     "TypingKeepsShownPreview", "CapturedPreviewIgnoresFinal",
                     "ManualCapturesInput", "ManualStartsAfterStop", "ManualFailureKeepsInput",
-                    "DestinationChosenAtConfirm", "PinFollowsFirstActivation"}
+                    "DestinationChosenAtConfirm", "PinFollowsFirstActivation", "NoTargetPreservesBody"}
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
                         "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}
@@ -312,6 +312,10 @@ def run_suite(work, jar):
 
     for witness, rounds, attempts in WITNESSES:
         check(work, jar, f"reach-{witness}", "InputPanel", (rounds, attempts), witness=witness)
+    for label, specification in (("RefusedActivationRestores", "RefusedActivationSpec"),
+                                 ("FocusChangeBeforeSendRestores", "FocusChangeBeforeSendSpec")):
+        check(work, jar, f"reach-{label}", "InputPanel", (1, 1),
+              witness="NotFrontmostRestores", specification=specification)
     check(work, jar, "reach-SpeechAndImeWithAuto", "InputPanel", (1, 1, 3),
           witness="SpeechAndImeWithAuto")
     check(work, jar, "reach-ManualWaitsDuringRecognitionSwitch", "InputPanel", (1, 1, 3),

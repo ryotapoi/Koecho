@@ -358,7 +358,9 @@ LateSpeech ==
 NoTarget ==
   /\ Phase = "editing"
   /\ CurrentTarget(p) = "none"
-  /\ p' = [p EXCEPT !.panel.error = "no-target"]
+  /\ p' = [p EXCEPT !.panel.error = "no-target",
+                    !.panel.body = IF Fault = "drop-edit-on-no-target"
+                                   THEN WithoutKind(@, "edit") ELSE @]
 
 \* InputPanelController.confirm/completeConfirmation; snapshot before committing IME.
 Confirm ==
@@ -487,9 +489,11 @@ FinishPaste ==
                           (IF p.paste.activatedTo # "none" /\ p.front # p.paste.target
                            THEN {"not-frontmost"} ELSE {}):
           LET destination == Destination(p.paste.owner, p.paste.target)
-          IN p' = IF Fault = "stale-paste-target" /\ p.panel.round # p.paste.owner
-             THEN [released EXCEPT !.panel.lastExternal = Destination(p.panel.round, destination.app)]
-             ELSE [released EXCEPT !.panel.phase = "editing", !.panel.error = outcome,
+          IN p' = CASE Fault = "stale-paste-target" /\ p.panel.round # p.paste.owner ->
+               [released EXCEPT !.panel.lastExternal = Destination(p.panel.round, destination.app)]
+             [] Fault = "skip-restore-on-timeout" /\ outcome = "timeout" ->
+               [released EXCEPT !.panel.phase = "closed"]
+             [] OTHER -> [released EXCEPT !.panel.phase = "editing", !.panel.error = outcome,
                      !.panel.body = CASE Fault = "restore-processed-body" -> p.paste.after
                                     [] Fault = "empty-on-target-exit" /\ outcome = "terminated" -> <<>>
                                     [] OTHER -> p.paste.before,
@@ -660,6 +664,8 @@ DestinationChosenAtConfirm ==
   [] [(Phase = "editing" /\ p'.panel.phase = "stopping") =>
        p'.confirmation.acceptedTarget = CurrentTarget(p)]_p
 
+NoTargetPreservesBody == [][NoTarget => UNCHANGED p.panel.body]_p
+
 \* Request activation of the accepted target and send only while it is frontmost.
 PasteTargetAtConfirm ==
   p.paste.owner # 0 =>
@@ -681,9 +687,10 @@ ManualExcluded == Confirming => p.job.kind # "manual"
 \* E Paste failure, including a terminated target, restores the pre-auto
 \* body with an error. A new confirm reruns the selected script. Returning
 \* processed output instead can lose or double-process the original body.
+UnsentPasteReleased == p.paste.owner # 0 /\ ~p.paste.sent /\ p'.paste.owner = 0
 RetryRecovery ==
-  (p.paste.owner # 0 /\ p'.paste.owner = 0 /\ p'.confirmation.finish = "restore") =>
-    (p'.panel.body = p.paste.before /\ p'.panel.phase = "editing" /\
+  UnsentPasteReleased =>
+    (p'.confirmation.finish = "restore" /\ p'.panel.body = p.paste.before /\ p'.panel.phase = "editing" /\
      p'.panel.round = p.paste.owner /\ p'.panel.error # "none" /\ p'.confirmation.openDue = 0)
 RetryRestoresBeforeScript == [][RetryRecovery]_p
 
@@ -811,9 +818,24 @@ SwitchFinishesWithEmpty == SwitchEmptyRemovesShownPreview /\ ~p.switchWaiting
 SwitchFinishesWithFinalText == Phase = "editing" /\ p.panel.recognitionChanged /\ ~p.switchWaiting
                               /\ p.panel.speech = "delivered"
                               /\ p.panel.body = <<Word(p.panel.round, "typed"), Word(p.panel.round, "voice")>>
-NotFrontmostRestores == Phase = "editing" /\ p.panel.error = "not-frontmost" /\ p.panel.body # <<>>
-RefusedActivationRestores == NotFrontmostRestores /\ p.front = "koecho"
-FocusChangeBeforeSendRestores == NotFrontmostRestores /\ p.front \in Apps
+NotFrontmostRestores == Phase = "editing" /\ p.panel.error = "not-frontmost" /\
+  p.confirmation.finish = "restore" /\ p.panel.body # <<>>
+
+\* Keep the activation restriction out of Spec so ordinary checks explore both outcomes.
+ActivationWitnessNext(succeeds) ==
+  /\ Next
+  /\ (p.paste.owner # 0 /\ p.paste.activatedTo = "none" /\ p'.paste.activatedTo # "none" =>
+        /\ p.front # p.paste.target
+        /\ p'.front = (IF succeeds THEN p.paste.target ELSE p.front))
+  /\ (~succeeds /\ p.paste.activatedTo # "none" => UNCHANGED p.front)
+  /\ (p.panel.error # "not-frontmost" /\ p'.panel.error = "not-frontmost" =>
+        /\ UnsentPasteReleased
+        /\ p.paste.activatedTo = p.paste.target
+        /\ p.front # p.paste.target)
+  /\ RetryRecovery
+
+RefusedActivationSpec == Init /\ [][ActivationWitnessNext(FALSE)]_p
+FocusChangeBeforeSendSpec == Init /\ [][ActivationWitnessNext(TRUE)]_p
 PreviewKeptWithoutFinal == p.confirmation.collected /\ p.confirmation.expectedPreview /\
   p.panel.speech = "unavailable" /\
   VoiceWords(p.confirmation.beforeScript) = <<Word(p.panel.round, "voice-preview")>>
