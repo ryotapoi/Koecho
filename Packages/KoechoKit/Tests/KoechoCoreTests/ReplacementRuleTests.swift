@@ -438,6 +438,12 @@ struct ReplacementRuleTests {
     #expect(result == "X is great")
   }
 
+  @Test(arguments: [("👩", "👩‍💻"), ("👍", "👍🏽")])
+  func multiplePatternsReplaceWholeEmojiWithSharedPrefix(short: String, long: String) {
+    let rule = ReplacementRule(patterns: [short, long], replacement: "X")
+    #expect(applyReplacementRules([rule], to: long) == "X")
+  }
+
   @Test func multiplePatternsWithEmptyElement() {
     let rules = [
       ReplacementRule(patterns: ["", "foo", ""], replacement: "bar")

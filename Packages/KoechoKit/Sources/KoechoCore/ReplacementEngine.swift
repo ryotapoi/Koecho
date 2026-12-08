@@ -279,9 +279,9 @@ private func buildRegex(for rule: ReplacementRule) -> NSRegularExpression? {
     guard !rule.pattern.isEmpty else { return nil }
     regexPattern = rule.pattern
   } else {
-    // Filter non-empty, sort longest first to prevent shorter patterns from
-    // consuming parts of longer ones (regex alternation is left-to-right).
-    let nonEmpty = rule.patternTexts.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+    // Regex alternation tries branches left to right, so a prefix could hide a longer match.
+    let nonEmpty = rule.patternTexts.filter { !$0.isEmpty }
+      .sorted { $0.utf16.count > $1.utf16.count }
     guard !nonEmpty.isEmpty else { return nil }
     let alternatives = nonEmpty.map { pattern in
       let escaped = NSRegularExpression.escapedPattern(for: pattern)
