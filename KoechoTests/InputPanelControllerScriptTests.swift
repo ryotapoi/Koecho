@@ -668,12 +668,6 @@ extension InputPanelControllerTests {
     ctx.appState.settings.replacement.addReplacementRule(
       ReplacementRule(pattern: "whole phrase", replacement: "replacement"))
     let unicodePrefix = preview == .locallyFinalizedWithUnicodeReplacement ? "e\u{301}" : ""
-    if !unicodePrefix.isEmpty {
-      ctx.appState.settings.replacement.addReplacementRule(
-        ReplacementRule(pattern: unicodePrefix, replacement: "é"))
-    }
-    ctx.appState.settings.replacement.addReplacementRule(
-      ReplacementRule(pattern: "!before", replacement: "updated"))
     ctx.controller.showPanel()
     await Task.yield()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
@@ -685,6 +679,12 @@ extension InputPanelControllerTests {
       engine.delegate?.voiceInput(didUpdateVolatile: "whole")
       try #require(view.string == "  \(unicodePrefix)before|wholeafter  ")
     }
+    if !unicodePrefix.isEmpty {
+      ctx.appState.settings.replacement.addReplacementRule(
+        ReplacementRule(pattern: unicodePrefix, replacement: "é"))
+    }
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "!before", replacement: "updated"))
     let deleteRange = NSRange(location: 9, length: 5)
     switch preview {
     case .locallyFinalized:

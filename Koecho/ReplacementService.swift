@@ -151,7 +151,7 @@ final class ReplacementService {
     let application = applyReplacementRules(
       rules, to: currentText, insertionPoint: voiceCoordinator.voiceInsertionPoint)
     let result = application.text
-    if result != currentText {
+    if !result.utf16.elementsEqual(currentText.utf16) {
       let voiceInsertionPoint = application.insertionPoint
       voiceCoordinator.moveVoiceInsertionPoint(to: voiceInsertionPoint, in: result)
 

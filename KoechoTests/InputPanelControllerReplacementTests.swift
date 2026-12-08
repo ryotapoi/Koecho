@@ -403,4 +403,21 @@ extension InputPanelControllerTests {
     ctx.controller.handleTextChanged("えーとこんにちは")
     #expect(ctx.appState.inputText == "こんにちは")
   }
+
+  @Test func autoReplacementAppliesNormalizationOnlyChangesToEditorAndBody() throws {
+    let ctx = makeController()
+    let composed = "\u{00E9}"
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: composed, replacement: "\u{0065}\u{0301}")
+    )
+
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText(composed, replacementRange: NSRange(location: 0, length: 0))
+
+    let expectedCodeUnits: [UInt16] = [0x0065, 0x0301]
+    #expect(Array(view.string.utf16) == expectedCodeUnits)
+    #expect(Array(ctx.appState.inputText.utf16) == expectedCodeUnits)
+  }
 }
