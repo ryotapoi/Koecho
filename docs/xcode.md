@@ -63,4 +63,4 @@ scripts/verify.py cleanup-hosted-defaults --record .tmp/verification/cli/<run>/h
 
 Apple 文書検索は `DocumentationSearch`、snippet は `RunCodeSnippet`、Preview は `RenderPreview`、診断は `XcodeRefreshCodeIssuesInFile`。必要な場合に利用可能性を確かめる。schema の入口が存在することと実証済みであることを区別する。Preview の SPM 依存は事前 build を行い、返された画像を確認する。
 
-`RunProject` / `GetConsoleOutput` / `StopProject` は対象 scheme の通常版を操作する。任意の専用署名・出力・起動引数・環境変数を一時指定する API ではない。通常版にも履歴・権限・hotkey 等の副作用があるため、単なるツール確認のために起動しない。専用検証版の起動・画面操作は [verify-koecho](../.agents/skills/verify-koecho/SKILL.md) に従う。
+`RunProject` / `GetConsoleOutput` / `StopProject` は対象 scheme の通常版を操作する。任意の専用署名・出力・起動引数・環境変数を一時指定する API ではない。通常版にも履歴・権限・hotkey 等の副作用があるため、単なるツール確認のために起動しない。専用検証版の起動・撮影は [verify-koecho](../.agents/skills/verify-koecho/SKILL.md) に従う。

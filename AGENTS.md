@@ -12,7 +12,7 @@
 - 繰り返したミスを防ぐ規則を確かめる・足す: [機械で強制している規則](docs/enforced-rules.md)
 - 入力パネルの確定・取消・貼り付けなどの受付や順序、または本文編集中のキー入力・カーソル移動と音声結果・認識器再生成の関係を変える: [verify-formal-input-panel](.agents/skills/verify-formal-input-panel/SKILL.md)
 - Xcode・build・test を操作する: [Xcode 操作](docs/xcode.md)
-- 実アプリの入力・メニュー・Settings を検証する: [verify-koecho](.agents/skills/verify-koecho/SKILL.md)
+- 専用検証アプリの窓を開いて撮影する: [verify-koecho](.agents/skills/verify-koecho/SKILL.md)
 - 文書・ADR・backlog の配置や内容を変える: [情報管理の原則](docs/information-management.md)
 - AppKit・Swift・Speech の既知の罠を調べる: [プラットフォーム観測](docs/platform-observations.md)
 - 音声認識の語彙・発音モデルを再検討する: [実験記録](docs/speech-custom-vocabulary-experiments.md)
