@@ -7,6 +7,7 @@ struct HotkeySettingsView: View {
   @Bindable var voiceInput: VoiceInputSettings
   @Bindable var replacement: ReplacementSettings
   @Bindable var script: ScriptSettings
+  let shortcutConflicts: [InputPanelShortcutConflict]
 
   private var keySelection: Binding<HotkeyKeyChoice> {
     Binding(
@@ -37,64 +38,37 @@ struct HotkeySettingsView: View {
         .pickerStyle(.radioGroup)
       }
       Section("Input panel shortcuts") {
-        HStack {
-          let label: LocalizedStringResource = "Voice input shortcut"
-          Text(label)
-          Spacer()
-          ShortcutKeyRecorder(label: label, shortcutKey: $voiceInput.voiceInputShortcutKey)
-            .frame(width: 120)
-        }
-        HStack {
-          let label: LocalizedStringResource = "Switch to next language"
-          Text(label)
-          Spacer()
-          ShortcutKeyRecorder(label: label, shortcutKey: $voiceInput.nextLanguageShortcutKey)
-            .frame(width: 120)
-        }
-        HStack {
-          let label: LocalizedStringResource = "Replacement shortcut"
-          Text(label)
-          Spacer()
-          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.replacementShortcutKey)
-            .frame(width: 120)
-        }
-        HStack {
-          let label: LocalizedStringResource = .replaceAllShortcut
-          Text(label)
-          Spacer()
-          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.replacementAllShortcutKey)
-            .frame(width: 120)
-        }
-        HStack {
-          let label: LocalizedStringResource = .nextReplacementCandidate
-          Text(label)
-          Spacer()
-          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.nextReplacementCandidateShortcutKey)
-            .frame(width: 120)
-        }
-        HStack {
-          let label: LocalizedStringResource = .previousReplacementCandidate
-          Text(label)
-          Spacer()
-          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.previousReplacementCandidateShortcutKey)
-            .frame(width: 120)
-        }
+        shortcutRow(.voiceInput, key: $voiceInput.voiceInputShortcutKey)
+        shortcutRow(.nextLanguage, key: $voiceInput.nextLanguageShortcutKey)
+        shortcutRow(.replaceSelection, key: $replacement.replacementShortcutKey)
+        shortcutRow(.replaceAll, key: $replacement.replacementAllShortcutKey)
+        shortcutRow(
+          .nextReplacementCandidate, key: $replacement.nextReplacementCandidateShortcutKey)
+        shortcutRow(
+          .previousReplacementCandidate, key: $replacement.previousReplacementCandidateShortcutKey)
         VStack(alignment: .leading, spacing: 4) {
-          HStack {
-            let label: LocalizedStringResource = "Auto-run cycle shortcut"
-            Text(label)
-            Spacer()
-            ShortcutKeyRecorder(label: label, shortcutKey: $script.autoRunShortcutKey)
-              .frame(width: 120)
-          }
+          shortcutRow(.autoRunCycle, key: $script.autoRunShortcutKey)
           Text("Cycle through scripts to auto-run on confirm")
             .font(.caption)
             .foregroundStyle(.secondary)
         }
       }
+      InputPanelShortcutConflictSection(conflicts: shortcutConflicts)
     }
     .formStyle(.grouped)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+  }
+
+  private func shortcutRow(
+    _ action: InputPanelShortcutConflict.Action, key: Binding<ShortcutKey?>
+  ) -> some View {
+    let label = action.label
+    return HStack {
+      Text(label)
+      Spacer()
+      ShortcutKeyRecorder(label: label, shortcutKey: key)
+        .frame(width: 120)
+    }
   }
 }
 
@@ -102,11 +76,13 @@ struct HotkeySettingsView: View {
 
 #Preview("Default") {
   let defaults = UserDefaults(suiteName: "preview-hotkey-default")!
+  let settings = KoechoCore.Settings(defaults: defaults)
   HotkeySettingsView(
-    settings: HotkeySettings(defaults: defaults),
-    voiceInput: VoiceInputSettings(defaults: defaults),
-    replacement: ReplacementSettings(defaults: defaults),
-    script: ScriptSettings(defaults: defaults)
+    settings: settings.hotkey,
+    voiceInput: settings.voiceInput,
+    replacement: settings.replacement,
+    script: settings.script,
+    shortcutConflicts: settings.inputPanelShortcutConflicts
   )
   .frame(width: 500, height: 500)
 }

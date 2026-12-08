@@ -1583,6 +1583,34 @@
         }
       }
     },
+    "Script %lld" : {
+      "comment" : "An unnamed script. The number is its position in the Scripts list.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプト %lld"
+          }
+        }
+      }
+    },
+    "Script %lld: %@" : {
+      "comment" : "A named script. The first value is its position in the Scripts list; the second is its display name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Script %1$lld: %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプト %1$lld：%2$@"
+          }
+        }
+      }
+    },
     "Script Command" : {
       "localizations" : {
         "ja" : {
@@ -1758,6 +1786,16 @@
         }
       }
     },
+    "Shared Input Panel Shortcuts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力パネルで重複しているショートカット"
+          }
+        }
+      }
+    },
     "Shell command to run. You can use arguments, pipes, and redirects. Quote paths with spaces: '/path/to/my script.sh' arg1" : {
       "localizations" : {
         "ja" : {
@@ -1924,6 +1962,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "置換前"
+          }
+        }
+      }
+    },
+    "The input panel checks these actions in the order shown. The first action whose conditions are met receives the key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力パネルは表示順に受付条件を確認し、最初に条件を満たした操作にキーを渡します。"
           }
         }
       }

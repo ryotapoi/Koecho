@@ -3,12 +3,14 @@ import SwiftUI
 
 struct ScriptEditView: View {
   @Binding var script: Script
+  let shortcutConflict: InputPanelShortcutConflict?
   @State private var displayName: String
   @State private var symbolName: String
   @State private var isIconPickerPresented = false
 
-  init(script: Binding<Script>) {
+  init(script: Binding<Script>, shortcutConflict: InputPanelShortcutConflict? = nil) {
     _script = script
+    self.shortcutConflict = shortcutConflict
     _displayName = State(initialValue: ScriptPresentation.label(for: script.wrappedValue))
     _symbolName = State(initialValue: ScriptPresentation.symbolName(for: script.wrappedValue))
   }
@@ -86,6 +88,9 @@ struct ScriptEditView: View {
       }
 
       shortcutControl
+      if let shortcutConflict {
+        InputPanelShortcutConflictSection(conflicts: [shortcutConflict])
+      }
     }
     .formStyle(.grouped)
     .frame(maxHeight: .infinity, alignment: .top)

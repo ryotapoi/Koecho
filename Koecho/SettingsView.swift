@@ -45,12 +45,16 @@ struct SettingsView: View {
           settings: settings.hotkey,
           voiceInput: settings.voiceInput,
           replacement: settings.replacement,
-          script: settings.script
+          script: settings.script,
+          shortcutConflicts: settings.inputPanelShortcutConflicts
         )
       case .replacementRules:
         ReplacementRuleManagementView(settings: settings.replacement)
       case .scripts:
-        ScriptManagementView(settings: settings.script)
+        ScriptManagementView(
+          settings: settings.script,
+          shortcutConflicts: settings.inputPanelShortcutConflicts
+        )
       case .history:
         HistoryView(historyStore: historyStore, historySettings: settings.history)
       }

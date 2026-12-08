@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ScriptManagementView: View {
   @Bindable var settings: ScriptSettings
+  let shortcutConflicts: [InputPanelShortcutConflict]
   @State private var selection: UUID?
   @State private var isResetConfirmationPresented = false
   @State private var isTimeoutPopoverPresented = false
@@ -106,7 +107,8 @@ struct ScriptManagementView: View {
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else if let id = selection, let binding = scriptBinding(for: id) {
-      ScriptEditView(script: binding)
+      let shortcutConflict = shortcutConflicts.first { $0.containsScript(id) }
+      ScriptEditView(script: binding, shortcutConflict: shortcutConflict)
         .id(id)
     } else {
       Text("Select a script to edit")
@@ -183,7 +185,7 @@ private struct ScriptListProtectionNotice: View {
     Script(name: "Format", scriptPath: "format.sh"),
     Script(name: "AI Rewrite", scriptPath: "ai.sh", requiresPrompt: true),
   ]
-  return ScriptManagementView(settings: settings)
+  return ScriptManagementView(settings: settings, shortcutConflicts: [])
     .frame(width: 600, height: 400)
 }
 
@@ -191,7 +193,7 @@ private struct ScriptListProtectionNotice: View {
   let defaults = UserDefaults(suiteName: "preview-scriptMgmt-empty")!
   let settings = ScriptSettings(defaults: defaults)
   settings.scripts = []
-  return ScriptManagementView(settings: settings)
+  return ScriptManagementView(settings: settings, shortcutConflicts: [])
     .frame(width: 600, height: 400)
 }
 
@@ -211,6 +213,6 @@ private struct ScriptListProtectionNotice: View {
       display: .init(name: "Quote", symbolName: "star")
     ),
   ]
-  return ScriptManagementView(settings: settings)
+  return ScriptManagementView(settings: settings, shortcutConflicts: [])
     .frame(width: 600, height: 400)
 }
