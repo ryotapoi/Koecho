@@ -2,6 +2,7 @@
 """Run Koecho's CLI gates with bounded execution and retained evidence."""
 import argparse
 from contextlib import suppress
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -187,6 +188,30 @@ def missing_app_tests(details, selections):
                   if not any(test == selection or test.startswith(selection + '/') for test in passed))
 
 
+def normal_koecho_processes():
+    proc_pidpath = ctypes.CDLL('/usr/lib/libproc.dylib').proc_pidpath
+    proc_pidpath.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
+    proc_pidpath.restype = ctypes.c_int
+    path_buffer = ctypes.create_string_buffer(4096)
+    result = {}
+    for pid, process in processes().items():
+        if proc_pidpath(pid, path_buffer, len(path_buffer)) <= 0:
+            continue
+        executable = Path(os.fsdecode(path_buffer.value))
+        if executable.parts[-3:] != ('Contents', 'MacOS', 'Koecho'):
+            continue
+        contents = executable.parent.parent
+        if contents.parent.suffix != '.app':
+            continue
+        try:
+            info = plistlib.loads((contents / 'Info.plist').read_bytes())
+        except FileNotFoundError:
+            continue
+        if info.get('CFBundleIdentifier') == 'com.ryotapoi.Koecho':
+            result[pid] = {**process, 'executable': str(executable)}
+    return result
+
+
 def history_ui_tests(build_command, evidence, timeout):
     bundle_identifier = 'com.ryotapoi.Koecho.HistoryUITest'
     selection = ['-only-testing:KoechoUITests/HistoryLoadProtectionUITests',
@@ -215,17 +240,14 @@ def history_ui_tests(build_command, evidence, timeout):
                        capture_output=True, text=True, check=True, timeout=30)
         result['app'] = {'path': str(app), 'bundle_identifier': bundle_identifier}
 
-        installed = '/Applications/Koecho.app/Contents/MacOS/Koecho'
-        result['installed_before'] = {pid: p for pid, p in processes().items()
-                                      if p['command'] == installed}
+        result['installed_before'] = normal_koecho_processes()
         bundle = evidence / 'tests.xcresult'
         command = ['xcrun', 'xcodebuild', '-xctestrun', str(run), '-destination', 'platform=macOS',
                    *selection, '-resultBundlePath', str(bundle), '-test-timeouts-enabled', 'YES',
                    '-default-test-execution-time-allowance', '60', 'test-without-building']
         environment = dict(os.environ, TEST_RUNNER_KOECHO_HISTORY_UI_TEST_APP_PATH=str(app))
         result['test'] = run_logged(command, evidence, timeout, owned_path=products, environment=environment)
-        result['installed_after'] = {pid: p for pid, p in processes().items()
-                                     if p['command'] == installed}
+        result['installed_after'] = normal_koecho_processes()
         summary = xcresult(bundle)
         save(evidence / 'test-summary.json', summary)
         save(evidence / 'test-details.json', xcresult(bundle, kind='tests'))

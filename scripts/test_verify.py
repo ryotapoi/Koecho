@@ -1,6 +1,7 @@
 """Regression checks for false passes, truncation and owned timeout cleanup."""
 import io
 import json
+import os
 from pathlib import Path
 import plistlib
 import sys
@@ -243,6 +244,75 @@ class VerificationTests(unittest.TestCase):
             self.assertFalse(result['success'])
             self.assertEqual(run.call_count, 1)
             self.assertEqual(run.call_args.args[0][-1], 'build-for-testing')
+
+    def test_history_ui_tests_report_normal_app_changes_across_test_run(self):
+        for launch in ('installed', 'installed with arguments', 'Xcode'):
+            for change in ('none', 'disappeared', 'appeared', 'new PID', 'new start'):
+                with self.subTest(launch=launch, change=change), tempfile.TemporaryDirectory() as directory:
+                    evidence = Path(directory).resolve()
+                    products = evidence / 'products'
+                    test_app = products / 'Debug/Koecho.app'
+                    normal_app = (evidence / 'Custom Build Products/Debug/Koecho.app'
+                                  if launch == 'Xcode' else Path('/Applications/Koecho.app'))
+                    regular_id = 'com.ryotapoi.Koecho'
+                    test_id = regular_id + '.HistoryUITest'
+                    (test_app / 'Contents').mkdir(parents=True)
+                    (test_app / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+                        'CFBundleIdentifier': test_id,
+                    }))
+                    (products / 'suite.xctestrun').write_bytes(plistlib.dumps({
+                        'TestConfigurations': [{'TestTargets': [{
+                            'BlueprintName': 'KoechoUITests',
+                            'UITargetAppPath': '__TESTROOT__/Debug/Koecho.app',
+                            'TestHostBundleIdentifier': test_id + '.xctrunner',
+                        }]}],
+                    }))
+                    normal_executable = str(normal_app / 'Contents/MacOS/Koecho')
+                    test_executable = str(test_app / 'Contents/MacOS/Koecho')
+                    command = normal_executable
+                    if launch != 'installed':
+                        command += ' -AppleLanguages (en) --fixture argument  with spaces'
+                    normal = {'group': 1, 'started': 'first launch', 'command': command}
+                    dedicated = {'group': 1, 'started': 'test launch', 'command': test_executable}
+                    unrelated = {'group': 1, 'started': 'unrelated launch',
+                                 'command': f'/bin/echo {normal_executable}'}
+                    before = {100: normal, 200: dedicated}
+                    after = {100: normal, 201: dedicated, 300: unrelated}
+                    if change == 'appeared':
+                        before.pop(100)
+                    elif change == 'disappeared':
+                        after.pop(100)
+                    elif change == 'new PID':
+                        after[101] = after.pop(100)
+                    elif change == 'new start':
+                        after[100] = {**normal, 'started': 'second launch'}
+                    executable_paths = {100: normal_executable, 101: normal_executable,
+                                        200: test_executable, 201: test_executable, 300: '/bin/echo'}
+
+                    def proc_pidpath(pid, buffer, size):
+                        buffer.value = os.fsencode(executable_paths[pid])
+                        return len(buffer.value)
+
+                    read_bytes = Path.read_bytes
+
+                    def read_plist(path):
+                        if path == normal_app / 'Contents/Info.plist':
+                            return plistlib.dumps({'CFBundleIdentifier': regular_id})
+                        return read_bytes(path)
+
+                    summary = {'passedTests': 2, 'failedTests': 0, 'skippedTests': 0,
+                               'result': 'Passed', 'totalTestCount': 2}
+                    libproc = Mock(proc_pidpath=Mock(side_effect=proc_pidpath))
+                    with patch.object(verify, 'run_logged', return_value={'success': True}), \
+                         patch.object(verify.subprocess, 'run'), \
+                         patch.object(verify, 'processes', side_effect=[before, after]), \
+                         patch('ctypes.CDLL', return_value=libproc), \
+                         patch.object(Path, 'read_bytes', read_plist), \
+                         patch.object(verify, 'xcresult', side_effect=[summary, {}]):
+                        result = verify.history_ui_tests(['xcrun', 'xcodebuild'], evidence, 10)
+                    self.assertEqual(result['success'], change == 'none', result)
+                    self.assertEqual(set(result['installed_before']), set(before) - {200})
+                    self.assertEqual(set(result['installed_after']), set(after) - {201, 300})
 
     def test_event_failures_after_display_limit_are_retained(self):
         with tempfile.TemporaryDirectory() as directory:
