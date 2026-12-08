@@ -56,6 +56,7 @@ struct InputPanelContent: View {
           InputPanelToolbar(
             availableWidth: geometry.size.width,
             isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
+            canChangeRecognition: appState.inputPanel.canChangeRecognition,
             languages: languages,
             selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
             onSelectLanguage: onSelectLanguage,

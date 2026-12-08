@@ -6,6 +6,7 @@ import SwiftUI
 struct InputPanelToolbar: View {
   let availableWidth: CGFloat
   let isVoiceInputEnabled: Bool
+  let canChangeRecognition: Bool
   var languages = InputPanelLanguages()
   var selectedLanguage = "ja-JP"
   var onSelectLanguage: (String) async -> Void = { _ in }
@@ -39,12 +40,11 @@ struct InputPanelToolbar: View {
       HStack(spacing: 8) {
         HStack(spacing: 2) {
           voiceButton
-            .disabled(isRunningScript || isProcessingConfirmation())
           if languages.hasMultipleLanguages {
             languageMenu
           }
         }
-        .disabled(isRunningScript)
+        .disabled(!canChangeRecognition)
 
         if canUndoScript {
           Button("Undo Script", systemImage: "arrow.uturn.backward") {
@@ -277,6 +277,7 @@ extension HotkeyConfig {
       InputPanelToolbar(
         availableWidth: 350,
         isVoiceInputEnabled: true,
+        canChangeRecognition: true,
         languages: title == "Voice" || title == "音声" ? InputPanelLanguages() : languages,
         selectedLanguage: title,
         scriptSettings: scriptSettings,
@@ -317,6 +318,7 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 560,
     isVoiceInputEnabled: true,
+    canChangeRecognition: true,
     languages: languages,
     selectedLanguage: "ja-JP",
     scriptSettings: scriptSettings,
@@ -333,12 +335,36 @@ extension HotkeyConfig {
 
 #Preview("Confirm states") {
   let defaults = UserDefaults(suiteName: "preview-toolbar-running")!
-  let scriptSettings = ScriptSettings(defaults: defaults)
+  let settings = KoechoCore.Settings(defaults: defaults)
+  let languages = InputPanelLanguages()
+  languages.locales = [
+    LocaleItem(
+      identifier: "ja-JP", displayName: "Japanese",
+      normalizedKey: SpeechLocale.normalizationKey("ja-JP"), isReserved: true),
+    LocaleItem(
+      identifier: "en-US", displayName: "English (US)",
+      normalizedKey: SpeechLocale.normalizationKey("en-US"), isReserved: true),
+  ]
+  let id = UUID()
+  let script = Script(name: "Format", scriptPath: "format.sh")
+  let target = NSRunningApplication.current
+  @MainActor func panelState(after actions: [InputPanelState.Action]) -> InputPanelState {
+    let appState = AppState(settings: settings)
+    appState.advanceInputPanel(.openWithHotkey(UUID()))
+    for action in actions {
+      appState.advanceInputPanel(action)
+    }
+    return appState.inputPanel
+  }
   let states = [
-    (isRunningScript: false, isConfirming: false),
-    (isRunningScript: true, isConfirming: false),
-    (isRunningScript: false, isConfirming: true),
-    (isRunningScript: true, isConfirming: true),
+    panelState(after: []),
+    panelState(after: [.startManual(id: id, script: script, input: "Example", context: .init())]),
+    panelState(after: [.confirm(id: id, target: target, script: nil, speechTarget: .textEditor)]),
+    panelState(after: [
+      .confirm(id: id, target: target, script: script, speechTarget: .textEditor),
+      .finishConfirmStop(id),
+      .collect(id, "Example"),
+    ]),
   ]
   return HStack(spacing: 0) {
     ForEach([ModifierKey.fn, .command], id: \.self) { modifier in
@@ -348,7 +374,9 @@ extension HotkeyConfig {
           InputPanelToolbar(
             availableWidth: 350,
             isVoiceInputEnabled: false,
-            scriptSettings: scriptSettings,
+            canChangeRecognition: state.canChangeRecognition,
+            languages: languages,
+            scriptSettings: settings.script,
             isRunningScript: state.isRunningScript,
             isProcessingConfirmation: { state.isConfirming },
             hasPromptScript: false,
@@ -384,6 +412,7 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 350,
     isVoiceInputEnabled: false,
+    canChangeRecognition: true,
     languages: languages,
     selectedLanguage: "en-US",
     scriptSettings: scriptSettings,
@@ -409,6 +438,7 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 350,
     isVoiceInputEnabled: true,
+    canChangeRecognition: true,
     scriptSettings: scriptSettings,
     isRunningScript: false,
     hasPromptScript: true,
@@ -428,6 +458,7 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 350,
     isVoiceInputEnabled: true,
+    canChangeRecognition: true,
     scriptSettings: scriptSettings,
     isRunningScript: false,
     hasPromptScript: false,
