@@ -129,6 +129,48 @@ nonisolated struct ScriptRunnerTests {
     #expect(result.stderr == expected)
   }
 
+  @Test func preservesCompleteStderrAtTheCaptureLimit() async throws {
+    let prefixCount = 128 * 1024 - "あ".utf8.count
+    let result = try await ScriptRunner().run(
+      scriptPath:
+        #"/usr/bin/perl -e 'print "output"; print STDERR ("x" x \#(prefixCount)) . "\xE3\x81\x82"'"#,
+      input: ""
+    )
+
+    let expected = String(repeating: "x", count: prefixCount) + "あ"
+    #expect(result.stderr == expected)
+  }
+
+  @Test(arguments: [0, 23])
+  func reportsTruncatedStderrAfterDrainingBothPipes(exitCode: Int32) async throws {
+    let prefixCount = 128 * 1024 - 1
+    let command = #"""
+      /usr/bin/perl -e '
+      print STDERR ("x" x \#(prefixCount)) . "\xE3\x81\x82";
+      for (1..40000) {
+        print "body\n";
+        print STDERR "tail\n";
+      }
+      print "done";
+      exit \#(exitCode);'
+      """#
+    let expectedDiagnostic = String(repeating: "x", count: prefixCount) + "�\n[stderr truncated]"
+
+    let runner = ScriptRunner()
+    if exitCode == 0 {
+      let result = try await runner.run(scriptPath: command, input: "")
+      let expectedOutput = String(repeating: "body\n", count: 40000) + "done"
+      #expect(result.output == expectedOutput)
+      #expect(result.stderr == expectedDiagnostic)
+    } else {
+      await #expect(
+        throws: ScriptRunnerError.nonZeroExit(code: exitCode, stderr: expectedDiagnostic)
+      ) {
+        try await runner.run(scriptPath: command, input: "")
+      }
+    }
+  }
+
   // MARK: - Environment Variables
 
   @Test func passesKoechoEnvironmentVariables() async throws {

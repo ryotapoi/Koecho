@@ -39,6 +39,8 @@ public nonisolated struct ScriptRunnerResult: Sendable, Equatable {
 }
 
 public nonisolated final class ScriptRunner: Sendable {
+  private static let stderrByteLimit = 128 * 1024
+
   public let timeout: TimeInterval
   public let killDelay: TimeInterval
 
@@ -82,7 +84,7 @@ public nonisolated final class ScriptRunner: Sendable {
     let stdinWriter = PipeWriter(
       handle: stdinPipe.fileHandleForWriting, input: input, logger: logger)
     let stdoutCollector = PipeCollector(pipe: stdoutPipe)
-    let stderrCollector = PipeCollector(pipe: stderrPipe)
+    let stderrCollector = PipeCollector(pipe: stderrPipe, byteLimit: Self.stderrByteLimit + 1)
 
     let state = RunState()
     let timeout = self.timeout
@@ -116,8 +118,7 @@ public nonisolated final class ScriptRunner: Sendable {
           }
 
           let stdoutString = String(data: stdoutData ?? Data(), encoding: .utf8) ?? ""
-          let stderrString = (String(data: stderrData ?? Data(), encoding: .utf8) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+          let stderrString = Self.diagnostic(from: stderrData ?? Data())
           if completion.exitCode != 0 {
             continuation.resume(throwing: ScriptRunnerError.nonZeroExit(
               code: completion.exitCode, stderr: stderrString))
@@ -187,6 +188,16 @@ public nonisolated final class ScriptRunner: Sendable {
 
     logger.info("Script completed: \(scriptPath)")
     return result
+  }
+
+  private static func diagnostic(from data: Data) -> String {
+    guard data.count > stderrByteLimit else {
+      return (String(data: data, encoding: .utf8) ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    let prefix = String(decoding: data.prefix(stderrByteLimit), as: UTF8.self)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return prefix.isEmpty ? "[stderr truncated]" : prefix + "\n[stderr truncated]"
   }
 
   func makeProcess(
@@ -412,10 +423,12 @@ nonisolated private final class PipeCollector: Sendable {
 
   private let state = Mutex(State())
   private let pipe: Pipe
+  private let byteLimit: Int
   private let source: any DispatchSourceRead
 
-  init(pipe: Pipe) {
+  init(pipe: Pipe, byteLimit: Int = .max) {
     self.pipe = pipe
+    self.byteLimit = byteLimit
     let fd = pipe.fileHandleForReading.fileDescriptor
     _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
     source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global())
@@ -432,7 +445,10 @@ nonisolated private final class PipeCollector: Sendable {
         for _ in 0..<64 {
           let count = Darwin.read(self.pipe.fileHandleForReading.fileDescriptor, &buffer, buffer.count)
           if count > 0 {
-            state.data.append(contentsOf: buffer.prefix(count))
+            let retainedCount = min(count, self.byteLimit - state.data.count)
+            if retainedCount > 0 {
+              state.data.append(contentsOf: buffer.prefix(retainedCount))
+            }
           } else if count == 0 {
             state.finished = true
             return true
