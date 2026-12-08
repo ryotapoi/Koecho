@@ -178,6 +178,50 @@ class VerificationTests(unittest.TestCase):
             self.assertFalse(verify.check_app({**valid, **changes}))
         self.assertFalse(verify.check_app({}))
 
+    def test_selected_app_tests_require_passed_cases_matching_each_selection(self):
+        plain = 'SettingsTests/startup()'
+        parameterized = 'InputTests/edit(text:)'
+        details = {'testNodes': [{'nodeType': 'Test Plan', 'children': [
+            {'nodeType': 'Unit test bundle', 'name': 'KoechoTests', 'children': [
+                {'nodeType': 'Test Suite', 'children': [
+                    {'nodeType': 'Test Case', 'nodeIdentifier': plain, 'result': 'Passed'}]},
+                {'nodeType': 'Test Suite', 'children': [
+                    {'nodeType': 'Test Case', 'nodeIdentifier': parameterized, 'result': 'Passed',
+                     'children': [{'nodeType': 'Arguments', 'result': 'Passed'}]}]},
+            ]},
+        ]}]}
+        summary = {'passedTests': 2, 'failedTests': 0, 'skippedTests': 0, 'result': 'Passed'}
+        for only, totals, recovered, expected_exit, missing in (
+            ([plain, parameterized], summary, True, 0, []),
+            (['SettingsTests', parameterized], summary, True, 0, []),
+            ([plain, 'InputTests/missing()'], summary, True, 1, ['KoechoTests/InputTests/missing()']),
+            ([plain, 'Input'], summary, True, 1, ['KoechoTests/Input']),
+            ([plain, parameterized], {**summary, 'failedTests': 1}, True, 1, []),
+            ([plain, parameterized], summary, False, 1, []),
+        ):
+            with self.subTest(only=only, totals=totals, recovered=recovered), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                evidence = root / '.tmp/verification/cli/selected'
+                argv = ['verify.py', 'app-tests', '--run', 'selected']
+                for selection in only:
+                    argv.extend(['--only', f'KoechoTests/{selection}'])
+
+                def run(*args, **kwargs):
+                    (evidence / 'tests.xcresult').mkdir()
+                    return {'success': True}
+
+                with patch.object(verify, 'ROOT', root), patch.object(sys, 'argv', argv), \
+                     patch.object(sys, 'stdout', io.StringIO()), \
+                     patch.object(verify, 'run_logged', side_effect=run), \
+                     patch.object(verify, 'cleanup_hosted_defaults', return_value={'success': recovered}), \
+                     patch.object(verify, 'xcresult', side_effect=[totals, details]):
+                    with self.assertRaises(SystemExit) as result:
+                        verify.main()
+                self.assertEqual(result.exception.code, expected_exit)
+                report = json.loads((evidence / 'result.json').read_text())
+                self.assertEqual(report['success'], expected_exit == 0)
+                self.assertEqual(report.get('missing_tests', []), missing)
+
     def test_history_ui_tests_refuse_to_launch_an_app_with_the_regular_identifier(self):
         with tempfile.TemporaryDirectory() as directory:
             evidence = Path(directory)
@@ -287,6 +331,21 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(verify.catalog_problems(before, after), {
             'added': ['New'], 'changed': ['Gone'], 'stale': ['Gone'], 'untranslated': ['New']})
         self.assertEqual(verify.catalog_problems(before, before), {})
+
+    def test_synced_catalog_requires_completed_japanese_for_translatable_keys(self):
+        def entry(unit):
+            return {'localizations': {'ja': {'stringUnit': unit}}}
+
+        synced = {'strings': {
+            'Done': entry({'state': 'translated', 'value': '完了'}),
+            'Review': entry({'state': 'needs_review', 'value': '古い訳'}),
+            'New': entry({'state': 'new', 'value': '要翻訳'}),
+            'Blank': entry({'state': 'translated', 'value': ''}),
+            'No Value': entry({'state': 'translated'}),
+            'Brand': {**entry({'state': 'new'}), 'shouldTranslate': False},
+        }}
+        self.assertEqual(verify.catalog_problems(synced, synced),
+                         {'untranslated': ['Blank', 'New', 'No Value', 'Review']})
 
     def test_catalog_text_matches_xcode_formatting(self):
         with patch.object(verify.subprocess, 'run', return_value=Mock(stdout='["a", "B"]')):

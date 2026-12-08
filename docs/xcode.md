@@ -37,7 +37,7 @@ scripts/verify.py package-tests --run package-focused --filter VoiceInputSetting
 
 既定の command timeout は600秒（`--timeout` で指定）、App の各 test timeout は60秒。新しい process group と run ごとの hosted test 起動記録（PID・開始時刻・command）で残留を識別し、所有する process だけ TERM →5秒→KILL で回収する。共有の DerivedData / `.build` path だけを根拠に process を停止しない。中断・残留を検出した run は、回収できても失敗として記録する。App は xcresult summary、Package は全 event stream から件数・全失敗を保存する。通常 Package gate は両 test target の実行も確認する。終了コード0でも結果欠損、0件、失敗、skip、未完了 run は失敗とする。
 
-全文を毎回読まず、まず `result.json` / `test-summary.json` の件数と全失敗を確認する。App の parameterized tests は論理 test 数と case 数が異なるため、過去の件数を固定しない。必要な詳細だけ取得する。
+全文を毎回読まず、まず `result.json` / `test-summary.json` の件数と全失敗を確認する。App の parameterized tests は論理 test 数と case 数が異なるため、過去の件数を固定しない。選択実行では、コマンドの終了・設定回収・テスト集計の判定を通過した後に指定 ID を照合する。実行結果に見つからなかった指定 ID は `result.json` の `missing_tests` に出る。`app-list` で現在の ID を確認する。
 
 ```sh
 scripts/verify.py results --path .tmp/verification/cli/app-all/tests.xcresult

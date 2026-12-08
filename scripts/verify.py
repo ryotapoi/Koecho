@@ -169,6 +169,24 @@ def check_app(summary):
             and not summary.get('testFailures'))
 
 
+def missing_app_tests(details, selections):
+    passed = set()
+
+    def walk(nodes, target=None):
+        for node in nodes:
+            kind = node['nodeType']
+            bundle = node['name'] if kind == 'Unit test bundle' else target
+            if kind == 'Test Case':
+                if bundle and node.get('result') == 'Passed':
+                    passed.add(f"{bundle}/{node['nodeIdentifier']}")
+            else:
+                walk(node.get('children', []), bundle)
+
+    walk(details['testNodes'])
+    return sorted(selection for selection in set(selections)
+                  if not any(test == selection or test.startswith(selection + '/') for test in passed))
+
+
 def history_ui_tests(build_command, evidence, timeout):
     bundle_identifier = 'com.ryotapoi.Koecho.HistoryUITest'
     selection = ['-only-testing:KoechoUITests/HistoryLoadProtectionUITests',
@@ -299,13 +317,20 @@ def xcode_catalog_text(catalog):
 def catalog_problems(before, after):
     strings = after['strings']
     old, new = set(before['strings']), set(strings)
+    untranslated = []
+    for key, entry in strings.items():
+        if not entry.get('shouldTranslate', True):
+            continue
+        japanese = entry.get('localizations', {}).get('ja', {}).get('stringUnit', {})
+        value = japanese.get('value')
+        if japanese.get('state') != 'translated' or not isinstance(value, str) or not value.strip():
+            untranslated.append(key)
     problems = {
         'added': sorted(new - old),
         'removed': sorted(old - new),
         'changed': sorted(k for k in old & new if before['strings'][k] != strings[k]),
         'stale': sorted(k for k, v in strings.items() if v.get('extractionState') == 'stale'),
-        'untranslated': sorted(k for k, v in strings.items() if v.get('shouldTranslate', True)
-                               and 'ja' not in v.get('localizations', {})),
+        'untranslated': sorted(untranslated),
     }
     return {key: value for key, value in problems.items() if value}
 
@@ -333,9 +358,10 @@ def check_catalog(build_command, timeout):
     result = {'catalog': str(CATALOG.relative_to(ROOT)), 'success': not problems}
     if problems:
         result['problems'] = problems
-        result['fix'] = ('Localizable.xcstrings now holds what an Xcode build writes. Delete stale keys, add ja to '
-                         'untranslated keys (or set shouldTranslate to false), rerun until it passes, and commit '
-                         'the catalog with the change that altered the strings.')
+        result['fix'] = ('Localizable.xcstrings now holds what an Xcode build writes. Delete stale keys and complete '
+                         'the Japanese translations flagged as untranslated, including reviewing any older translations. '
+                         'Set shouldTranslate to false for keys that do not need translation. Rerun until it passes '
+                         'and commit the catalog with the change that altered the strings.')
     return result
 
 
@@ -454,6 +480,13 @@ def main():
             save(evidence / 'test-summary.json', summary)
             result['tests'] = summary
             result['success'] = result['success'] and check_app(summary)
+            if ns.only and result['success']:
+                details = xcresult(evidence / 'tests.xcresult', kind='tests')
+                save(evidence / 'test-details.json', details)
+                missing = missing_app_tests(details, ns.only)
+                if missing:
+                    result['missing_tests'] = missing
+                    result['success'] = False
         elif ns.action == 'package-tests' and (evidence / 'events.jsonl').exists():
             summary = package_summary(evidence / 'events.jsonl')
             save(evidence / 'test-summary.json', summary)
