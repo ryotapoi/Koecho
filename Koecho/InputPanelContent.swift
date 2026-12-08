@@ -133,6 +133,7 @@ struct InputPanelContent: View {
           AddReplacementRuleView(
             pattern: pattern,
             isAddDisabled: !appState.inputPanel.isEditing,
+            isReplacementRulesProtected: appState.settings.replacement.isReplacementRulesProtected,
             onAdd: { rule in
               onAddReplacementRule(rule)
             },

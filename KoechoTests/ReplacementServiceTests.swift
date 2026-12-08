@@ -10,9 +10,10 @@ import Testing
 @Suite struct ReplacementServiceTests {
   private func makeService(
     inputText: String = "",
-    isInputPanelVisible: Bool = true
+    isInputPanelVisible: Bool = true,
+    appState: AppState? = nil
   ) -> (ReplacementService, AppState, MockTextViewOperating, VoiceInputCoordinator) {
-    let appState = makeTestAppState()
+    let appState = appState ?? makeTestAppState()
     if isInputPanelVisible { appState.advanceInputPanel(.openWithHotkey(UUID())) }
     appState.setInputText(inputText)
 
@@ -294,6 +295,26 @@ import Testing
   }
 
   // MARK: - addRule
+
+  @Test func addingRuleFromPanelKeepsDraftOpenWhileSavedRulesAreProtected() {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let original = Data("invalid json".utf8)
+    defaults.set(original, forKey: "replacementRules")
+    let appState = AppState(settings: Settings(defaults: defaults))
+    let (service, state, view, _) = makeService(inputText: "hello", appState: appState)
+    state.settings.replacement.isAutoReplacementEnabled = true
+    state.pendingReplacementPattern = "hello"
+
+    service.addRule(ReplacementRule(pattern: "hello", replacement: "bye"))
+
+    #expect(state.pendingReplacementPattern == "hello")
+    #expect(state.settings.replacement.replacementRules.isEmpty)
+    #expect(defaults.data(forKey: "replacementRules") == original)
+    #expect(state.inputText == "hello")
+    #expect(view.clearReplacementPreviewsCallCount == 0)
+  }
 
   @Test func addingRuleFromPanelCannotRewriteAcceptedText() {
     let (service, state, view, _) = makeService(inputText: "hello")

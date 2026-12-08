@@ -175,7 +175,7 @@ final class ReplacementService {
 
   func addRule(_ rule: ReplacementRule) {
     guard appState.inputPanel.isEditing else { return }
-    appState.settings.replacement.addReplacementRule(rule)
+    guard appState.settings.replacement.addReplacementRule(rule) else { return }
     appState.pendingReplacementPattern = nil
     handleInput()
   }

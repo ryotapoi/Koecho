@@ -83,20 +83,22 @@ public final class ReplacementSettings {
     if let storedRules = defaults.object(forKey: "replacementRules") {
       if let data = storedRules as? Data {
         do {
-          _replacementRules = try JSONDecoder().decode([ReplacementRule].self, from: data)
+          let rules = try JSONDecoder().decode([ReplacementRule].self, from: data)
+          guard Set(rules.map(\.id)).count == rules.count else {
+            throw DecodingError.dataCorrupted(
+              .init(
+                codingPath: [], debugDescription: "Duplicate replacement rule IDs"))
+          }
+          _replacementRules = rules
         } catch {
           logger.warning("Failed to decode replacement rules: \(error.localizedDescription)")
           loadFailures.insert(.replacementRules)
           isReplacementRulesProtected = true
-          _replacementRules = []
         }
       } else {
         loadFailures.insert(.replacementRules)
         isReplacementRulesProtected = true
-        _replacementRules = []
       }
-    } else {
-      _replacementRules = []
     }
 
     if let storedShortcut = defaults.object(forKey: "replacementShortcut") {
@@ -138,9 +140,12 @@ public final class ReplacementSettings {
     saveCandidateShortcut(previousReplacementCandidateShortcutKey, for: .previousReplacementCandidateShortcut)
   }
 
-  public func addReplacementRule(_ rule: ReplacementRule) {
-    guard !isReplacementRulesProtected else { return }
-    replacementRules.append(rule)
+  @discardableResult
+  public func addReplacementRule(_ rule: ReplacementRule) -> Bool {
+    guard !isReplacementRulesProtected else { return false }
+    _replacementRules.append(rule)
+    save()
+    return true
   }
 
   public func updateReplacementRule(_ rule: ReplacementRule) {

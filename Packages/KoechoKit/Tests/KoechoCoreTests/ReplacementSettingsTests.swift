@@ -223,6 +223,43 @@ struct ReplacementSettingsTests {
     #expect(defaults.object(forKey: "replacementRules") as? Data == original)
   }
 
+  @Test func duplicateRuleIDsProtectSavedRulesFromDeletion() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let first = ReplacementRule(pattern: "a", replacement: "one")
+    let second = ReplacementRule(id: first.id, pattern: "b", replacement: "two")
+    let original = try JSONEncoder().encode([first, second])
+    defaults.set(original, forKey: "replacementRules")
+
+    let settings = ReplacementSettings(defaults: defaults)
+    #expect(settings.isReplacementRulesProtected)
+    #expect(settings.loadFailures == [.replacementRules])
+    #expect(settings.replacementRules.isEmpty)
+    #expect(defaults.data(forKey: "replacementRules") == original)
+
+    settings.deleteReplacementRule(id: first.id)
+    #expect(defaults.data(forKey: "replacementRules") == original)
+
+    let reloaded = ReplacementSettings(defaults: defaults)
+    #expect(reloaded.isReplacementRulesProtected)
+    #expect(reloaded.replacementRules.isEmpty)
+    #expect(defaults.data(forKey: "replacementRules") == original)
+  }
+
+  @Test func loadsSavedRulesWithDistinctIDs() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let rules = [ReplacementRule(pattern: "a"), ReplacementRule(pattern: "b")]
+    defaults.set(try JSONEncoder().encode(rules), forKey: "replacementRules")
+
+    let settings = ReplacementSettings(defaults: defaults)
+    #expect(!settings.isReplacementRulesProtected)
+    #expect(settings.loadFailures.isEmpty)
+    #expect(settings.replacementRules == rules)
+  }
+
   @Test func resetReplacementRulesDiscardsProtectedData() throws {
     let defaults = makeDefaults()
     defaults.set(Data("invalid json".utf8), forKey: "replacementRules")

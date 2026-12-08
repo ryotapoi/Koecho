@@ -4,6 +4,7 @@ import SwiftUI
 struct AddReplacementRuleView: View {
   let pattern: String
   var isAddDisabled = false
+  var isReplacementRulesProtected = false
   var onAdd: (ReplacementRule) -> Void
   var onCancel: () -> Void
 
@@ -46,6 +47,15 @@ struct AddReplacementRuleView: View {
         Toggle("Match Whole Word", isOn: $matchesWholeWord)
       }
 
+      if isReplacementRulesProtected {
+        Text(
+          "Saved replacement rules could not be read. Editing is disabled to protect the saved data."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      }
+
       HStack {
         Spacer()
         Button("Cancel") {
@@ -63,7 +73,7 @@ struct AddReplacementRuleView: View {
           onAdd(rule)
         }
         .keyboardShortcut(.defaultAction)
-        .disabled(!isValid || isAddDisabled)
+        .disabled(!isValid || isAddDisabled || isReplacementRulesProtected)
       }
     }
     .padding()
