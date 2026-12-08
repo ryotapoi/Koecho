@@ -22,12 +22,7 @@ struct HistoryList: View {
               popoverEntryID = entry.id
             }
           }
-          .popover(
-            isPresented: Binding(
-              get: { popoverEntryID == entry.id },
-              set: { if !$0 { popoverEntryID = nil } }
-            )
-          ) {
+          .popover(isPresented: fullTextPresentation(for: entry.id)) {
             FullTextPopoverContent(text: entry.text)
           }
           .listRowInsets(.horizontal, 10)
@@ -45,6 +40,17 @@ struct HistoryList: View {
       .clipped()
     }
 
+  }
+
+  func fullTextPresentation(for entryID: UUID) -> Binding<Bool> {
+    Binding(
+      get: { popoverEntryID == entryID },
+      set: { isPresented in
+        if !isPresented, popoverEntryID == entryID {
+          popoverEntryID = nil
+        }
+      }
+    )
   }
 }
 
