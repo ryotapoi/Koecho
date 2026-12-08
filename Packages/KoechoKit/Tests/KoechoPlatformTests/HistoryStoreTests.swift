@@ -271,6 +271,71 @@ struct HistoryStoreTests {
     #expect(!cleared.isUnavailable)
   }
 
+  private enum HistoryMutation: CaseIterable, Sendable {
+    case add
+    case purge
+    case delete
+  }
+
+  @Test(arguments: HistoryMutation.allCases)
+  private func failedMutationPreservesSavedHistoryAndCanBeRetried(_ mutation: HistoryMutation)
+    throws
+  {
+    let dir = makeTempDirectory()
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+      try? FileManager.default.removeItem(at: dir)
+    }
+    let fileURL = dir.appendingPathComponent("history.json")
+    let recent = HistoryEntry(text: "recent")
+    let expired = HistoryEntry(text: "expired", timestamp: Date().addingTimeInterval(-60 * 86_400))
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    let original = try encoder.encode([recent, expired])
+    try original.write(to: fileURL)
+    let store = HistoryStore(directoryURL: dir)
+    let savedEntries = store.entries
+    try #require(savedEntries.map(\.id) == [recent.id, expired.id])
+
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = HistorySettings(defaults: defaults)
+    settings.isHistoryEnabled = true
+    settings.historyMaxCount = 2
+    settings.historyRetentionDays = 30
+
+    func applyMutation() {
+      switch mutation {
+      case .add:
+        store.add(text: "new", settings: settings)
+      case .purge:
+        store.purge(settings: settings)
+      case .delete:
+        store.deleteEntry(id: recent.id)
+      }
+    }
+
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+    applyMutation()
+    #expect(store.entries == savedEntries)
+    #expect(try Data(contentsOf: fileURL) == original)
+    #expect(!store.isUnavailable)
+
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+    applyMutation()
+    let expectedTexts =
+      switch mutation {
+      case .add: ["new", "recent"]
+      case .purge: ["recent"]
+      case .delete: ["expired"]
+      }
+    #expect(store.entries.map(\.text) == expectedTexts)
+    let reloaded = HistoryStore(directoryURL: dir)
+    #expect(reloaded.entries.map(\.text) == expectedTexts)
+    #expect(reloaded.entries.map(\.id) == store.entries.map(\.id))
+  }
+
   @Test func deleteEntry() {
     let dir = makeTempDirectory()
     let store = HistoryStore(directoryURL: dir)

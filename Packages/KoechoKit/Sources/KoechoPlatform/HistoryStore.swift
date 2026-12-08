@@ -47,29 +47,26 @@ public final class HistoryStore {
 
   public func add(text: String, settings: HistorySettings) {
     guard settings.isHistoryEnabled, !isUnavailable else { return }
-    let entry = HistoryEntry(text: text)
-    entries.insert(entry, at: 0)
-    purge(settings: settings)
+    var candidates = entries
+    candidates.insert(HistoryEntry(text: text), at: 0)
+    saveAndPublish(retainedEntries(from: candidates, settings: settings))
   }
 
   @discardableResult
   public func clear() -> Bool {
-    guard !isUnavailable, save(entries: []) else { return false }
-    entries.removeAll()
-    return true
+    guard !isUnavailable else { return false }
+    return saveAndPublish([])
   }
 
   public func deleteEntry(id: UUID) {
     guard !isUnavailable else { return }
-    entries.removeAll { $0.id == id }
-    save()
+    saveAndPublish(entries.filter { $0.id != id })
   }
 
   @discardableResult
   public func initializeUnavailableHistory() -> Bool {
     guard isUnavailable else { return true }
-    guard save(entries: []) else { return false }
-    entries = []
+    guard saveAndPublish([]) else { return false }
     isUnavailable = false
     return true
   }
@@ -92,15 +89,22 @@ public final class HistoryStore {
 
   public func purge(settings: HistorySettings) {
     guard !isUnavailable else { return }
+    saveAndPublish(retainedEntries(from: entries, settings: settings))
+  }
+
+  private func retainedEntries(
+    from candidates: [HistoryEntry], settings: HistorySettings
+  ) -> [HistoryEntry] {
+    var retained = candidates
     if let retentionDays = settings.historyRetentionDays,
       let cutoff = Calendar.current.date(byAdding: .day, value: -retentionDays, to: Date())
     {
-      entries.removeAll { $0.timestamp < cutoff }
+      retained.removeAll { $0.timestamp < cutoff }
     }
-    if let maxCount = settings.historyMaxCount, entries.count > maxCount {
-      entries = Array(entries.prefix(maxCount))
+    if let maxCount = settings.historyMaxCount, retained.count > maxCount {
+      retained = Array(retained.prefix(maxCount))
     }
-    save()
+    return retained
   }
 
   private func load() {
@@ -122,20 +126,17 @@ public final class HistoryStore {
     }
   }
 
-  private func save() {
-    _ = save(entries: entries)
-  }
-
   @discardableResult
-  private func save(entries: [HistoryEntry]) -> Bool {
+  private func saveAndPublish(_ savedEntries: [HistoryEntry]) -> Bool {
     let directory = fileURL.deletingLastPathComponent()
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let encoder = JSONEncoder()
       encoder.dateEncodingStrategy = .iso8601
       encoder.outputFormatting = .prettyPrinted
-      let data = try encoder.encode(entries)
+      let data = try encoder.encode(savedEntries)
       try data.write(to: fileURL, options: .atomic)
+      entries = savedEntries
       return true
     } catch {
       logger.error("Failed to save history: \(error.localizedDescription)")
