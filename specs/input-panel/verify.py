@@ -2,6 +2,7 @@
 """Check the input panel specification, reachability witnesses, and deliberate faults."""
 
 import argparse
+from collections import Counter
 import hashlib
 import os
 from pathlib import Path
@@ -288,13 +289,14 @@ def run_suite(work, jar):
     two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
                         "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
                         "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}
+    fault_counts = Counter(fault for fault, _ in FAULTS)
     for fault, rule in FAULTS:
         if rule in INVARIANTS:
             options = dict(invariants=(rule,), expected=("invariant", rule))
         else:
             kind = "action" if rule in action_rules else "temporal"
             options = dict(properties=(rule,), expected=(kind, rule))
-        label = f"fault-{fault}-{rule}" if fault in {"late-script-writes", "skip-switch-stop"} else f"fault-{fault}"
+        label = f"fault-{fault}-{rule}" if fault_counts[fault] > 1 else f"fault-{fault}"
         bounds = (1, 1, 3) if fault == "manual-skips-switch-stop" else (2 if fault in two_round_faults else 1, 1)
         if fault == "drop-deferred-open":
             options["timeout"] = PANEL_TWO_ROUND_TIMEOUT
