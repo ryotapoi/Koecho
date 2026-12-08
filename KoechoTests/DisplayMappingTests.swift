@@ -123,6 +123,10 @@ import Testing
         String(localized: "Failed to start audio engine: busy")
       ),
       (
+        .recognitionRestartTimedOut,
+        String(localized: "Speech recognition took too long to restart.")
+      ),
+      (
         .recognitionError(description: "timed out"),
         String(localized: "Speech recognition error: timed out")
       ),

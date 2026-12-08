@@ -404,6 +404,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       String(localized: "Audio format conversion not supported.")
     case .audioEngineStartFailed(let description):
       String(localized: "Failed to start audio engine: \(description)")
+    case .recognitionRestartTimedOut:
+      String(localized: "Speech recognition took too long to restart.")
     case .recognitionError(let description):
       String(localized: "Speech recognition error: \(description)")
     }

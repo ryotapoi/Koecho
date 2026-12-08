@@ -11,7 +11,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   private let verificationCache: SpeechModelVerificationCache
   private let audioInputExclusiveAccess: AudioInputExclusiveAccess
   public private(set) var state: VoiceInputState = .idle
-  public var hasActiveRecognitionSession: Bool { analyzer != nil }
+  public var hasActiveRecognitionSession: Bool { resultTask != nil }
   public private(set) var recognitionSessionID = UUID()
   public weak var delegate: (any VoiceInputDelegate)?
 
@@ -44,6 +44,9 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     var audioInput: @MainActor (AVAudioEngine, String?) throws -> AudioInputConfiguration = configureAudioInput
     var bestFormat: @MainActor (DictationTranscriber, AVAudioFormat) async -> AVAudioFormat? = {
       await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [$0], considering: $1)
+    }
+    var cancelForRestart: @MainActor (SpeechAnalyzer) async -> Void = {
+      await $0.cancelAndFinishNow()
     }
   }
 
@@ -123,7 +126,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     state = .stopping
     // Preparation has no audio to finalize. Do not wait for non-cooperative OS calls.
     startTask?.cancel()
-    if analyzer == nil {
+    if !hasActiveRecognitionSession {
       tearDown()
       state = .idle
       delegate?.voiceInput(didUpdateStatus: nil)
@@ -515,10 +518,25 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       removeAudioTap(from: audioEngine)
       audioEngine.stop()
       inputContinuation?.finish()
+      let cleanupTimeout = 1.0
       let oldResultTask = resultTask
-      if let analyzer { await analyzer.cancelAndFinishNow() }
+      if let retiringAnalyzer = analyzer {
+        analyzer = nil
+        let cancelForRestart = dependencies.cancelForRestart
+        let cancellation = Task { await cancelForRestart(retiringAnalyzer) }
+        if case .timedOut = await TaskTimeout.wait(cancellation, seconds: cleanupTimeout) {
+          cancellation.cancel()
+          guard self.owner == owner, state == .listening else { return false }
+          outcome = "analyzer cancellation timed out"
+          reportError(.recognitionRestartTimedOut, canRetryPreparation: true)
+          return false
+        }
+      }
       oldResultTask?.cancel()
-      if let oldResultTask, case .timedOut = await TaskTimeout.wait(oldResultTask, seconds: 1) {
+      let remaining = cleanupTimeout - (ContinuousClock.now - startedAt) / .seconds(1)
+      if let oldResultTask,
+        case .timedOut = await TaskTimeout.wait(oldResultTask, seconds: max(0, remaining))
+      {
         logger.warning("Result task timed out during restart, cancelling")
         oldResultTask.cancel()
       }

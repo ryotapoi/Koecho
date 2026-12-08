@@ -280,7 +280,7 @@ extension InputPanelControllerTests {
 
     engine.delegate?.voiceInput(didUpdateVolatile: "draft")
     try #require(textView.volatileRange != nil)
-    let failure = VoiceInputEngineError.noAudioInputDevice
+    let failure = VoiceInputEngineError.recognitionRestartTimedOut
     engine.restartPreparationError = failure
     let capturedSession = engine.recognitionSessionID
     textView.setSelectedRange(NSRange(location: 0, length: 0))

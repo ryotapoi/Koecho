@@ -25,6 +25,7 @@ public enum VoiceInputEngineError: Error, Sendable, Equatable {
   case noCompatibleAudioFormat
   case audioFormatConversionNotSupported
   case audioEngineStartFailed(description: String)
+  case recognitionRestartTimedOut
   case recognitionError(description: String)
 }
 

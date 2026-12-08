@@ -61,12 +61,50 @@ private final class PreparationDelegate: VoiceInputDelegate {
 }
 
 private enum PreparationStage: CaseIterable, Sendable {
-  case permission, model, format
+  case permission, model, modelDownload, format
 }
 
-private enum PreparationFailure: Error { case delayed }
-
 extension SpeechAnalyzerEngineTests {
+  @Test(arguments: [false, true])
+  func modelCancellationFromSpeechReportsFailureAndAllowsStart(download: Bool) async throws {
+    var requests = 0
+    var dependencies = SpeechAnalyzerEngine.Dependencies()
+    dependencies.permissionAction = { .proceed }
+    dependencies.installationRequest = { _ in
+      requests += 1
+      guard download else { throw CancellationError() }
+      return { throw CancellationError() }
+    }
+    dependencies.audioInput = { _, _ in
+      Issue.record("Capture started with an unverified speech model")
+      throw VoiceInputEngineError.noAudioInputDevice
+    }
+    let cache = SpeechModelVerificationCache()
+    let locale = Locale(identifier: "ja-JP")
+    let delegate = PreparationDelegate()
+    let engine = SpeechAnalyzerEngine(
+      locale: locale, deviceUID: nil, verificationCache: cache,
+      audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
+    engine.delegate = delegate
+    defer { engine.cancel() }
+
+    engine.start()
+    await (try #require(engine.startTask)).value
+    #expect(engine.state != .listening)
+    #expect(delegate.statuses == (download ? [.downloadingModel, nil] : [nil]))
+    #expect(delegate.errors.count == 1)
+    guard case .modelDownloadFailed = try #require(delegate.errors.first) else {
+      Issue.record("Expected a speech model download error")
+      return
+    }
+    #expect(!cache.isVerified(localeKey: SpeechLocale.normalizationKey(locale)))
+
+    engine.start()
+    await (try #require(engine.startTask)).value
+    #expect(requests == 2)
+    #expect(delegate.errors.count == 2)
+  }
+
   @Test(arguments: [VoiceInputEngineNotice?.none, .microphoneFallback])
   func audioInputResultPublishesNoticeWithoutUsingErrorOrStatus(
     notice: VoiceInputEngineNotice?
@@ -130,7 +168,13 @@ extension SpeechAnalyzerEngineTests {
       modelCalls += 1
       if stage == .model {
         let success = await oldWait.wait()
-        if !success { throw PreparationFailure.delayed }
+        if !success { throw CancellationError() }
+      }
+      if stage == .modelDownload {
+        return {
+          let success = await oldWait.wait()
+          if !success { throw CancellationError() }
+        }
       }
       return nil
     }
@@ -259,7 +303,97 @@ private enum RestartCaptureFailure: CaseIterable, Sendable {
   case none, configuration, changedFormat
 }
 
+private enum RestartInterruption: CaseIterable, Sendable {
+  case none, abandonRestart, cancelAndStart, stopAndStart
+}
+
 extension SpeechAnalyzerEngineTests {
+  @Test(arguments: RestartInterruption.allCases)
+  fileprivate func restartStopsWaitingForAnUnresponsiveAnalyzer(
+    interruption: RestartInterruption
+  ) async throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    let oldCancellation = SpeechPreparationSuspension<Bool>()
+    let (oldCancellationCompletion, markOldCancellationComplete) = AsyncStream<Void>.makeStream()
+    weak var audioEngine: AVAudioEngine?
+    var dependencies = SpeechAnalyzerEngine.Dependencies()
+    dependencies.permissionAction = { .proceed }
+    dependencies.installationRequest = { _ in nil }
+    dependencies.audioInput = { audio, _ in
+      if !audio.isInManualRenderingMode {
+        try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+        audio.connect(audio.inputNode, to: audio.mainMixerNode, format: format)
+      }
+      audioEngine = audio
+      return .init(format: format, notice: nil)
+    }
+    dependencies.bestFormat = { _, _ in format }
+    dependencies.cancelForRestart = { _ in
+      _ = await oldCancellation.wait()
+      markOldCancellationComplete.finish()
+    }
+    let access = AudioInputExclusiveAccess()
+    let delegate = PreparationDelegate()
+    let engine = SpeechAnalyzerEngine(
+      locale: Locale(identifier: "ja-JP"), deviceUID: nil,
+      verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
+      dependencies: dependencies)
+    engine.delegate = delegate
+    defer { engine.cancel() }
+    engine.start()
+    await (try #require(engine.startTask)).value
+    try #require(engine.hasActiveRecognitionSession)
+    let oldSession = engine.recognitionSessionID
+
+    var restarted: Bool?
+    let restart = Task { restarted = await engine.restartTranscriber() }
+    await oldCancellation.waitForArrival()
+    defer { oldCancellation.resume(returning: true) }
+    #expect(audioEngine?.isRunning == false)
+
+    let startNewOwner = interruption == .cancelAndStart || interruption == .stopAndStart
+    if interruption == .abandonRestart { restart.cancel() }
+    if startNewOwner {
+      if interruption == .cancelAndStart { engine.cancel() } else { await engine.stop() }
+      #expect(engine.state == .idle)
+      engine.start()
+      await (try #require(engine.startTask)).value
+    }
+
+    if case .timedOut = await TaskTimeout.wait(restart, seconds: 3) {
+      Issue.record("Restart still awaits the old analyzer")
+      oldCancellation.resume(returning: true)
+      await restart.value
+      return
+    }
+    #expect(restarted == false)
+    if !startNewOwner {
+      #expect(!engine.hasActiveRecognitionSession)
+      #expect(audioEngine == nil)
+      #expect(!access.isInUse)
+      #expect(delegate.activatedRestarts.isEmpty)
+      #expect(delegate.errors == [.recognitionRestartTimedOut])
+      #expect(engine.state == .restartPreparationFailed(.recognitionRestartTimedOut))
+      #expect(await engine.restartTranscriber())
+      #expect(delegate.activatedRestarts == [engine.recognitionSessionID])
+    } else {
+      #expect(delegate.errors.isEmpty)
+      #expect(delegate.activatedRestarts.isEmpty)
+    }
+    let newSession = engine.recognitionSessionID
+    let errorsBeforeOldCompletion = delegate.errors
+    oldCancellation.resume(returning: true)
+    var oldCompletion = oldCancellationCompletion.makeAsyncIterator()
+    _ = await oldCompletion.next()
+    #expect(engine.recognitionSessionID != oldSession)
+    #expect(engine.recognitionSessionID == newSession)
+    #expect(delegate.errors == errorsBeforeOldCompletion)
+    #expect(engine.state == .listening)
+    #expect(engine.hasActiveRecognitionSession)
+    #expect(audioEngine?.isRunning == true)
+    #expect(access.isInUse)
+  }
+
   @Test(arguments: RestartCaptureFailure.allCases)
   fileprivate func restartReconfiguresCaptureAndReleasesAccess(
     failureStage: RestartCaptureFailure

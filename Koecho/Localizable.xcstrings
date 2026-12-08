@@ -1809,6 +1809,16 @@
         }
       }
     },
+    "Speech recognition took too long to restart." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識の再開が時間内に完了しませんでした。"
+          }
+        }
+      }
+    },
     "Switch to next language" : {
       "localizations" : {
         "ja" : {

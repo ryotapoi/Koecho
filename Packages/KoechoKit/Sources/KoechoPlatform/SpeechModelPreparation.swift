@@ -26,7 +26,6 @@ enum SpeechModelPreparation {
       return nil
     } catch {
       try Task.checkCancellation()
-      if error is CancellationError { throw error }
       updateStatus(nil)
       return .modelDownloadFailed(description: error.localizedDescription)
     }
