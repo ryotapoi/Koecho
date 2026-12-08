@@ -38,12 +38,13 @@ struct ShortcutKeyRecorder: NSViewRepresentable {
 
   func updateNSView(_ nsView: ShortcutKeyRecorderView, context: Context) {
     nsView.shortcutKey = shortcutKey
-    nsView.needsDisplay = true
   }
 }
 
 final class ShortcutKeyRecorderView: NSView {
-  var shortcutKey: ShortcutKey?
+  var shortcutKey: ShortcutKey? {
+    didSet { updateAppearance() }
+  }
   var onShortcutKeyChanged: ((ShortcutKey?) -> Void)?
 
   private var isRecording = false
@@ -188,7 +189,6 @@ final class ShortcutKeyRecorderView: NSView {
   @objc private func clearShortcut() {
     shortcutKey = nil
     onShortcutKeyChanged?(nil)
-    updateAppearance()
   }
 
   private func updateAppearance() {
