@@ -35,12 +35,9 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       MicrophonePermissionRule.action(for: AVCaptureDevice.authorizationStatus(for: .audio))
     }
     var requestAccess: @MainActor () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
-    var installationRequest: @MainActor (DictationTranscriber) async throws -> (() async throws -> Void)? = {
-      transcriber in
-      guard let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber])
-      else { return nil }
-      return { try await request.downloadAndInstall() }
-    }
+    var installationRequest:
+      @MainActor (DictationTranscriber) async throws -> (() async throws -> Void)? =
+        SpeechModelPreparation.installationRequest(for:)
     var audioInput: @MainActor (AVAudioEngine, String?) throws -> AudioInputConfiguration = configureAudioInput
     var bestFormat: @MainActor (DictationTranscriber, AVAudioFormat) async -> AVAudioFormat? = {
       await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [$0], considering: $1)
@@ -266,9 +263,8 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     let transcriber = makeTranscriber(preset: preset)
 
     let localeKey = SpeechLocale.normalizationKey(locale)
-    let modelError: VoiceInputEngineError?
     do {
-      modelError = try await SpeechModelPreparation.ensureModelAvailable(
+      try await SpeechModelPreparation.ensureModelAvailable(
         localeKey: localeKey,
         isVerified: verificationCache.isVerified(localeKey:),
         markVerified: verificationCache.markVerified(localeKey:),
@@ -281,13 +277,11 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
         }
       )
     } catch {
-      return // Model preparation only throws cancellation.
-    }
-    guard canStart(owner: owner) else { return }
-    if let modelError {
-      reportError(modelError)
+      guard canStart(owner: owner) else { return }
+      reportError(.modelDownloadFailed(description: error.localizedDescription))
       return
     }
+    guard canStart(owner: owner) else { return }
 
     _ = await startCapture(transcriber: transcriber, owner: owner)
   }

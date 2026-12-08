@@ -16,6 +16,114 @@ struct SpeechAnalyzerLocaleManagerTests {
     #expect(manager.reservedLocales.isEmpty)
   }
 
+  @Test(arguments: [false, true])
+  func selectionReflectsReservationForEquivalentIdentifier(cached: Bool) async {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    #expect(!manager.reservedLocales.contains { $0.identifier == "fr_FR" })
+
+    if cached {
+      models.reserved.append(Locale(identifier: "fr-FR"))
+      models.cache.markVerified(localeKey: SpeechLocale.normalizationKey("fr-FR"))
+    } else {
+      models.installationRequest = { [unowned models, weak manager] _ in
+        #expect(manager?.isDownloading == true)
+        return { models.reserved.append(Locale(identifier: "fr-FR")) }
+      }
+    }
+
+    await manager.downloadAsset(for: "fr-FR", currentSelection: "fr-FR")
+
+    #expect(manager.reservedLocales.contains { $0.identifier == "fr_FR" })
+    #expect(manager.allLocales.first { $0.identifier == "fr_FR" }?.isReserved == true)
+    #expect(models.installationRequests.count == (cached ? 0 : 1))
+    #expect(!manager.isDownloading)
+  }
+
+  @Test func verificationWithoutReservationDoesNotAddLocaleToPicker() async {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+
+    await manager.downloadAsset(for: "fr_FR", currentSelection: "fr_FR")
+    await manager.downloadAsset(for: "fr-FR", currentSelection: "fr_FR")
+
+    #expect(models.cache.isVerified(localeKey: SpeechLocale.normalizationKey("fr_FR")))
+    #expect(models.installationRequests.count == 1)
+    #expect(manager.reservedLocales.map(\.identifier) == ["ja_JP"])
+    #expect(manager.allLocales.first { $0.identifier == "fr_FR" }?.isReserved == false)
+  }
+
+  @Test func explicitDownloadChecksModelDespiteCacheAndReflectsReservation() async throws {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    let french = try #require(manager.allLocales.first { $0.identifier == "fr_FR" })
+    models.cache.markVerified(localeKey: french.normalizedKey)
+    models.installationRequest = { [unowned models, weak manager] _ in
+      #expect(manager?.isDownloading == false)
+      return { models.reserved.append(Locale(identifier: "fr-FR")) }
+    }
+
+    try await manager.downloadLocale(french)
+
+    #expect(models.installationRequests.count == 1)
+    #expect(manager.reservedLocales.contains { $0.identifier == french.identifier })
+    #expect(manager.allLocales.first { $0.identifier == french.identifier }?.isReserved == true)
+  }
+
+  @Test(arguments: [false, true])
+  func settingsKeepPreparationFailureDetail(osCancellation: Bool) async throws {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    let french = try #require(manager.allLocales.first { $0.identifier == "fr_FR" })
+    let failure: any Error =
+      osCancellation
+      ? CancellationError()
+      : NSError(
+        domain: "ModelTest", code: 1,
+        userInfo: [
+          NSLocalizedDescriptionKey: "The model download failed at the source."
+        ])
+    models.installationRequest = { _ in { throw failure } }
+
+    await manager.downloadAsset(for: french.identifier, currentSelection: french.identifier)
+    #expect(manager.downloadErrorDetail == failure.localizedDescription)
+    #expect(!manager.isDownloading)
+
+    do {
+      try await manager.downloadLocale(french)
+      Issue.record("Explicit download returned success after preparation failed")
+    } catch {
+      #expect(error.localizedDescription == failure.localizedDescription)
+      #expect((error is CancellationError) == osCancellation)
+    }
+    #expect(!models.cache.isVerified(localeKey: french.normalizedKey))
+    #expect(manager.reservedLocales.map(\.identifier) == ["ja_JP"])
+  }
+
+  @Test func cancelledReservationReadDoesNotPublishSuccess() async {
+    let models = LocaleModels()
+    let manager = models.manager()
+    _ = await manager.loadLocales(currentSelection: "ja_JP")
+    models.reserved.append(Locale(identifier: "fr-FR"))
+    let read = SpeechPreparationSuspension<Bool>()
+    models.beforeReservationRead = { _ = await read.wait() }
+
+    let task = Task { await manager.downloadAsset(for: "fr-FR", currentSelection: "fr-FR") }
+    await read.waitForArrival()
+    #expect(manager.isDownloading)
+    task.cancel()
+    read.resume(returning: true)
+    await task.value
+
+    #expect(manager.reservedLocales.map(\.identifier) == ["ja_JP"])
+    #expect(!manager.isDownloading)
+    #expect(manager.downloadErrorDetail == nil)
+  }
+
   @Test func nextSelectionUsesMenuOrderAndWrapsWithNormalizedIdentifiers() {
     let manager = SpeechAnalyzerLocaleManager()
     let items = ["fr-FR", "ja-JP", "en_US"].map {
@@ -90,5 +198,32 @@ struct SpeechAnalyzerLocaleManagerTests {
     ]
     let result = manager.correctSelection(currentSelection: "en-US", items: items)
     #expect(result == "en_US")
+  }
+}
+
+@MainActor
+private final class LocaleModels {
+  let cache = SpeechModelVerificationCache()
+  var reserved = [Locale(identifier: "ja_JP")]
+  var beforeReservationRead: () async -> Void = {}
+  var installationRequests: [Locale] = []
+  var installationRequest: (Locale) async throws -> (() async throws -> Void)? = { _ in nil }
+
+  func manager() -> SpeechAnalyzerLocaleManager {
+    cache.markVerified(localeKey: SpeechLocale.normalizationKey("ja_JP"))
+    return SpeechAnalyzerLocaleManager(
+      verificationCache: cache,
+      dependencies: .init(
+        supportedLocales: { ["ja_JP", "fr_FR"].map(Locale.init(identifier:)) },
+        reservedLocales: {
+          await self.beforeReservationRead()
+          return self.reserved
+        },
+        installationRequest: { locale in
+          self.installationRequests.append(locale)
+          return try await self.installationRequest(locale)
+        }
+      )
+    )
   }
 }

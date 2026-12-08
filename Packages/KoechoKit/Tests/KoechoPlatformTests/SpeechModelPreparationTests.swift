@@ -9,7 +9,7 @@ struct SpeechModelPreparationTests {
     var installationRequestCalls = 0
     var markedLocales: [String] = []
 
-    let error = try await SpeechModelPreparation.ensureModelAvailable(
+    try await SpeechModelPreparation.ensureModelAvailable(
       localeKey: "ja_jp",
       isVerified: { _ in true },
       markVerified: { markedLocales.append($0) },
@@ -20,7 +20,6 @@ struct SpeechModelPreparationTests {
       updateStatus: { _ in }
     )
 
-    #expect(error == nil)
     #expect(installationRequestCalls == 0)
     #expect(markedLocales.isEmpty)
   }
@@ -30,7 +29,7 @@ struct SpeechModelPreparationTests {
     var markedLocales: [String] = []
     var statuses: [VoiceInputEngineStatus?] = []
 
-    let error = try await SpeechModelPreparation.ensureModelAvailable(
+    try await SpeechModelPreparation.ensureModelAvailable(
       localeKey: "ja_jp",
       isVerified: { _ in false },
       markVerified: { markedLocales.append($0) },
@@ -41,7 +40,6 @@ struct SpeechModelPreparationTests {
       updateStatus: { statuses.append($0) }
     )
 
-    #expect(error == nil)
     #expect(installationRequestCalls == 1)
     #expect(markedLocales == ["ja_jp"])
     #expect(statuses.isEmpty)
@@ -52,7 +50,7 @@ struct SpeechModelPreparationTests {
     var statuses: [VoiceInputEngineStatus?] = []
     var didDownload = false
 
-    let error = try await SpeechModelPreparation.ensureModelAvailable(
+    try await SpeechModelPreparation.ensureModelAvailable(
       localeKey: "ja_jp",
       isVerified: { _ in false },
       markVerified: { markedLocales.append($0) },
@@ -64,48 +62,45 @@ struct SpeechModelPreparationTests {
       updateStatus: { statuses.append($0) }
     )
 
-    #expect(error == nil)
     #expect(didDownload)
     #expect(statuses == [.downloadingModel, nil])
     #expect(markedLocales == ["ja_jp"])
   }
 
-  @Test func installationRequestFailureClearsStatusAndDoesNotMarkVerified() async throws {
+  @Test func installationRequestFailureClearsStatusAndDoesNotMarkVerified() async {
     var markedLocales: [String] = []
     var statuses: [VoiceInputEngineStatus?] = []
 
-    let error = try await SpeechModelPreparation.ensureModelAvailable(
-      localeKey: "ja_jp",
-      isVerified: { _ in false },
-      markVerified: { markedLocales.append($0) },
-      installationRequest: {
-        throw TestModelError.failure
-      },
-      updateStatus: { statuses.append($0) }
-    )
-
-    #expect(error?.isModelDownloadFailed == true)
+    await #expect(throws: TestModelError.failure) {
+      try await SpeechModelPreparation.ensureModelAvailable(
+        localeKey: "ja_jp",
+        isVerified: { _ in false },
+        markVerified: { markedLocales.append($0) },
+        installationRequest: {
+          throw TestModelError.failure
+        },
+        updateStatus: { statuses.append($0) }
+      )
+    }
     #expect(statuses == [nil])
     #expect(markedLocales.isEmpty)
   }
 
-  @Test func downloadFailureClearsStatusAndDoesNotMarkVerified() async throws {
+  @Test func downloadFailureClearsStatusAndDoesNotMarkVerified() async {
     var markedLocales: [String] = []
     var statuses: [VoiceInputEngineStatus?] = []
 
-    let error = try await SpeechModelPreparation.ensureModelAvailable(
-      localeKey: "ja_jp",
-      isVerified: { _ in false },
-      markVerified: { markedLocales.append($0) },
-      installationRequest: {
-        {
-          throw TestModelError.failure
-        }
-      },
-      updateStatus: { statuses.append($0) }
-    )
-
-    #expect(error?.isModelDownloadFailed == true)
+    await #expect(throws: TestModelError.failure) {
+      try await SpeechModelPreparation.ensureModelAvailable(
+        localeKey: "ja_jp",
+        isVerified: { _ in false },
+        markVerified: { markedLocales.append($0) },
+        installationRequest: {
+          { throw TestModelError.failure }
+        },
+        updateStatus: { statuses.append($0) }
+      )
+    }
     #expect(statuses == [.downloadingModel, nil])
     #expect(markedLocales.isEmpty)
   }
@@ -115,13 +110,6 @@ private enum TestModelError: Error {
   case failure
 }
 
-private extension VoiceInputEngineError {
-  var isModelDownloadFailed: Bool {
-    if case .modelDownloadFailed = self { return true }
-    return false
-  }
-}
-
 extension SpeechModelPreparationTests {
   @Test func cancelledCacheHitThrowsWithoutVerifyingOrReporting() async {
     let wait = SpeechPreparationSuspension<Bool>()
@@ -129,9 +117,17 @@ extension SpeechModelPreparationTests {
     let task = Task { @MainActor in
       _ = await wait.wait()
       do {
-        _ = try await SpeechModelPreparation.ensureModelAvailable(
-          localeKey: "ja_jp", isVerified: { _ in calls += 1; return true },
-          markVerified: { _ in calls += 1 }, installationRequest: { calls += 1; return nil },
+        try await SpeechModelPreparation.ensureModelAvailable(
+          localeKey: "ja_jp",
+          isVerified: { _ in
+            calls += 1
+            return true
+          },
+          markVerified: { _ in calls += 1 },
+          installationRequest: {
+            calls += 1
+            return nil
+          },
           updateStatus: { _ in calls += 1 }
         )
         Issue.record("Cancelled cache hit returned success")
@@ -154,7 +150,7 @@ extension SpeechModelPreparationTests {
     var statuses: [VoiceInputEngineStatus?] = []
     let task = Task { @MainActor in
       do {
-        _ = try await SpeechModelPreparation.ensureModelAvailable(
+        try await SpeechModelPreparation.ensureModelAvailable(
           localeKey: "ja_jp", isVerified: { _ in false }, markVerified: { _ in marks += 1 },
           installationRequest: {
             if !download {
