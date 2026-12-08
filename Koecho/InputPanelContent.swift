@@ -22,7 +22,6 @@ struct InputPanelContent: View {
   var onPromptFocused: () -> Void = {}
   var onAddReplacementRule: (ReplacementRule) -> Void = { _ in }
   var onTextChanged: (String) -> Void = { _ in }
-  var onTextCommitted: () -> Void = {}
   var onRefreshReplacementCandidates: () -> Void = {}
   var onTextViewCreated: (VoiceInputTextView) -> Void = { _ in }
   var onFocusTextEditor: () -> Void = {}
@@ -113,7 +112,6 @@ struct InputPanelContent: View {
         isAutoReplacementEnabled: appState.settings.replacement.isAutoReplacementEnabled,
         onRefreshReplacementCandidates: onRefreshReplacementCandidates,
         onTextChanged: onTextChanged,
-        onTextCommitted: onTextCommitted,
         onAddReplacementRule: { pattern in
           guard appState.inputPanel.isEditing else { return }
           appState.pendingReplacementPattern = pattern

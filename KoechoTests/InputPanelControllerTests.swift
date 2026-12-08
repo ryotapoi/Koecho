@@ -25,7 +25,7 @@ struct InputPanelControllerTests {
     var editor = VoiceInputTextEditor(
       text: "本文", isDisabled: false, replacementRules: [], isAutoReplacementEnabled: false,
       onRefreshReplacementCandidates: { editorUpdates += 1 }, onTextChanged: { _ in },
-      onTextCommitted: {}, onAddReplacementRule: { _ in }, onViewCreated: { editorTextView = $0 })
+      onAddReplacementRule: { _ in }, onViewCreated: { editorTextView = $0 })
     let host = NSHostingView(rootView: editor)
     host.frame = NSRect(x: 0, y: 0, width: 320, height: 180)
     host.layoutSubtreeIfNeeded()
@@ -58,7 +58,7 @@ struct InputPanelControllerTests {
     var editor = VoiceInputTextEditor(
       text: "", isDisabled: false, replacementRules: [], isAutoReplacementEnabled: false,
       onRefreshReplacementCandidates: {}, onTextChanged: { _ in },
-      onTextCommitted: {}, onAddReplacementRule: { _ in }, onViewCreated: { editorTextView = $0 })
+      onAddReplacementRule: { _ in }, onViewCreated: { editorTextView = $0 })
     let host = NSHostingView(rootView: editor)
     host.frame = NSRect(x: 0, y: 0, width: 320, height: 180)
     host.layoutSubtreeIfNeeded()

@@ -420,4 +420,111 @@ extension InputPanelControllerTests {
     #expect(Array(view.string.utf16) == expectedCodeUnits)
     #expect(Array(ctx.appState.inputText.utf16) == expectedCodeUnits)
   }
+
+  @Test(arguments: [true, false])
+  func keyboardEditAppliesAutomaticReplacementOnce(inserting: Bool) throws {
+    let ctx = makeController()
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.replacementRules = [
+      ReplacementRule(pattern: "hello", replacement: "hello!")
+    ]
+    let view = try makeReplacementEditor(in: ctx)
+    let original = inserting ? "hell" : "helxlo"
+    ctx.appState.setInputText(original)
+    view.replaceText(original, selecting: NSRange(location: inserting ? 4 : 3, length: inserting ? 0 : 1))
+
+    if inserting {
+      view.insertText("o", replacementRange: NSRange(location: NSNotFound, length: 0))
+    } else {
+      view.deleteBackward(nil)
+    }
+
+    #expect(view.string == "hello!")
+    #expect(ctx.appState.inputText == "hello!")
+  }
+
+  @Test func typedCandidateRemainsAvailableWithAutoReplacementOff() throws {
+    let ctx = makeController()
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = false
+    ctx.appState.settings.replacement.replacementRules = [
+      ReplacementRule(pattern: "hello", replacement: "bye")
+    ]
+    let view = try makeReplacementEditor(in: ctx)
+    view.insertText("hell", replacementRange: NSRange(location: 0, length: 0))
+    view.insertText("o", replacementRange: NSRange(location: 4, length: 0))
+
+    #expect(view.string == "hello")
+    #expect(ctx.appState.inputText == "hello")
+
+    let manager = try #require(view.layoutManager)
+    let container = try #require(view.textContainer)
+    manager.ensureLayout(for: container)
+    let glyph = manager.glyphRange(forCharacterRange: NSRange(location: 0, length: 1), actualCharacterRange: nil)
+    let rect = manager.boundingRect(forGlyphRange: glyph, in: container)
+    let point = view.convert(NSPoint(
+      x: rect.midX + view.textContainerOrigin.x, y: rect.midY + view.textContainerOrigin.y), to: nil)
+    let event = try #require(NSEvent.mouseEvent(
+      with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+      windowNumber: ctx.controller.panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    let menu = try #require(view.menu(for: event))
+    let replace = try #require(menu.items.first { $0.title == String(localized: "Replace This Occurrence") })
+    _ = NSApp.sendAction(try #require(replace.action), to: replace.target, from: replace)
+
+    #expect(view.string == "bye")
+    #expect(ctx.appState.inputText == "bye")
+  }
+
+  @Test(arguments: [true, false], [true, false])
+  func committingCompositionAppliesReplacementOnce(inserting: Bool, withSpeech: Bool) throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.replacementRules = [
+      ReplacementRule(pattern: "hello", replacement: "hello!"),
+      ReplacementRule(pattern: "音声", replacement: "音声?")
+    ]
+    let view = try makeReplacementEditor(in: ctx)
+    let marked = inserting ? "hell" : "hello"
+    view.setMarkedText(
+      marked, selectedRange: NSRange(location: marked.utf16.count, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    try #require(view.hasMarkedText())
+    if withSpeech {
+      engine.delegate?.voiceInput(didFinalize: "音声")
+    }
+    #expect(view.string == marked)
+    #expect(ctx.appState.inputText.isEmpty)
+
+    if inserting {
+      view.insertText("hello", replacementRange: NSRange(location: NSNotFound, length: 0))
+    } else {
+      view.unmarkText()
+    }
+
+    let expected = withSpeech ? "hello!音声?" : "hello!"
+    #expect(!view.hasMarkedText())
+    #expect(view.string == expected)
+    #expect(ctx.appState.inputText == expected)
+  }
+
+  @Test func speechFinalAppliesAutomaticReplacementOnce() throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.replacementRules = [
+      ReplacementRule(pattern: "音声", replacement: "音声?")
+    ]
+    let view = try makeReplacementEditor(in: ctx)
+
+    engine.delegate?.voiceInput(didFinalize: "音声")
+
+    #expect(view.string == "音声?")
+    #expect(ctx.appState.inputText == "音声?")
+  }
+
+  private func makeReplacementEditor(in ctx: TestContext) throws -> VoiceInputTextView {
+    try #require(ctx.appState.advanceInputPanel(.openWithHotkey(UUID())) != nil)
+    ctx.controller.panel.contentView?.layoutSubtreeIfNeeded()
+    return try #require(findVoiceInputTextView(in: ctx.controller))
+  }
 }

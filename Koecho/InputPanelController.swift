@@ -393,9 +393,6 @@ final class InputPanelController {
         onTextChanged: { [weak self] text in
           self?.handleTextChanged(text)
         },
-        onTextCommitted: { [weak self] in
-          self?.handleTextCommitted()
-        },
         onRefreshReplacementCandidates: { [weak self] in
           self?.replacementService.refreshCandidates()
         },
@@ -507,13 +504,15 @@ final class InputPanelController {
       guard let self, self.textView === view else { return }
       self.voiceCoordinator.insertSpeechAfterComposition()
     }
+    view.onUnchangedCompositionCommitted = { [weak self, weak view] in
+      guard let self, let view, self.textView === view else { return }
+      self.handleUnchangedCompositionCommit(in: view)
+    }
   }
 
-  private func handleTextCommitted() {
-    guard textView?.hasMarkedText() != true, appState.advanceInputPanel(.edit) != nil else { return }
-    if let textView {
-      appState.setInputText(textView.string)
-    }
+  private func handleUnchangedCompositionCommit(in view: VoiceInputTextView) {
+    guard !view.hasMarkedText(), appState.advanceInputPanel(.edit) != nil else { return }
+    appState.setInputText(view.string)
     replacementService.clearPreviews()
     replacementService.handleInput()
   }

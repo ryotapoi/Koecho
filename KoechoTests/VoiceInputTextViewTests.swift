@@ -162,20 +162,6 @@ struct VoiceInputTextViewTests {
     #expect(positions == [3])
   }
 
-  @Test func insertTextFiresOnTextCommitted() {
-    let textView = makeTextView()
-    textView.textContainer?.widthTracksTextView = true
-
-    var committed = false
-    textView.onTextCommitted = {
-      committed = true
-    }
-
-    textView.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
-
-    #expect(committed == true)
-  }
-
   @Test func commitMarkedTextKeepsJapaneseComposition() {
     let textView = makeTextView()
     textView.setMarkedText(

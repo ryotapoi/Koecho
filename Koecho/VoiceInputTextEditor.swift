@@ -9,7 +9,6 @@ struct VoiceInputTextEditor: NSViewRepresentable {
   var isAutoReplacementEnabled: Bool
   var onRefreshReplacementCandidates: () -> Void
   var onTextChanged: (String) -> Void
-  var onTextCommitted: () -> Void
   var onAddReplacementRule: (String) -> Void
   var onViewCreated: (VoiceInputTextView) -> Void
 
@@ -32,7 +31,6 @@ struct VoiceInputTextEditor: NSViewRepresentable {
     textView.isEditable = !isDisabled
 
     textView.onTextChanged = onTextChanged
-    textView.onTextCommitted = onTextCommitted
     textView.onAddReplacementRule = onAddReplacementRule
 
     context.coordinator.textView = textView
@@ -56,7 +54,6 @@ struct VoiceInputTextEditor: NSViewRepresentable {
     guard let textView = context.coordinator.textView else { return }
 
     textView.onTextChanged = onTextChanged
-    textView.onTextCommitted = onTextCommitted
     textView.onAddReplacementRule = onAddReplacementRule
 
     textView.synchronizeFromModel(text: text, isEditable: !isDisabled)

@@ -5,7 +5,7 @@ import KoechoPlatform
 final class VoiceInputTextView: NSTextView, TextViewOperating {
   var acceptsEdit: ((InputPanelState.Action) -> Bool)?
   var onTextChanged: ((String) -> Void)?
-  var onTextCommitted: (() -> Void)?
+  var onUnchangedCompositionCommitted: (() -> Void)?
   var onCompositionEnded: (() -> Void)?
   var onAddReplacementRule: ((String) -> Void)?
   var onCursorMoved: ((Int, Bool) -> Void)?
@@ -430,28 +430,25 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
     guard isEditable, acceptsEdit?(.markJapanese) != false else { return }
     resetCaretReplacementPreview()
-    let ended = editMarkedText {
+    editMarkedText {
       super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
     }
-    if ended, !isSuppressingCallbacks { onTextCommitted?() }
   }
 
   override func unmarkText() {
     resetCaretReplacementPreview()
-    let ended = editMarkedText {
+    editMarkedText {
       super.unmarkText()
       onDisplayTextChanged?()
     }
-    if ended, !isSuppressingCallbacks { onTextCommitted?() }
     refreshCaretReplacementPreview()
   }
 
   // AppKit can unmark text from inside an insertion or a marked-text update.
-  @discardableResult
-  private func editMarkedText(_ operation: () -> Void) -> Bool {
+  private func editMarkedText(_ operation: () -> Void) {
     guard markedTextEdit == nil, hasMarkedText() else {
       operation()
-      return false
+      return
     }
     markedTextEdit = .unchanged
     operation()
@@ -459,8 +456,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     markedTextEdit = nil
     let ended = !hasMarkedText()
     if ended { onCompositionEnded?() }
-    if didChange { onTextChanged?(string) }
-    return ended
+    if didChange {
+      onTextChanged?(string)
+    } else if ended, !isSuppressingCallbacks {
+      onUnchangedCompositionCommitted?()
+    }
   }
 
   private func drawCaretReplacementPreview() {
@@ -594,7 +594,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     editMarkedText {
       super.insertText(string, replacementRange: replacementRange)
     }
-    if !isSuppressingCallbacks, markedTextEdit == nil { onTextCommitted?() }
   }
 
   // MARK: - Cursor movement
