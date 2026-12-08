@@ -11,7 +11,7 @@ import Testing
 extension InputPanelControllerTests {
   @Test(arguments: [false, true])
   func cancelEntirePanelClosesWithoutRunningAutoScriptOrPasting(promptIsOpen: Bool) async throws {
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     let promptScript = Script(
       name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
     let autoScript = Script(name: "Uppercase", scriptPath: "tr a-z A-Z")
@@ -246,7 +246,7 @@ extension InputPanelControllerTests {
   }
 
   @Test func escapeWhilePromptCancelsPromptOnly() async throws {
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     let script = Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [script]
@@ -272,7 +272,7 @@ extension InputPanelControllerTests {
 
   @Test(arguments: [false, true])
   func promptedScriptSelectsTargetOnlyWhenPanelConfirms(runScript: Bool) async {
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     let script = Script(name: "Prompt", scriptPath: "tr a-z A-Z", shortcutKey: shortcut, requiresPrompt: true)
     let ctx = makeController()
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
@@ -300,7 +300,7 @@ extension InputPanelControllerTests {
   }
 
   @Test func cancelDuringScriptDiscardsResult() async throws {
-    let shortcut = ShortcutKey(modifiers: [.control], character: "s")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "s")!
     let script = Script(name: "Slow", scriptPath: "sleep 0.5 && echo done", shortcutKey: shortcut)
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [script]
@@ -325,7 +325,7 @@ extension InputPanelControllerTests {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let ctx = makeController(makeScriptRunner: { ScriptRunner(timeout: 20, killDelay: 0.2) })
-    let shortcut = ShortcutKey(modifiers: [.control], character: "s")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "s")!
     func script(_ name: String) -> Script {
       Script(name: name, scriptPath: "trap '' TERM; echo $$ > '\(directory.path)/\(name)'; while :; do :; done", shortcutKey: shortcut)
     }
@@ -435,7 +435,7 @@ extension InputPanelControllerTests {
     let ctx = makeController(makeEngine: { engine })
     let script = Script(
       id: UUID(), builtin: try #require(BuiltinScript(feature: .increaseIndent, indentationWidth: .two)),
-      shortcutKey: ShortcutKey(modifiers: [.control], character: "i"))
+      shortcutKey: ShortcutKey(modifiers: [.control], character: "i")!)
     ctx.appState.settings.script.scripts = [script]
     ctx.controller.showPanel()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
@@ -477,7 +477,7 @@ extension InputPanelControllerTests {
   @Test func manualScriptLocksEditorWithAnActiveJapaneseComposition() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let shortcut = ShortcutKey(modifiers: [.command, .shift], character: "c")
+    let shortcut = ShortcutKey(modifiers: [.command, .shift], character: "c")!
     let script = Script(name: "Uppercase", scriptPath: "tr a-z A-Z", shortcutKey: shortcut)
     ctx.appState.settings.script.scripts = [script]
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
@@ -528,7 +528,7 @@ extension InputPanelControllerTests {
   @Test func manualScriptWaitsForAnExistingRecognitionStop() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let shortcut = ShortcutKey(modifiers: [.command, .shift], character: "c")
+    let shortcut = ShortcutKey(modifiers: [.command, .shift], character: "c")!
     let script = Script(name: "Uppercase", scriptPath: "tr a-z A-Z", shortcutKey: shortcut)
     ctx.appState.settings.script.scripts = [script]
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
@@ -566,7 +566,7 @@ extension InputPanelControllerTests {
 
   @Test func manualResultIsInRealEditorBeforeFirstResumedFinalization() async throws {
     let ctx = makeController()
-    let key = ShortcutKey(modifiers: [.control], character: "s")
+    let key = ShortcutKey(modifiers: [.control], character: "s")!
     ctx.appState.settings.script.scripts = [Script(name: "Upper", scriptPath: "tr a-z A-Z", shortcutKey: key)]
     ctx.controller.showPanel()
     await Task.yield()
@@ -588,7 +588,7 @@ extension InputPanelControllerTests {
 
   @Test func cmdShiftShortcutExecutesScript() async throws {
     let scriptPath = try makeScript("echo 'cmd-shift output'")
-    let cmdShiftC = ShortcutKey(modifiers: [.command, .shift], character: "c")
+    let cmdShiftC = ShortcutKey(modifiers: [.command, .shift], character: "c")!
     let script = Script(name: "CmdShift", scriptPath: scriptPath, shortcutKey: cmdShiftC)
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [script]
@@ -604,7 +604,7 @@ extension InputPanelControllerTests {
   }
 
   @Test func manualUndoRestoresEditorAndRecordsOnlyConfirmedResult() async throws {
-    let shortcut = ShortcutKey(modifiers: [.control], character: "u")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "u")!
     let script = Script(name: "Upper", scriptPath: "tr a-z A-Z", shortcutKey: shortcut)
     let paster = MockPaster()
     let ctx = makeController(paster: paster)
@@ -634,8 +634,8 @@ extension InputPanelControllerTests {
   }
 
   @Test func modifierMismatchDoesNotExecuteScript() {
-    let cmdC = ShortcutKey(modifiers: [.command], character: "c")
-    let cmdShiftC = ShortcutKey(modifiers: [.command, .shift], character: "c")
+    let cmdC = ShortcutKey(modifiers: [.command], character: "c")!
+    let cmdShiftC = ShortcutKey(modifiers: [.command, .shift], character: "c")!
     let script = Script(name: "CmdC", scriptPath: "/bin/echo", shortcutKey: cmdC)
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [script]
@@ -982,7 +982,7 @@ extension InputPanelControllerTests {
 
   @Test func autoRunShortcutPriority() {
     let ctx = makeController()
-    let ctrlA = ShortcutKey(modifiers: [.control], character: "a")
+    let ctrlA = ShortcutKey(modifiers: [.control], character: "a")!
     ctx.appState.settings.script.autoRunShortcutKey = ctrlA
     ctx.appState.settings.voiceInput.voiceInputShortcutKey = ctrlA
     ctx.appState.settings.replacement.replacementShortcutKey = ctrlA
@@ -1005,7 +1005,7 @@ extension InputPanelControllerTests {
 
   @Test func replacementAndScriptTakePriorityOverVoiceShortcut() async throws {
     let ctx = makeController()
-    let key = ShortcutKey(modifiers: [.control], character: "v")
+    let key = ShortcutKey(modifiers: [.control], character: "v")!
     ctx.appState.settings.voiceInput.voiceInputShortcutKey = key
     ctx.appState.settings.replacement.replacementShortcutKey = key
     ctx.appState.settings.replacement.addReplacementRule(

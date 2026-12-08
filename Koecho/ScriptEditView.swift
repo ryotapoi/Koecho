@@ -241,7 +241,7 @@ private struct ScriptIconGroup: View {
   @Previewable @State var script = Script(
     name: "Format Text",
     scriptPath: "'/usr/local/bin/format.sh' --mode=markdown",
-    shortcutKey: ShortcutKey(modifiers: [.control], character: "f")
+    shortcutKey: ShortcutKey(modifiers: [.control], character: "f")!
   )
   ScriptEditView(script: $script)
     .frame(width: 500, height: 480)

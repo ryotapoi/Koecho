@@ -28,30 +28,43 @@ public enum Modifier: String, Codable, Comparable, Sendable {
 }
 
 public struct ShortcutKey: Codable, Equatable, Hashable, Sendable {
-  public var modifiers: Set<Modifier>
-  public var character: String
+  public let modifiers: Set<Modifier>
+  public let character: String
 
-  public init(modifiers: Set<Modifier>, character: String) {
+  public init?(modifiers: Set<Modifier>, character: String) {
+    let character = character.lowercased()
+    guard let scalar = character.unicodeScalars.first,
+      character.unicodeScalars.count == 1,
+      (0x21...0x7E).contains(scalar.value),
+      !modifiers.isDisjoint(with: [.control, .command, .option])
+    else { return nil }
+
     self.modifiers = modifiers
-    self.character = character.lowercased()
+    self.character = character
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case modifiers, character
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let modifiers = try container.decode(Set<Modifier>.self, forKey: .modifiers)
+    let character = try container.decode(String.self, forKey: .character)
+    guard let shortcut = Self(modifiers: modifiers, character: character) else {
+      throw DecodingError.dataCorrupted(
+        .init(
+          codingPath: decoder.codingPath,
+          debugDescription:
+            "A shortcut requires one printable ASCII character and Control, Command, or Option"
+        ))
+    }
+    self = shortcut
   }
 
   public var displayName: String {
     let syms = modifiers.sorted().map(\.symbol).joined()
     return "\(syms)\(character.uppercased())"
-  }
-
-  /// Validate that the character is a printable ASCII character (0x21-0x7E).
-  public static func isPrintableASCII(_ character: String) -> Bool {
-    guard let scalar = character.unicodeScalars.first,
-      character.unicodeScalars.count == 1
-    else { return false }
-    return scalar.value >= 0x21 && scalar.value <= 0x7E
-  }
-
-  /// Validate that modifiers include at least one of Ctrl/Cmd/Option (Shift alone is not enough).
-  public static func hasRequiredModifier(_ modifiers: Set<Modifier>) -> Bool {
-    !modifiers.intersection([.control, .command, .option]).isEmpty
   }
 
   static func decodeOptional(from data: Data?) throws -> ShortcutKey? {

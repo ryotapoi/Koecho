@@ -135,7 +135,7 @@ struct AppStartupSettingsTests {
     let shortcutData = try #require(hosted.data(forKey: "voiceInputShortcut"))
     #expect(
       try JSONDecoder().decode(ShortcutKey.self, from: shortcutData)
-        == ShortcutKey(modifiers: [.control], character: "v"))
+        == ShortcutKey(modifiers: [.control], character: "v")!)
 
     state.settings.script.scriptTimeout = 17
     state.settings.voiceInput.isVoiceInputEnabled = false

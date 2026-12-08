@@ -47,9 +47,9 @@ import Testing
 
   @Test func requiredModifiersRecordLowercasedPrintableASCII() {
     let cases: [(Set<Modifier>, ShortcutKey)] = [
-      ([.control], ShortcutKey(modifiers: [.control], character: "r")),
-      ([.command, .shift], ShortcutKey(modifiers: [.command, .shift], character: "c")),
-      ([.option], ShortcutKey(modifiers: [.option], character: "1")),
+      ([.control], ShortcutKey(modifiers: [.control], character: "r")!),
+      ([.command, .shift], ShortcutKey(modifiers: [.command, .shift], character: "c")!),
+      ([.option], ShortcutKey(modifiers: [.option], character: "1")!),
     ]
 
     for (modifiers, expectedShortcut) in cases {

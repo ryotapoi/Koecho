@@ -6,7 +6,7 @@ import KoechoCore
 struct ScriptTests {
   @Test func customSettersPreserveOtherValues() {
     let id = UUID()
-    let shortcutKey = ShortcutKey(modifiers: [.control], character: "s")
+    let shortcutKey = ShortcutKey(modifiers: [.control], character: "s")!
 
     var script = Script(
       id: id,
@@ -39,7 +39,7 @@ struct ScriptTests {
       id: id,
       name: "Custom",
       scriptPath: "/bin/custom",
-      shortcutKey: ShortcutKey(modifiers: [.control], character: "c"),
+      shortcutKey: ShortcutKey(modifiers: [.control], character: "c")!,
       requiresPrompt: true
     )
 
@@ -57,7 +57,7 @@ struct ScriptTests {
     let script = Script(
       id: id,
       builtin: BuiltinScript(feature: .increaseIndent, indentationWidth: .four)!,
-      shortcutKey: ShortcutKey(modifiers: [.option], character: "i")
+      shortcutKey: ShortcutKey(modifiers: [.option], character: "i")!
     )
 
     let object = try encodedObject(for: script)

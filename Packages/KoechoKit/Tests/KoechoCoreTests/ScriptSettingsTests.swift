@@ -78,7 +78,8 @@ struct ScriptSettingsTests {
 
     #expect(first.scripts == Script.defaultBuiltins)
     #expect(reloaded.scripts == Script.defaultBuiltins)
-    #expect(reloaded.scripts.map(\.builtin?.feature) == [.decreaseIndent, .increaseIndent, .blockQuote])
+    #expect(
+      reloaded.scripts.map(\.builtin?.feature) == [.decreaseIndent, .increaseIndent, .blockQuote])
     #expect(reloaded.scripts.map(\.builtin?.indentationWidth) == [.two, .two, nil])
   }
 
@@ -102,7 +103,7 @@ struct ScriptSettingsTests {
         "id": "\(id.uuidString)",
         "name": "Legacy",
         "scriptPath": "/usr/local/bin/legacy --flag",
-        "shortcutKey": { "modifiers": ["control"], "character": "l" },
+        "shortcutKey": { "modifiers": ["control"], "character": "L" },
         "requiresPrompt": true
       }]
       """
@@ -115,7 +116,7 @@ struct ScriptSettingsTests {
     #expect(migrated.id == id)
     #expect(migrated.name == "Legacy")
     #expect(migrated.scriptPath == "/usr/local/bin/legacy --flag")
-    #expect(migrated.shortcutKey == ShortcutKey(modifiers: [.control], character: "l"))
+    #expect(migrated.shortcutKey == ShortcutKey(modifiers: [.control], character: "l")!)
     #expect(migrated.requiresPrompt)
     #expect(Array(settings.scripts.dropFirst()) == Script.defaultBuiltins)
 
@@ -131,7 +132,7 @@ struct ScriptSettingsTests {
     builtin.name = "Edited"
     builtin.scriptPath = "/tmp/edited"
     builtin.requiresPrompt = true
-    builtin.shortcutKey = ShortcutKey(modifiers: [.control], character: "d")
+    builtin.shortcutKey = ShortcutKey(modifiers: [.control], character: "d")!
     settings.scripts = [builtin]
 
     let reloaded = ScriptSettings(defaults: defaults)
@@ -142,7 +143,7 @@ struct ScriptSettingsTests {
     #expect(decoded.name == "Decrease Indent")
     #expect(decoded.scriptPath.isEmpty)
     #expect(!decoded.requiresPrompt)
-    #expect(decoded.shortcutKey == ShortcutKey(modifiers: [.control], character: "d"))
+    #expect(decoded.shortcutKey == ShortcutKey(modifiers: [.control], character: "d")!)
   }
 
   @Test func persistsScriptWithAllFields() {
@@ -150,7 +151,7 @@ struct ScriptSettingsTests {
     let script = Script(
       name: "Test Script",
       scriptPath: "/usr/local/bin/test.sh",
-      shortcutKey: ShortcutKey(modifiers: [.control], character: "1"),
+      shortcutKey: ShortcutKey(modifiers: [.control], character: "1")!,
       requiresPrompt: true
     )
 
@@ -163,7 +164,7 @@ struct ScriptSettingsTests {
     #expect(loaded.id == script.id)
     #expect(loaded.name == "Test Script")
     #expect(loaded.scriptPath == "/usr/local/bin/test.sh")
-    #expect(loaded.shortcutKey == ShortcutKey(modifiers: [.control], character: "1"))
+    #expect(loaded.shortcutKey == ShortcutKey(modifiers: [.control], character: "1")!)
     #expect(loaded.requiresPrompt == true)
   }
 
@@ -188,6 +189,30 @@ struct ScriptSettingsTests {
     #expect(reloaded.isScriptsProtected)
     #expect(reloaded.scripts.isEmpty)
     #expect(defaults.object(forKey: "scripts") as? Data == original)
+  }
+
+  @Test func invalidScriptShortcutProtectsTheSavedList() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let json = """
+      [{
+        "id": "\(UUID().uuidString)",
+        "name": "Script",
+        "scriptPath": "cat",
+        "requiresPrompt": false,
+        "shortcutKey": { "modifiers": ["shift"], "character": "D" }
+      }]
+      """
+    let original = Data(json.utf8)
+    defaults.set(original, forKey: "scripts")
+
+    let settings = Settings(defaults: defaults)
+    #expect(settings.loadFailures == [.scripts])
+    #expect(settings.script.isScriptsProtected)
+    #expect(settings.script.scripts.isEmpty)
+    settings.script.addScript(Script(name: "Ignored", scriptPath: "cat"))
+    #expect(defaults.data(forKey: "scripts") == original)
   }
 
   @Test func resetScriptsDiscardsProtectedDataAndPreventsBuiltinReregistration() throws {
@@ -263,7 +288,7 @@ struct ScriptSettingsTests {
     let builtin = Script(
       id: UUID(),
       builtin: BuiltinScript(feature: .decreaseIndent, indentationWidth: .two)!,
-      shortcutKey: ShortcutKey(modifiers: [.control], character: "d")
+      shortcutKey: ShortcutKey(modifiers: [.control], character: "d")!
     )
     let duplicate = Script(
       id: UUID(),
@@ -300,7 +325,7 @@ struct ScriptSettingsTests {
     let settings = ScriptSettings(defaults: defaults)
     var deleted = settings.scripts[0]
     deleted.display = .init(name: "Previous", symbolName: "star")
-    deleted.shortcutKey = ShortcutKey(modifiers: [.control], character: "d")
+    deleted.shortcutKey = ShortcutKey(modifiers: [.control], character: "d")!
     settings.updateScript(deleted)
 
     settings.deleteScript(id: deleted.id)
@@ -324,13 +349,13 @@ struct ScriptSettingsTests {
     let script = Script(
       id: UUID(),
       builtin: BuiltinScript(feature: .increaseIndent, indentationWidth: .four)!,
-      shortcutKey: ShortcutKey(modifiers: [.option], character: "i")
+      shortcutKey: ShortcutKey(modifiers: [.option], character: "i")!
     )
 
     settings.addScript(script)
     var edited = script
     edited.display = .init(name: "More indent", symbolName: "star")
-    edited.shortcutKey = ShortcutKey(modifiers: [.control], character: "m")
+    edited.shortcutKey = ShortcutKey(modifiers: [.control], character: "m")!
     settings.updateScript(edited)
 
     let reloaded = ScriptSettings(defaults: defaults)
@@ -497,7 +522,7 @@ struct ScriptSettingsTests {
 
   @Test func autoRunShortcutKeyPersistence() {
     let defaults = makeDefaults()
-    let shortcut = ShortcutKey(modifiers: [.control, .shift], character: "a")
+    let shortcut = ShortcutKey(modifiers: [.control, .shift], character: "a")!
 
     let settings = ScriptSettings(defaults: defaults)
     settings.autoRunShortcutKey = shortcut
@@ -510,7 +535,7 @@ struct ScriptSettingsTests {
     let defaults = makeDefaults()
 
     let settings = ScriptSettings(defaults: defaults)
-    settings.autoRunShortcutKey = ShortcutKey(modifiers: [.control], character: "a")
+    settings.autoRunShortcutKey = ShortcutKey(modifiers: [.control], character: "a")!
     settings.autoRunShortcutKey = nil
 
     let reloaded = ScriptSettings(defaults: defaults)
@@ -526,13 +551,18 @@ struct ScriptSettingsTests {
     #expect(settings.autoRunShortcutKey == nil)
   }
 
-  @Test func corruptAutoRunShortcutDataFallsBackToNil() {
-    let defaults = makeDefaults()
-    defaults.set(Data("invalid json".utf8), forKey: "autoRunShortcut")
+  @Test(arguments: ["invalid json", #"{"modifiers":["shift"],"character":"A"}"#])
+  func corruptAutoRunShortcutDataFallsBackToNil(_ json: String) throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(Data(json.utf8), forKey: "autoRunShortcut")
 
     let settings = ScriptSettings(defaults: defaults)
 
     #expect(settings.autoRunShortcutKey == nil)
+    #expect(settings.loadFailures == [.autoRunShortcut])
+    #expect(defaults.data(forKey: "autoRunShortcut") == Data())
   }
 
   @Test func clampsPersistedScriptTimeout() {

@@ -4,14 +4,14 @@ import os
 
 @MainActor @Observable
 public final class ReplacementSettings {
-  static let defaultReplacementShortcutKey = ShortcutKey(modifiers: [.command], character: "r")
+  static let defaultReplacementShortcutKey = ShortcutKey(modifiers: [.command], character: "r")!
 
-  static let defaultReplacementAllShortcutKey = ShortcutKey(modifiers: [.command, .shift], character: "r")
+  static let defaultReplacementAllShortcutKey = ShortcutKey(modifiers: [.command, .shift], character: "r")!
 
-  static let defaultNextReplacementCandidateShortcutKey = ShortcutKey(modifiers: [.command], character: "g")
+  static let defaultNextReplacementCandidateShortcutKey = ShortcutKey(modifiers: [.command], character: "g")!
 
   static let defaultPreviousReplacementCandidateShortcutKey = ShortcutKey(
-    modifiers: [.command, .shift], character: "g")
+    modifiers: [.command, .shift], character: "g")!
 
   private let defaults: UserDefaults
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "ReplacementSettings")

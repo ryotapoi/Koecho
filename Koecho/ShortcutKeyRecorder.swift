@@ -14,13 +14,12 @@ nonisolated enum ShortcutKeyRecorderEventDecision: Equatable {
     modifiers: Set<Modifier>
   ) -> Self {
     guard keyCode != 53 else { return .cancel }
-    guard let characters = characters?.lowercased(),
-      ShortcutKey.isPrintableASCII(characters),
-      ShortcutKey.hasRequiredModifier(modifiers)
+    guard let characters,
+      let shortcut = ShortcutKey(modifiers: modifiers, character: characters)
     else {
       return .ignore
     }
-    return .record(ShortcutKey(modifiers: modifiers, character: characters))
+    return .record(shortcut)
   }
 }
 

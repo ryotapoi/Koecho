@@ -137,7 +137,7 @@ extension InputPanelControllerTests {
   func confirmWithoutAutoRunUsesBodySpeechAfterClosingPrompt(previewInBody: Bool) async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     let script = Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
     ctx.appState.settings.script.scripts = [script]
     ctx.appState.settings.script.autoRunScriptId = nil
@@ -178,7 +178,7 @@ extension InputPanelControllerTests {
   ) async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     let script = Script(
       name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
     ctx.appState.settings.script.scripts = [script]
@@ -226,7 +226,7 @@ extension InputPanelControllerTests {
   @Test func bodySpeechFinishesInPlaceAfterOpeningPrompt() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     let script = Script(
       name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
     ctx.appState.settings.script.scripts = [script]
@@ -403,7 +403,7 @@ extension InputPanelControllerTests {
   {
     let engine = MockRestartableVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     ctx.appState.settings.script.scripts = [
       Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
     ]
@@ -756,8 +756,8 @@ extension InputPanelControllerTests {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
     let voice = ctx.appState.settings.voiceInput
-    let voiceKey = ShortcutKey(modifiers: [.control], character: "v")
-    let scriptKey = ShortcutKey(modifiers: [.control], character: "p")
+    let voiceKey = ShortcutKey(modifiers: [.control], character: "v")!
+    let scriptKey = ShortcutKey(modifiers: [.control], character: "p")!
     let script = Script(name: "Prompt", scriptPath: "cat", shortcutKey: scriptKey, requiresPrompt: true)
     voice.isVoiceInputEnabled = true
     voice.voiceInputShortcutKey = voiceKey
@@ -806,9 +806,9 @@ extension InputPanelControllerTests {
     let voice = ctx.appState.settings.voiceInput
     let replacement = ctx.appState.settings.replacement
     let scripts = ctx.appState.settings.script
-    let voiceKey = ShortcutKey(modifiers: [.control], character: "v")
-    let cycleKey = ShortcutKey(modifiers: [.control], character: "a")
-    let manualKey = ShortcutKey(modifiers: [.control], character: "p")
+    let voiceKey = ShortcutKey(modifiers: [.control], character: "v")!
+    let cycleKey = ShortcutKey(modifiers: [.control], character: "a")!
+    let manualKey = ShortcutKey(modifiers: [.control], character: "p")!
     voice.isVoiceInputEnabled = true
     voice.voiceInputShortcutKey = voiceKey
     replacement.isAutoReplacementEnabled = false
@@ -848,8 +848,8 @@ extension InputPanelControllerTests {
     view.insertText("!", replacementRange: NSRange(location: NSNotFound, length: 0))
     #expect(view.string == "hello")
 
-    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "r")) == true)
-    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "r")) == true)
+    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "r")!) == true)
+    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "r")!) == true)
     #expect(view.string == "hello")
 
     #expect(panel.onShortcutKey?(voiceKey) == true)
@@ -959,7 +959,7 @@ extension InputPanelControllerTests {
   @Test func escapeWithPromptDuringSpeechStopCancelsConfirmation() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")!
     let script = Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
     ctx.appState.settings.script.scripts = [script]
     ctx.appState.settings.script.autoRunScriptId = nil
@@ -1693,7 +1693,7 @@ extension InputPanelControllerTests {
     let reader = MockSelectedTextReader()
     reader.resultToReturn = SelectedTextResult(text: "draft")
     let ctx = makeController(selectedTextReader: reader)
-    let shortcut = ShortcutKey(modifiers: [.control], character: "s")
+    let shortcut = ShortcutKey(modifiers: [.control], character: "s")!
     let command = switch manualRetry {
     case .failure: "exit 7"
     case .unchanged: "cat"

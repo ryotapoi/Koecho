@@ -14,15 +14,15 @@ struct ReplacementSettingsTests {
     let suite = "test-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    let local = ShortcutKey(modifiers: [.command], character: "x")
+    let local = ShortcutKey(modifiers: [.command], character: "x")!
     let savedLocal = try ShortcutKey.encodeOptional(local)
     defaults.set(savedLocal, forKey: "replacementShortcut")
     let settings = ReplacementSettings(defaults: defaults)
     #expect(settings.replacementShortcutKey == local)
     let persistedLocal = try #require(defaults.data(forKey: "replacementShortcut"))
     #expect(try JSONDecoder().decode(ShortcutKey.self, from: persistedLocal) == local)
-    #expect(settings.replacementAllShortcutKey == ShortcutKey(modifiers: [.command, .shift], character: "r"))
-    let all = ShortcutKey(modifiers: [.control], character: "g")
+    #expect(settings.replacementAllShortcutKey == ShortcutKey(modifiers: [.command, .shift], character: "r")!)
+    let all = ShortcutKey(modifiers: [.control], character: "g")!
     settings.replacementAllShortcutKey = all
     #expect(ReplacementSettings(defaults: defaults).replacementAllShortcutKey == all)
     settings.replacementShortcutKey = nil
@@ -44,9 +44,29 @@ struct ReplacementSettingsTests {
     if isData { defaults.set(Data("invalid json".utf8), forKey: "replacementAllShortcut") }
     else { defaults.set("invalid type", forKey: "replacementAllShortcut") }
     let settings = ReplacementSettings(defaults: defaults)
-    #expect(settings.replacementAllShortcutKey == ShortcutKey(modifiers: [.command, .shift], character: "r"))
+    #expect(settings.replacementAllShortcutKey == ShortcutKey(modifiers: [.command, .shift], character: "r")!)
     #expect(settings.loadFailures == [.replacementAllShortcut])
     #expect(ReplacementSettings(defaults: defaults).loadFailures.isEmpty)
+  }
+
+  @Test func invalidShortcutValuesReportFailuresAndRestoreDefaults() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let multipleCharacters = Data(#"{"modifiers":["command"],"character":"AB"}"#.utf8)
+    let shiftOnly = Data(#"{"modifiers":["shift"],"character":"G"}"#.utf8)
+    defaults.set(multipleCharacters, forKey: "replacementShortcut")
+    defaults.set(shiftOnly, forKey: "previousReplacementCandidateShortcut")
+
+    let settings = Settings(defaults: defaults)
+    #expect(settings.loadFailures == [.replacementShortcut, .previousReplacementCandidateShortcut])
+    #expect(settings.replacement.replacementShortcutKey?.displayName == "⌘R")
+    #expect(settings.replacement.previousReplacementCandidateShortcutKey?.displayName == "⇧⌘G")
+
+    let reloaded = Settings(defaults: defaults)
+    #expect(reloaded.loadFailures.isEmpty)
+    #expect(reloaded.replacement.replacementShortcutKey?.displayName == "⌘R")
+    #expect(reloaded.replacement.previousReplacementCandidateShortcutKey?.displayName == "⇧⌘G")
   }
 
   @Test func defaultReplacementRulesEmpty() {
@@ -59,11 +79,11 @@ struct ReplacementSettingsTests {
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = ReplacementSettings(defaults: defaults)
-    #expect(settings.nextReplacementCandidateShortcutKey == ShortcutKey(modifiers: [.command], character: "g"))
+    #expect(settings.nextReplacementCandidateShortcutKey == ShortcutKey(modifiers: [.command], character: "g")!)
     #expect(settings.previousReplacementCandidateShortcutKey ==
-      ShortcutKey(modifiers: [.command, .shift], character: "g"))
-    let customNext = ShortcutKey(modifiers: [.control], character: "j")
-    let customPrevious = ShortcutKey(modifiers: [.control], character: "k")
+      ShortcutKey(modifiers: [.command, .shift], character: "g")!)
+    let customNext = ShortcutKey(modifiers: [.control], character: "j")!
+    let customPrevious = ShortcutKey(modifiers: [.control], character: "k")!
     settings.nextReplacementCandidateShortcutKey = customNext
     settings.previousReplacementCandidateShortcutKey = customPrevious
     let reloaded = ReplacementSettings(defaults: defaults)
@@ -87,9 +107,9 @@ struct ReplacementSettingsTests {
     defaults.set(Data("invalid json".utf8), forKey: "nextReplacementCandidateShortcut")
     defaults.set("invalid type", forKey: "previousReplacementCandidateShortcut")
     let settings = ReplacementSettings(defaults: defaults)
-    #expect(settings.nextReplacementCandidateShortcutKey == ShortcutKey(modifiers: [.command], character: "g"))
+    #expect(settings.nextReplacementCandidateShortcutKey == ShortcutKey(modifiers: [.command], character: "g")!)
     #expect(settings.previousReplacementCandidateShortcutKey ==
-      ShortcutKey(modifiers: [.command, .shift], character: "g"))
+      ShortcutKey(modifiers: [.command, .shift], character: "g")!)
     #expect(settings.loadFailures == [.nextReplacementCandidateShortcut, .previousReplacementCandidateShortcut])
     #expect(ReplacementSettings(defaults: defaults).loadFailures.isEmpty)
   }
@@ -239,7 +259,7 @@ struct ReplacementSettingsTests {
 
     let settings = ReplacementSettings(defaults: defaults)
 
-    #expect(settings.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "r"))
+    #expect(settings.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "r")!)
     #expect(!settings.isAutoReplacementEnabled)
     #expect(settings.loadFailures == [.replacementShortcut, .isAutoReplacementEnabled])
 
@@ -253,8 +273,8 @@ struct ReplacementSettingsTests {
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = ReplacementSettings(defaults: defaults)
-    #expect(settings.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "r"))
-    #expect(settings.replacementAllShortcutKey == ShortcutKey(modifiers: [.command, .shift], character: "r"))
+    #expect(settings.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "r")!)
+    #expect(settings.replacementAllShortcutKey == ShortcutKey(modifiers: [.command, .shift], character: "r")!)
     let reloaded = ReplacementSettings(defaults: defaults)
     #expect(reloaded.replacementShortcutKey == settings.replacementShortcutKey)
     #expect(reloaded.replacementAllShortcutKey == settings.replacementAllShortcutKey)
@@ -271,8 +291,8 @@ struct ReplacementSettingsTests {
     let suite = "test-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    let local = ShortcutKey(modifiers: [.control], character: "r")
-    let all = ShortcutKey(modifiers: [.control, .shift], character: "r")
+    let local = ShortcutKey(modifiers: [.control], character: "r")!
+    let all = ShortcutKey(modifiers: [.control, .shift], character: "r")!
     defaults.set(Data(localJSON.utf8), forKey: "replacementShortcut")
     defaults.set(Data(allJSON.utf8), forKey: "replacementAllShortcut")
 
@@ -305,7 +325,7 @@ struct ReplacementSettingsTests {
 
     let settings = ReplacementSettings(defaults: defaults)
 
-    #expect(settings.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "r"))
+    #expect(settings.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "r")!)
   }
 
   @Test func defaultAutoReplacementDisabledWhenUnset() {
@@ -337,10 +357,10 @@ struct ReplacementSettingsTests {
     let defaults = makeDefaults()
 
     let settings = ReplacementSettings(defaults: defaults)
-    settings.replacementShortcutKey = ShortcutKey(modifiers: [.command], character: "x")
+    settings.replacementShortcutKey = ShortcutKey(modifiers: [.command], character: "x")!
 
     let reloaded = ReplacementSettings(defaults: defaults)
-    #expect(reloaded.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "x"))
+    #expect(reloaded.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "x")!)
   }
 
   @Test func persistsNilReplacementShortcutKey() {

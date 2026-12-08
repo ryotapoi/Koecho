@@ -37,19 +37,13 @@ final class InputPanel: NSPanel {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    guard let characters = event.charactersIgnoringModifiers?.lowercased(),
-      !characters.isEmpty,
-      ShortcutKey.isPrintableASCII(characters)
+    guard let characters = event.charactersIgnoringModifiers,
+      let shortcut = ShortcutKey(
+        modifiers: ShortcutKey.modifiers(from: event.modifierFlags), character: characters)
     else {
       return super.performKeyEquivalent(with: event)
     }
 
-    let mods = ShortcutKey.modifiers(from: event.modifierFlags)
-    guard ShortcutKey.hasRequiredModifier(mods) else {
-      return super.performKeyEquivalent(with: event)
-    }
-
-    let shortcut = ShortcutKey(modifiers: mods, character: characters)
     if onShortcutKey?(shortcut) == true { return true }
     return super.performKeyEquivalent(with: event)
   }

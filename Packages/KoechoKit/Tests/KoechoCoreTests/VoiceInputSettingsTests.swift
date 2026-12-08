@@ -14,7 +14,7 @@ struct VoiceInputSettingsTests {
     let suiteName = "test-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
-    let key = ShortcutKey(modifiers: [.control], character: "v")
+    let key = ShortcutKey(modifiers: [.control], character: "v")!
     let settings = VoiceInputSettings(defaults: defaults)
     #expect(settings.voiceInputShortcutKey == key)
     #expect(VoiceInputSettings(defaults: defaults).voiceInputShortcutKey == key)
@@ -26,10 +26,24 @@ struct VoiceInputSettingsTests {
     let suiteName = "test-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
-    let key = ShortcutKey(modifiers: [.option], character: "s")
+    let key = ShortcutKey(modifiers: [.option], character: "s")!
     defaults.set(try ShortcutKey.encodeOptional(key), forKey: "voiceInputShortcut")
     #expect(VoiceInputSettings(defaults: defaults).voiceInputShortcutKey == key)
     #expect(VoiceInputSettings(defaults: defaults).voiceInputShortcutKey == key)
+  }
+
+  @Test func savedUppercaseVoiceShortcutMatchesCanonicalKey() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let data = Data(#"{"modifiers":["option","shift"],"character":"S"}"#.utf8)
+    defaults.set(data, forKey: "voiceInputShortcut")
+
+    let settings = VoiceInputSettings(defaults: defaults)
+    let shortcut = try #require(settings.voiceInputShortcutKey)
+    #expect(shortcut.character == "s")
+    #expect(shortcut.modifiers == [.option, .shift])
+    #expect(settings.loadFailures.isEmpty)
   }
 
   @Test func savedUnassignedVoiceShortcutIsPreserved() {
@@ -41,15 +55,17 @@ struct VoiceInputSettingsTests {
     #expect(VoiceInputSettings(defaults: defaults).voiceInputShortcutKey == nil)
   }
 
-  @Test(arguments: [false, true])
-  func malformedVoiceShortcutIsReportedAndReset(usingInvalidType: Bool) {
+  @Test(arguments: [
+    Data("invalid".utf8), Data(#"{"modifiers":["option"],"character":"SS"}"#.utf8), nil,
+  ])
+  func malformedVoiceShortcutIsReportedAndReset(_ invalidData: Data?) {
     let suiteName = "test-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
-    if usingInvalidType {
-      defaults.set("invalid", forKey: "voiceInputShortcut")
+    if let invalidData {
+      defaults.set(invalidData, forKey: "voiceInputShortcut")
     } else {
-      defaults.set(Data("invalid".utf8), forKey: "voiceInputShortcut")
+      defaults.set("invalid", forKey: "voiceInputShortcut")
     }
     let settings = Settings(defaults: defaults)
     #expect(settings.voiceInput.voiceInputShortcutKey == nil)
@@ -64,7 +80,7 @@ struct VoiceInputSettingsTests {
     let settings = VoiceInputSettings(defaults: defaults)
     #expect(settings.nextLanguageShortcutKey == nil)
     #expect(defaults.data(forKey: "nextLanguageShortcut") == Data())
-    let key = ShortcutKey(modifiers: [.control], character: "l")
+    let key = ShortcutKey(modifiers: [.control], character: "l")!
     settings.nextLanguageShortcutKey = key
     #expect(VoiceInputSettings(defaults: defaults).nextLanguageShortcutKey == key)
     settings.nextLanguageShortcutKey = nil

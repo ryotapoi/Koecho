@@ -8,14 +8,14 @@ struct ShortcutKeyTests {
   // MARK: - displayName
 
   @Test func displayNameAllModifiers() {
-    let shortcut = ShortcutKey(modifiers: [.command, .shift, .option, .control], character: "a")
+    let shortcut = ShortcutKey(modifiers: [.command, .shift, .option, .control], character: "a")!
     #expect(shortcut.displayName == "⌃⌥⇧⌘A")
   }
 
   // MARK: - Character normalization
 
   @Test func characterNormalizedToLowercase() {
-    let shortcut = ShortcutKey(modifiers: [.command], character: "C")
+    let shortcut = ShortcutKey(modifiers: [.command], character: "C")!
     #expect(shortcut.character == "c")
     #expect(shortcut.displayName == "⌘C")
   }
@@ -23,10 +23,14 @@ struct ShortcutKeyTests {
   // MARK: - Optional persistence data
 
   @Test func optionalPersistenceDataRoundTrip() throws {
-    let original = ShortcutKey(modifiers: [.command, .shift], character: "c")
+    let original = ShortcutKey(modifiers: [.command, .shift], character: "c")!
 
     let data = try ShortcutKey.encodeOptional(original)
 
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(fields["character"] as? String == "c")
+    let modifiers = try #require(fields["modifiers"] as? [String])
+    #expect(Set(modifiers) == ["command", "shift"])
     #expect(try ShortcutKey.decodeOptional(from: data) == original)
   }
 
@@ -44,29 +48,25 @@ struct ShortcutKeyTests {
     }
   }
 
-  // MARK: - isPrintableASCII
-
   @Test func printableASCIIValidation() {
     for character in ["a", "z", "A", "1", "0", "-", "!", "~"] {
-      #expect(ShortcutKey.isPrintableASCII(character))
+      #expect(ShortcutKey(modifiers: [.command], character: character) != nil)
     }
-    for character in [" ", "\u{00}", "\u{1F}", "\u{7F}", "あ", "\u{F700}", "", "ab"] {
-      #expect(!ShortcutKey.isPrintableASCII(character))
+    for character in [" ", "\u{00}", "\u{1F}", "\u{7F}", "あ", "\u{F700}", "", "ab", "a\u{301}"] {
+      #expect(ShortcutKey(modifiers: [.command], character: character) == nil)
     }
   }
-
-  // MARK: - hasRequiredModifier
 
   @Test func requiredModifierValidation() {
     let accepted: [Set<Modifier>] = [
       [.control], [.command], [.option], [.control, .shift],
     ]
     for modifiers in accepted {
-      #expect(ShortcutKey.hasRequiredModifier(modifiers))
+      #expect(ShortcutKey(modifiers: modifiers, character: "a") != nil)
     }
     let rejected: [Set<Modifier>] = [[.shift], []]
     for modifiers in rejected {
-      #expect(!ShortcutKey.hasRequiredModifier(modifiers))
+      #expect(ShortcutKey(modifiers: modifiers, character: "a") == nil)
     }
   }
 }

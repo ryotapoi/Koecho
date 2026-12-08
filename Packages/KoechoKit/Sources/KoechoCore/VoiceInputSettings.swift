@@ -93,7 +93,7 @@ public final class VoiceInputSettings {
         loadFailures.insert(.voiceInputShortcut)
       }
     } else {
-      _voiceInputShortcutKey = ShortcutKey(modifiers: [.control], character: "v")
+      _voiceInputShortcutKey = ShortcutKey(modifiers: [.control], character: "v")!
     }
 
     if let storedShortcut = defaults.object(forKey: "nextLanguageShortcut") {

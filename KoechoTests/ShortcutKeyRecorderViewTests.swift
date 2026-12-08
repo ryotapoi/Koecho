@@ -12,7 +12,7 @@ struct ShortcutKeyRecorderViewTests {
     var changes: [ShortcutKey?] = []
     view.onShortcutKeyChanged = { changes.append($0) }
 
-    view.shortcutKey = ShortcutKey(modifiers: [.command], character: "r")
+    view.shortcutKey = ShortcutKey(modifiers: [.command], character: "r")!
 
     #expect(!clearButton.isHidden)
     clearButton.performClick(nil)
@@ -29,7 +29,7 @@ struct ShortcutKeyRecorderViewTests {
     view.onShortcutKeyChanged = { changes.append($0) }
 
     #expect(clearButton.isHidden)
-    view.shortcutKey = ShortcutKey(modifiers: [.command], character: "r")
+    view.shortcutKey = ShortcutKey(modifiers: [.command], character: "r")!
     #expect(!clearButton.isHidden)
     view.shortcutKey = nil
     #expect(clearButton.isHidden)
@@ -39,7 +39,7 @@ struct ShortcutKeyRecorderViewTests {
   @Test func recordingKeepsClearVisibleUntilRecordingEnds() throws {
     let view = ShortcutKeyRecorderView()
     let clearButton = try clearButton(in: view)
-    let shortcut = ShortcutKey(modifiers: [.command], character: "r")
+    let shortcut = ShortcutKey(modifiers: [.command], character: "r")!
     var changes: [ShortcutKey?] = []
     view.onShortcutKeyChanged = { changes.append($0) }
     let click = try #require(

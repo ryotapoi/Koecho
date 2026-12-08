@@ -60,7 +60,7 @@ extension InputPanelControllerTests {
     ctx.appState.setInputText("a a")
     view.replaceText("a a", selecting: NSRange(location: 0, length: 1))
     #expect(ctx.controller.panel.onShortcutKey?(
-      ShortcutKey(modifiers: [.command], character: "r")) == true)
+      ShortcutKey(modifiers: [.command], character: "r")!) == true)
     #expect(ctx.appState.inputText == "long a")
 
     await ctx.controller.confirm()?.value
@@ -151,9 +151,9 @@ extension InputPanelControllerTests {
     let text = "甲乙 丙"
     ctx.appState.setInputText(text)
     view.replaceText(text, selecting: NSRange(location: 0, length: 0))
-    let next = ShortcutKey(modifiers: [.command], character: "g")
-    let previous = ShortcutKey(modifiers: [.command, .shift], character: "g")
-    let replace = ShortcutKey(modifiers: [.command], character: "r")
+    let next = ShortcutKey(modifiers: [.command], character: "g")!
+    let previous = ShortcutKey(modifiers: [.command, .shift], character: "g")!
+    let replace = ShortcutKey(modifiers: [.command], character: "r")!
 
     for (shortcut, location) in [(next, 1), (next, 3), (previous, 1), (previous, 0), (next, 1)] {
       #expect(panel.onShortcutKey?(shortcut) == true)
@@ -185,11 +185,11 @@ extension InputPanelControllerTests {
     #expect(panel.makeFirstResponder(view))
     ctx.appState.setInputText("a a")
     view.replaceText("a a", selecting: NSRange(location: 0, length: 1))
-    let customNext = ShortcutKey(modifiers: [.control], character: "j")
+    let customNext = ShortcutKey(modifiers: [.control], character: "j")!
     settings.nextReplacementCandidateShortcutKey = customNext
     settings.previousReplacementCandidateShortcutKey = nil
-    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "g")) == false)
-    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "g")) == false)
+    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "g")!) == false)
+    #expect(panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "g")!) == false)
     #expect(panel.onShortcutKey?(customNext) == true)
     #expect(view.selectedRange() == NSRange(location: 2, length: 0))
   }
@@ -205,7 +205,7 @@ extension InputPanelControllerTests {
     findVoiceInputTextView(in: ctx.controller)?.replaceText("えーと天気", selecting: NSRange(location: 1, length: 0))
 
     let handled = ctx.controller.panel.onShortcutKey?(
-      ShortcutKey(modifiers: [.command], character: "r"))
+      ShortcutKey(modifiers: [.command], character: "r")!)
 
     #expect(handled == true)
     #expect(ctx.appState.inputText == "天気")
@@ -221,7 +221,7 @@ extension InputPanelControllerTests {
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
     ctx.appState.setInputText("a aZ")
     view.replaceText("a aZ", selecting: NSRange(location: 1, length: 0))
-    let key = ShortcutKey(modifiers: [.command], character: "r")
+    let key = ShortcutKey(modifiers: [.command], character: "r")!
     #expect(ctx.controller.panel.onShortcutKey?(key) == true)
     #expect(ctx.appState.inputText == "long aZ")
     view.setSelectedRange(NSRange(location: 0, length: 6))
@@ -242,13 +242,13 @@ extension InputPanelControllerTests {
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
     ctx.appState.setInputText("a aZ")
     view.replaceText("a aZ", selecting: NSRange(location: 0, length: selectionLength))
-    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "r")) == true)
+    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "r")!) == true)
     #expect(ctx.appState.inputText == "long longZ")
     #expect(view.string == "long longZ")
     #expect(view.selectedRange() == NSRange(location: 0, length: selectionLength * 4))
     ctx.appState.setInputText("a aZ")
     view.replaceText("a aZ", selecting: NSRange(location: 0, length: 4))
-    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "r")) == true)
+    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "r")!) == true)
     #expect(ctx.appState.inputText == "long longZ")
   }
 
@@ -257,25 +257,25 @@ extension InputPanelControllerTests {
     ctx.appState.settings.replacement.replacementRules = [ReplacementRule(pattern: "a", replacement: "long")]
     ctx.controller.showPanel()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
-    let key = ShortcutKey(modifiers: [.control], character: "g")
+    let key = ShortcutKey(modifiers: [.control], character: "g")!
     ctx.appState.settings.replacement.replacementAllShortcutKey = key
     ctx.appState.setInputText("a aZ")
     view.replaceText("a aZ", selecting: NSRange(location: 0, length: 1))
-    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "r")) == false)
+    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command, .shift], character: "r")!) == false)
     #expect(ctx.appState.inputText == "a aZ")
     #expect(ctx.controller.panel.onShortcutKey?(key) == true)
     #expect(ctx.appState.inputText == "long longZ")
     ctx.appState.settings.replacement.replacementAllShortcutKey = nil
     #expect(ctx.controller.panel.onShortcutKey?(key) == false)
-    ctx.appState.settings.replacement.replacementAllShortcutKey = ShortcutKey(modifiers: [.command], character: "r")
+    ctx.appState.settings.replacement.replacementAllShortcutKey = ShortcutKey(modifiers: [.command], character: "r")!
     ctx.appState.setInputText("a aZ")
     view.replaceText("a aZ", selecting: NSRange(location: 0, length: 1))
-    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "r")) == true)
+    #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.command], character: "r")!) == true)
     #expect(ctx.appState.inputText == "long aZ")
   }
 
   @Test func wholeDocumentShortcutFallsThroughToScriptOnlyWhenRulesAreEmpty() async throws {
-    let key = ShortcutKey(modifiers: [.command, .shift], character: "r")
+    let key = ShortcutKey(modifiers: [.command, .shift], character: "r")!
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [Script(name: "All", scriptPath: try makeScript("echo 'script output'"), shortcutKey: key)]
     ctx.controller.showPanel()
@@ -294,7 +294,7 @@ extension InputPanelControllerTests {
 
   @Test func shortcutRFallsBackToScriptWhenNoRules() async throws {
     let scriptPath = try makeScript("echo 'script output'")
-    let cmdR = ShortcutKey(modifiers: [.command], character: "r")
+    let cmdR = ShortcutKey(modifiers: [.command], character: "r")!
     let script = Script(name: "R Script", scriptPath: scriptPath, shortcutKey: cmdR)
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [script]
@@ -311,7 +311,7 @@ extension InputPanelControllerTests {
 
   @Test func shortcutRTakesPriorityOverScript() async throws {
     let scriptPath = try makeScript("echo 'script output'")
-    let cmdR = ShortcutKey(modifiers: [.command], character: "r")
+    let cmdR = ShortcutKey(modifiers: [.command], character: "r")!
     let script = Script(name: "R Script", scriptPath: scriptPath, shortcutKey: cmdR)
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [script]
@@ -332,7 +332,7 @@ extension InputPanelControllerTests {
   @Test func customShortcutKeyAppliesReplacementRules() {
     let ctx = makeController()
     ctx.appState.settings.replacement.replacementShortcutKey = ShortcutKey(
-      modifiers: [.control], character: "x")
+      modifiers: [.control], character: "x")!
     ctx.appState.settings.replacement.addReplacementRule(
       ReplacementRule(pattern: "えーと", replacement: "")
     )
@@ -342,20 +342,20 @@ extension InputPanelControllerTests {
     findVoiceInputTextView(in: ctx.controller)?.replaceText("えーと天気", selecting: NSRange(location: 1, length: 0))
 
     let handledX = ctx.controller.panel.onShortcutKey?(
-      ShortcutKey(modifiers: [.control], character: "x"))
+      ShortcutKey(modifiers: [.control], character: "x")!)
     #expect(handledX == true)
     #expect(ctx.appState.inputText == "天気")
 
     ctx.appState.setInputText("えーと天気")
     findVoiceInputTextView(in: ctx.controller)?.replaceText("えーと天気", selecting: NSRange(location: 1, length: 0))
     let handledR = ctx.controller.panel.onShortcutKey?(
-      ShortcutKey(modifiers: [.command], character: "r"))
+      ShortcutKey(modifiers: [.command], character: "r")!)
     #expect(handledR == false)
   }
 
   @Test func nilShortcutKeyDisablesShortcut() async throws {
     let scriptPath = try makeScript("echo 'script output'")
-    let cmdR = ShortcutKey(modifiers: [.command], character: "r")
+    let cmdR = ShortcutKey(modifiers: [.command], character: "r")!
     let script = Script(name: "R Script", scriptPath: scriptPath, shortcutKey: cmdR)
     let ctx = makeController()
     ctx.appState.settings.script.scripts = [script]
