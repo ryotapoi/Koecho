@@ -7,6 +7,19 @@ import Testing
 
 @MainActor
 struct ViewPureLogicTests {
+  @Test(arguments: [
+    ("ja", "ダウンロードに失敗しました: 接続エラー"),
+    ("en", "Download failed: 接続エラー"),
+  ])
+  func speechModelDownloadFailureIncludesLocalizedPrefixAndDetail(
+    localeIdentifier: String, expected: String
+  ) {
+    var message = LocalizedStringResource.downloadFailed("接続エラー")
+    message.locale = Locale(identifier: localeIdentifier)
+
+    #expect(String(localized: message) == expected)
+  }
+
   @Test func languageMenuRequiresMultipleAvailableLanguages() {
     let languages = InputPanelLanguages()
     #expect(!languages.hasMultipleLanguages)

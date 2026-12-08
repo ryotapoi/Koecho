@@ -89,9 +89,8 @@ private struct SpeechAnalyzerLanguageSection: View {
               Text("Downloading model…")
                 .font(.caption).foregroundStyle(.secondary)
             }
-          } else if let downloadError = manager.downloadError {
-            Text(downloadError)
-              .font(.caption).foregroundStyle(.red)
+          } else if let detail = manager.downloadErrorDetail {
+            speechModelDownloadError(detail)
           }
         }
 
@@ -132,6 +131,11 @@ private struct SpeechAnalyzerLanguageSection: View {
   }
 }
 
+private func speechModelDownloadError(_ detail: String) -> some View {
+  Text(.downloadFailed(detail))
+    .font(.caption).foregroundStyle(.red)
+}
+
 @MainActor
 func speechAnalyzerPickerSelection(
   _ selection: Binding<String>, locales: [LocaleItem]
@@ -168,7 +172,7 @@ private struct LanguageManagementSheet: View {
 
   @Environment(\.dismiss) private var dismiss
   @State private var downloadingIdentifiers: Set<String> = []
-  @State private var errors: [String: String] = [:]
+  @State private var downloadErrorDetails: [String: String] = [:]
 
   var body: some View {
     NavigationStack {
@@ -195,8 +199,8 @@ private struct LanguageManagementSheet: View {
                 .buttonStyle(.borderedProminent)
               }
             }
-            if let error = errors[item.identifier] {
-              Text(error).font(.caption).foregroundStyle(.red)
+            if let detail = downloadErrorDetails[item.identifier] {
+              speechModelDownloadError(detail)
             }
           }
         }
@@ -213,12 +217,12 @@ private struct LanguageManagementSheet: View {
 
   private func downloadLocale(_ item: LocaleItem) async {
     downloadingIdentifiers.insert(item.identifier)
-    errors[item.identifier] = nil
+    downloadErrorDetails[item.identifier] = nil
     do {
       try await manager.downloadLocale(item)
       await onSpeechLocalesChanged()
     } catch {
-      errors[item.identifier] = String(localized: "Download failed: \(error.localizedDescription)")
+      downloadErrorDetails[item.identifier] = error.localizedDescription
     }
     downloadingIdentifiers.remove(item.identifier)
   }

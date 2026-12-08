@@ -34,7 +34,7 @@ public final class SpeechAnalyzerLocaleManager {
   public private(set) var allLocales: [LocaleItem] = []
   public private(set) var isLoading = true
   public private(set) var isDownloading = false
-  public private(set) var downloadError: String?
+  public private(set) var downloadErrorDetail: String?
 
   public init() {
     verificationCache = .shared
@@ -115,7 +115,7 @@ public final class SpeechAnalyzerLocaleManager {
     } catch {
       if currentSelection == identifier {
         isDownloading = false
-        downloadError = "Download failed: \(error.localizedDescription)"
+        downloadErrorDetail = error.localizedDescription
       }
     }
   }
@@ -146,7 +146,7 @@ public final class SpeechAnalyzerLocaleManager {
   }
 
   public func clearDownloadError() {
-    downloadError = nil
+    downloadErrorDetail = nil
   }
 
   public func refreshMenuLocales() async -> [LocaleItem] {

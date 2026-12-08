@@ -12,7 +12,7 @@ struct SpeechAnalyzerLocaleManagerTests {
     #expect(manager.allLocales.isEmpty)
     #expect(manager.isLoading == true)
     #expect(manager.isDownloading == false)
-    #expect(manager.downloadError == nil)
+    #expect(manager.downloadErrorDetail == nil)
     #expect(manager.reservedLocales.isEmpty)
   }
 
