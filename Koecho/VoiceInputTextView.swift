@@ -88,8 +88,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
         !string.utf16.elementsEqual(text.utf16)
       {
         switch edits {
-        case .automatic(let batches):
-          preview.applyAutomaticReplacements(batches, in: string)
+        case .automatic(let matches):
+          preview.applyAutomaticReplacements(matches)
           finalizedVoicePreview = .local(preview)
         case .manual(let matches):
           for edit in matches.reversed() {
@@ -225,21 +225,15 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     finalizedVoicePreview = .local(preview)
   }
 
-  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int? {
+  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int) -> Int? {
     defer { forgetFinalizedVoicePreview() }
 
     let range: NSRange
     switch (finalizedVoicePreview, text.isEmpty) {
     case (.retainedForConfirmation(let previewRange), _):
       range = previewRange
-    case (.untrackedEdit, _), (_, true):
+    case (.local, _), (.untrackedEdit, _), (_, true):
       return nil
-    case (.local(let preview), false):
-      guard let source = preview.sourceForConfirmation(
-        with: text, in: string, reapplyingAutoReplacement: reapplyingAutoReplacement)
-      else { return nil }
-      if let restoredText = source.text { replaceText(restoredText) }
-      range = source.range
     case (nil, false):
       range = NSRange(location: min(insertionPoint, (string as NSString).length), length: 0)
     }
@@ -273,8 +267,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   private func removingDuplicateLeadingPunctuation(_ text: String, at insertionPoint: Int) -> String
   {
-    guard let storage = textStorage else { return text }
-    return speechWithoutDuplicateLeadingPunctuation(text, in: storage.string as NSString, at: insertionPoint)
+    guard let storage = textStorage, insertionPoint > 0, insertionPoint <= storage.length,
+      let first = text.first, first.isPunctuation
+    else { return text }
+    let previous = (storage.string as NSString).substring(with: NSRange(location: insertionPoint - 1, length: 1))
+    return previous == String(first) ? String(text.dropFirst()) : text
   }
 
   private func suppressCallbacks(_ operation: () -> Void) {

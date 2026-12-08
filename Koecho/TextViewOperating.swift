@@ -2,7 +2,7 @@ import AppKit
 import KoechoCore
 
 enum EditorReplacement {
-  case automatic([AppliedReplacementRule])
+  case automatic([ReplacementMatch])
   case manual([ReplacementMatch])
 }
 
@@ -22,7 +22,7 @@ protocol TextViewOperating: AnyObject {
   func finalizeVolatileText()
   func retainVolatileTextForConfirmation() -> Int?
   func forgetFinalizedVoicePreview()
-  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int?
+  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int) -> Int?
   func showReplacementPreviews(_ matches: [ReplacementMatch])
   func showReplacementCandidates(
     _ matches: [ReplacementMatch], rules: [ReplacementRule], onReplace: @escaping ([ReplacementMatch]) -> Void)

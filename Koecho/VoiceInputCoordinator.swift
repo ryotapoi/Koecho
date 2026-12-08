@@ -234,9 +234,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
       if attempt.script == nil { textView?.clearVolatileText() }
       if let textView,
-        let insertionPoint = textView.finalizeSpeechForConfirmation(
-          text, at: speechPosition,
-          reapplyingAutoReplacement: appState.settings.replacement.isAutoReplacementEnabled)
+        let insertionPoint = textView.finalizeSpeechForConfirmation(text, at: speechPosition)
       {
         voiceInsertionPoint = insertionPoint
         appState.setInputText(textView.finalizedString)

@@ -66,7 +66,7 @@ final class MockTextViewOperating: TextViewOperating {
 
   func forgetFinalizedVoicePreview() {}
 
-  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int, reapplyingAutoReplacement: Bool) -> Int? {
+  func finalizeSpeechForConfirmation(_ text: String, at insertionPoint: Int) -> Int? {
     let position = min(insertionPoint, string.utf16.count)
     return position + insertFinalizedText(text, at: position).utf16.count
   }

@@ -32,25 +32,17 @@ public func applyReplacementRules(_ rules: [ReplacementRule], to text: String) -
   }
 }
 
-public struct AppliedReplacementRule {
-  let rule: ReplacementRule
-  public let matches: [ReplacementMatch]
-
-  public func matches(in text: String) -> [ReplacementMatch] {
-    ReplacementRuleApplication(rule: rule, to: text)?.matches ?? []
-  }
-}
-
 /// Apply rules in registration order, mapping a UTF-16 insertion point through
 /// each intermediate document. A point inside a match retains its relative
 /// offset up to the replacement's end; a deletion maps it to the match's start.
 /// A point inside a final extended grapheme cluster advances to its end.
+/// Edits are returned in application order, right to left within each rule.
 public func applyReplacementRules(
   _ rules: [ReplacementRule], to text: String, insertionPoint: Int
-) -> (text: String, insertionPoint: Int, edits: [AppliedReplacementRule]) {
+) -> (text: String, insertionPoint: Int, edits: [ReplacementMatch]) {
   var result = text
   var point = insertionPoint
-  var edits: [AppliedReplacementRule] = []
+  var edits: [ReplacementMatch] = []
   for rule in rules {
     guard let application = ReplacementRuleApplication(rule: rule, to: result) else { continue }
     if !application.result.utf16.elementsEqual(result.utf16) {
@@ -58,7 +50,7 @@ public func applyReplacementRules(
       let changedMatches = application.matches.filter {
         !source.substring(with: $0.range).utf16.elementsEqual($0.replacement.utf16)
       }
-      edits.append(AppliedReplacementRule(rule: rule, matches: changedMatches))
+      edits.append(contentsOf: changedMatches.reversed())
     }
     var shift = 0
     for match in application.matches {

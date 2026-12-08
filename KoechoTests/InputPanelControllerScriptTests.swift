@@ -641,9 +641,7 @@ extension InputPanelControllerTests {
   }
 
   enum PreviewReplacement: CaseIterable {
-    case insideSpeech, acrossBoundary, acrossBoundaryChangesAdjacentText, lookaround, thenDeleted, noFinal
-    case unrelatedAnchoredRule, unrelatedAnchoredRuleAfterTyping, autoRemovedPreviewBeforeTyping
-    case unrelatedAfterPunctuationAdjustment
+    case insideSpeech, acrossBoundary, thenDeleted, autoRemovedPreviewBeforeTyping
   }
 
   @Test(arguments: PreviewReplacement.allCases)
@@ -654,88 +652,55 @@ extension InputPanelControllerTests {
     ctx.appState.settings.script.scripts = [script]
     ctx.appState.settings.script.autoRunScriptId = script.id
     ctx.appState.settings.replacement.isAutoReplacementEnabled = true
-    switch replacement {
-    case .unrelatedAnchoredRule, .unrelatedAnchoredRuleAfterTyping, .unrelatedAfterPunctuationAdjustment:
-      break
-    default:
-      ctx.appState.settings.replacement.addReplacementRule(
-        ReplacementRule(pattern: "!before", replacement: "updated"))
-    }
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "!before", replacement: "updated"))
     let rule: ReplacementRule = switch replacement {
     case .acrossBoundary:
-      ReplacementRule(pattern: "updated|whole", replacement: "updated|whole!")
-    case .acrossBoundaryChangesAdjacentText:
       ReplacementRule(pattern: "updated|wholeafter", replacement: "preview")
-    case .lookaround:
-      ReplacementRule(pattern: "(?<=whole)after", replacement: "interim", usesRegularExpression: true)
-    case .unrelatedAnchoredRule:
-      ReplacementRule(pattern: "^!", replacement: "!!", usesRegularExpression: true)
-    case .unrelatedAnchoredRuleAfterTyping:
-      ReplacementRule(pattern: "^!before", replacement: "updated", usesRegularExpression: true)
     case .autoRemovedPreviewBeforeTyping:
       ReplacementRule(pattern: "whole", replacement: "")
-    case .unrelatedAfterPunctuationAdjustment:
-      ReplacementRule(pattern: "^!(?=!*before!whole)", replacement: "!!", usesRegularExpression: true)
-    default:
+    case .insideSpeech, .thenDeleted:
       ReplacementRule(pattern: "whole", replacement: "entire")
     }
     ctx.appState.settings.replacement.addReplacementRule(rule)
     ctx.controller.showPanel()
     await Task.yield()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
-    let separator = replacement == .unrelatedAfterPunctuationAdjustment ? "!" : "|"
-    view.insertText("before\(separator)after", replacementRange: NSRange(location: 0, length: 0))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
     view.setSelectedRanges(
       [NSValue(range: NSRange(location: 7, length: 0))], affinity: .downstream, stillSelecting: false)
     engine.delegate?.voiceInput(didUpdateVolatile: "whole")
-    try #require(view.string == "before\(separator)wholeafter")
+    try #require(view.string == "before|wholeafter")
     view.insertText("!", replacementRange: NSRange(location: 0, length: 0))
-    let displayedBangPrefix = String(view.string.prefix(while: { $0 == "!" }))
 
     switch replacement {
+    case .insideSpeech, .thenDeleted:
+      try #require(view.string == "updated|entireafter")
     case .acrossBoundary:
-      #expect(view.string.contains("updated|whole!"))
-    case .acrossBoundaryChangesAdjacentText:
-      #expect(view.string == "preview")
-    case .lookaround:
-      #expect(view.string == "updated|wholeinterim")
-    case .unrelatedAnchoredRule, .unrelatedAfterPunctuationAdjustment:
-      #expect(displayedBangPrefix.count > 1)
-    case .unrelatedAnchoredRuleAfterTyping:
-      #expect(view.string == "updated|wholeafter")
-      view.insertText("Z", replacementRange: NSRange(location: 0, length: 0))
-      #expect(view.string == "Zupdated|wholeafter")
+      try #require(view.string == "preview")
     case .autoRemovedPreviewBeforeTyping:
-      #expect(view.string == "updated|after")
+      try #require(view.string == "updated|after")
       view.insertText("@", replacementRange: NSRange(location: 8, length: 0))
-      #expect(view.string == "updated|@after")
-    default:
-      #expect(view.string == "updated|entireafter")
     }
     if replacement == .thenDeleted {
       view.insertText("", replacementRange: NSRange(location: 8, length: 6))
-      try #require(view.string == "updated|after")
     }
-
-    let final = replacement == .unrelatedAfterPunctuationAdjustment ? "!whole phrase" : "whole phrase"
-    engine.onStop = { [weak engine] in
-      if replacement != .noFinal {
-        engine?.delegate?.voiceInput(didFinalize: final)
-      }
-    }
-    await ctx.controller.confirm()?.value
 
     let expected = switch replacement {
-    case .insideSpeech, .noFinal: "updated|entireafter"
-    case .acrossBoundary: "updated|whole!!!after"
-    case .acrossBoundaryChangesAdjacentText: "preview"
-    case .lookaround: "updated|wholeinterim"
+    case .insideSpeech: "updated|entireafter"
+    case .acrossBoundary: "preview"
     case .thenDeleted: "updated|after"
-    case .unrelatedAnchoredRule, .unrelatedAfterPunctuationAdjustment:
-      "!\(displayedBangPrefix)before\(separator)wholeafter"
-    case .unrelatedAnchoredRuleAfterTyping: "Zupdated|wholeafter"
     case .autoRemovedPreviewBeforeTyping: "updated|@after"
     }
+    try #require(view.string == expected)
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "whole phrase")
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: "next utterance")
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
     #expect(ctx.paster.pastedTexts == ["processed: \(expected)"])
   }
 
