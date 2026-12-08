@@ -11,8 +11,10 @@ struct OutputVolumeDuckerTests {
   @MainActor
   private final class CoreAudioSpy {
     var defaultOutputDeviceID: AudioDeviceID?
-    var elements: [AudioDeviceID: AudioObjectPropertyElement] = [:]
-    var volumes: [AudioDeviceID: Float] = [:]
+    var channelCounts: [AudioDeviceID: UInt32] = [:]
+    var volumes: [AudioDeviceID: [AudioObjectPropertyElement: Float]] = [:]
+    var readOnlyElements: [AudioDeviceID: Set<AudioObjectPropertyElement>] = [:]
+    var writeFailures: [AudioDeviceID: [AudioObjectPropertyElement: OSStatus]] = [:]
     var writes: [(volume: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement)] = []
     var addedListeners: [OutputVolumeDuckerListenerRegistration] = []
     var removedListeners: [OutputVolumeDuckerListenerRegistration] = []
@@ -21,11 +23,17 @@ struct OutputVolumeDuckerTests {
     func makeOperations() -> OutputVolumeDuckerCoreAudio {
       OutputVolumeDuckerCoreAudio(
         defaultOutputDeviceID: { self.defaultOutputDeviceID },
-        outputVolumeElement: { self.elements[$0] },
-        readOutputVolume: { deviceID, _ in self.volumes[deviceID] },
+        outputChannelCount: { self.channelCounts[$0, default: 0] },
+        supportsOutputVolumeOnElement: { deviceID, element in
+          self.volumes[deviceID]?[element] != nil
+            && self.readOnlyElements[deviceID]?.contains(element) != true
+        },
+        readOutputVolume: { deviceID, element in self.volumes[deviceID]?[element] },
         setOutputVolume: { volume, deviceID, element in
           self.writes.append((volume, deviceID, element))
-          self.volumes[deviceID] = volume
+          if let status = self.writeFailures[deviceID]?[element] { return status }
+          self.volumes[deviceID]?[element] = volume
+          return kAudioHardwareNoError
         },
         addPropertyListener: { self.addedListeners.append($0) },
         removePropertyListener: {
@@ -48,8 +56,7 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: false)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.volumes[1] = 0.8
+    coreAudio.volumes[1] = [kAudioObjectPropertyElementMain: 0.8]
     let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
     ducker.duck()
     #expect(ducker.isDucked == false)
@@ -62,8 +69,7 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: true)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.volumes[1] = 0.8
+    coreAudio.volumes[1] = [kAudioObjectPropertyElementMain: 0.8]
     let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
     ducker.restore()
     #expect(ducker.isDucked == false)
@@ -76,8 +82,7 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: true, level: 0.5)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.volumes[1] = 0.25
+    coreAudio.volumes[1] = [kAudioObjectPropertyElementMain: 0.25]
     let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
 
     ducker.duck()
@@ -91,13 +96,98 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.writes.map(\.volume) == [])
   }
 
+  @Test func writableMainVolumeTakesPriorityOverChannels() {
+    let settings = makeSettings(enabled: true, level: 0.3)
+    let coreAudio = CoreAudioSpy()
+    let main = kAudioObjectPropertyElementMain
+    coreAudio.defaultOutputDeviceID = 1
+    coreAudio.channelCounts[1] = 2
+    coreAudio.volumes[1] = [main: 0.8, 1: 0.7, 2: 0.6]
+    let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
+
+    ducker.duck()
+    #expect(coreAudio.volumes[1] == [main: 0.3, 1: 0.7, 2: 0.6])
+
+    ducker.restore()
+    #expect(coreAudio.volumes[1] == [main: 0.8, 1: 0.7, 2: 0.6])
+    #expect(coreAudio.writes.map(\.element) == [main, main])
+  }
+
+  @Test func channelVolumesAreLoweredAndRestoredIndividually() {
+    let settings = makeSettings(enabled: true, level: 0.3)
+    let coreAudio = CoreAudioSpy()
+    coreAudio.defaultOutputDeviceID = 1
+    coreAudio.channelCounts[1] = 4
+    coreAudio.volumes[1] = [1: 0.8, 2: 0.6, 3: 0.2, 4: 0.7]
+    coreAudio.readOnlyElements[1] = [4]
+    let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
+
+    ducker.duck()
+    #expect(coreAudio.volumes[1] == [1: 0.3, 2: 0.3, 3: 0.2, 4: 0.7])
+
+    ducker.restore()
+    #expect(coreAudio.volumes[1] == [1: 0.8, 2: 0.6, 3: 0.2, 4: 0.7])
+    #expect(Set(coreAudio.writes.map(\.element)) == [1, 2])
+  }
+
+  @Test func readOnlyMainVolumeFallsBackToWritableChannels() {
+    let settings = makeSettings(enabled: true, level: 0)
+    let coreAudio = CoreAudioSpy()
+    let main = kAudioObjectPropertyElementMain
+    coreAudio.defaultOutputDeviceID = 1
+    coreAudio.channelCounts[1] = 2
+    coreAudio.volumes[1] = [main: 0.9, 1: 0.8, 2: 0.6]
+    coreAudio.readOnlyElements[1] = [main]
+    let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
+
+    ducker.duck()
+    #expect(coreAudio.volumes[1] == [main: 0.9, 1: 0, 2: 0])
+
+    ducker.restore()
+    #expect(coreAudio.volumes[1] == [main: 0.9, 1: 0.8, 2: 0.6])
+    #expect(Set(coreAudio.writes.map(\.element)) == [1, 2])
+  }
+
+  @Test(arguments: [false, true])
+  func writeFailuresDoNotPreventRestoringOtherChannels(switchDevice: Bool) {
+    let settings = makeSettings(enabled: true, level: 0.3)
+    let coreAudio = CoreAudioSpy()
+    let main = kAudioObjectPropertyElementMain
+    coreAudio.defaultOutputDeviceID = 1
+    coreAudio.channelCounts[1] = 3
+    coreAudio.volumes[1] = [1: 0.7, 2: 0.8, 3: 0.6]
+    coreAudio.volumes[2] = [main: 0.9]
+    coreAudio.writeFailures[1] = [1: kAudioHardwareBadObjectError]
+    let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
+
+    ducker.duck()
+    #expect(coreAudio.volumes[1] == [1: 0.7, 2: 0.3, 3: 0.3])
+
+    coreAudio.volumes[1]?[1] = 0.5
+    coreAudio.writeFailures[1] = [2: kAudioHardwareBadObjectError]
+    if switchDevice {
+      coreAudio.defaultOutputDeviceID = 2
+      ducker.handleOutputDeviceChanged()
+      #expect(ducker.isDucked)
+      #expect(coreAudio.volumes[2] == [main: 0.3])
+    }
+    ducker.restore()
+
+    #expect(coreAudio.volumes[1] == [1: 0.5, 2: 0.3, 3: 0.6])
+    #expect(
+      coreAudio.writes.filter { $0.deviceID == 1 && $0.element == 2 }.map(\.volume) == [0.3, 0.8])
+    #expect(coreAudio.volumes[2] == [main: 0.9])
+    #expect(!ducker.isDucked)
+    #expect(coreAudio.removedListeners.count == 1)
+  }
+
   @Test(arguments: [nil as AudioDeviceID?, 1])
   func supportedOutputIsDuckedWhenItBecomesAvailable(initialDeviceID: AudioDeviceID?) {
     let settings = makeSettings(enabled: true, level: 0.3)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = initialDeviceID
-    coreAudio.elements[2] = 1
-    coreAudio.volumes[2] = 0.8
+    coreAudio.channelCounts = [1: 2, 2: 1]
+    coreAudio.volumes[2] = [1: 0.8]
     let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
 
     ducker.duck()
@@ -109,7 +199,7 @@ struct OutputVolumeDuckerTests {
     coreAudio.defaultOutputDeviceID = 2
     ducker.handleOutputDeviceChanged()
 
-    #expect(coreAudio.volumes[2] == 0.3)
+    #expect(coreAudio.volumes[2]?[1] == 0.3)
 
     ducker.restore()
 
@@ -124,10 +214,9 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: true, level: 0.3)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.elements[2] = 1
-    coreAudio.volumes[1] = 0.8
-    coreAudio.volumes[2] = 0.6
+    coreAudio.channelCounts[2] = 1
+    coreAudio.volumes[1] = [kAudioObjectPropertyElementMain: 0.8]
+    coreAudio.volumes[2] = [1: 0.6]
     let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
 
     ducker.duck()
@@ -159,10 +248,8 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: true, level: 0.3)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.elements[2] = kAudioObjectPropertyElementMain
-    coreAudio.volumes[1] = 0.8
-    coreAudio.volumes[2] = 0.6
+    coreAudio.volumes[1] = [kAudioObjectPropertyElementMain: 0.8]
+    coreAudio.volumes[2] = [kAudioObjectPropertyElementMain: 0.6]
     let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
 
     ducker.duck()
@@ -188,8 +275,7 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: true, level: 0.3)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.volumes[1] = 0.8
+    coreAudio.volumes[1] = [kAudioObjectPropertyElementMain: 0.8]
     let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
 
     ducker.duck()
@@ -207,19 +293,19 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: true, level: 0.3)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.volumes[1] = 0.8
+    coreAudio.channelCounts[1] = 2
+    coreAudio.volumes[1] = [1: 0.8, 2: 0.6]
     weak var weakDucker: OutputVolumeDucker?
 
     do {
       let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
       weakDucker = ducker
       ducker.duck()
-      #expect(coreAudio.volumes[1] == 0.3)
+      #expect(coreAudio.volumes[1] == [1: 0.3, 2: 0.3])
     }
 
     #expect(weakDucker == nil)
-    #expect(coreAudio.volumes[1] == 0.8)
+    #expect(coreAudio.volumes[1] == [1: 0.8, 2: 0.6])
     #expect(coreAudio.addedListeners.count == 1)
     #expect(coreAudio.removedListeners.count == 1)
     #expect(coreAudio.addedListeners.first === coreAudio.removedListeners.first)
@@ -229,8 +315,7 @@ struct OutputVolumeDuckerTests {
     let settings = makeSettings(enabled: true, level: 0.3)
     let coreAudio = CoreAudioSpy()
     coreAudio.defaultOutputDeviceID = 1
-    coreAudio.elements[1] = kAudioObjectPropertyElementMain
-    coreAudio.volumes[1] = 0.8
+    coreAudio.volumes[1] = [kAudioObjectPropertyElementMain: 0.8]
     var ducker: OutputVolumeDucker? = OutputVolumeDucker(
       settings: settings, coreAudio: coreAudio.makeOperations())
     ducker?.duck()
@@ -244,7 +329,7 @@ struct OutputVolumeDuckerTests {
       }
     }
 
-    #expect(coreAudio.volumes[1] == 0.8)
+    #expect(coreAudio.volumes[1]?[kAudioObjectPropertyElementMain] == 0.8)
     #expect(coreAudio.removedListeners.count == 1)
     #expect(coreAudio.addedListeners.first === coreAudio.removedListeners.first)
   }

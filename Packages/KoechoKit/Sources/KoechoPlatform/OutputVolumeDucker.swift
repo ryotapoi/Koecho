@@ -33,26 +33,29 @@ final class OutputVolumeDuckerListenerRegistration {
 @MainActor
 struct OutputVolumeDuckerCoreAudio {
   let defaultOutputDeviceID: @MainActor () -> AudioDeviceID?
-  let outputVolumeElement: @MainActor (AudioDeviceID) -> AudioObjectPropertyElement?
+  let outputChannelCount: @MainActor (AudioDeviceID) -> UInt32
+  let supportsOutputVolumeOnElement: @MainActor (AudioDeviceID, AudioObjectPropertyElement) -> Bool
   let readOutputVolume: @MainActor (AudioDeviceID, AudioObjectPropertyElement) -> Float?
-  let setOutputVolume: @MainActor (Float, AudioDeviceID, AudioObjectPropertyElement) -> Void
+  let setOutputVolume: @MainActor (Float, AudioDeviceID, AudioObjectPropertyElement) -> OSStatus
   let addPropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
   let removePropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
 }
 
 @MainActor @Observable
 public final class OutputVolumeDucker: VolumeDucking {
+  private struct SavedOutputVolume {
+    let deviceID: AudioDeviceID
+    let element: AudioObjectPropertyElement
+    let volume: Float
+  }
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "OutputVolumeDucker")
   private let settings: VolumeDuckingSettings
   @ObservationIgnored private let coreAudio: OutputVolumeDuckerCoreAudio?
 
   public private(set) var isDucked = false
 
-  @ObservationIgnored private var savedVolume: Float?
-  @ObservationIgnored private var duckedDeviceID: AudioDeviceID =
-    kAudioObjectUnknown
-  @ObservationIgnored private var duckedElement: AudioObjectPropertyElement =
-    kAudioObjectPropertyElementMain
+  @ObservationIgnored private var savedVolumes: [SavedOutputVolume] = []
   @ObservationIgnored private var defaultOutputDeviceListener:
     OutputVolumeDuckerListenerRegistration?
 
@@ -83,15 +86,8 @@ public final class OutputVolumeDucker: VolumeDucking {
   public func restore() {
     guard isDucked else { return }
 
-    if let volume = savedVolume {
-      setOutputVolume(volume, deviceID: duckedDeviceID, element: duckedElement)
-      logger.info("Restored output volume to \(volume, privacy: .public)")
-    }
-
+    restoreSavedVolumes()
     removeOutputDeviceListener()
-    savedVolume = nil
-    duckedDeviceID = kAudioObjectUnknown
-    duckedElement = kAudioObjectPropertyElementMain
     isDucked = false
   }
 
@@ -100,39 +96,56 @@ public final class OutputVolumeDucker: VolumeDucking {
   func handleOutputDeviceChanged() {
     guard isDucked else { return }
 
-    if let volume = savedVolume {
-      setOutputVolume(volume, deviceID: duckedDeviceID, element: duckedElement)
-      logger.info("Restored old device volume to \(volume, privacy: .public)")
-    }
-    savedVolume = nil
-    duckedDeviceID = kAudioObjectUnknown
-    duckedElement = kAudioObjectPropertyElementMain
+    restoreSavedVolumes()
 
     guard let deviceID = defaultOutputDeviceID() else {
       logger.info("No default output device")
       return
     }
 
-    guard let element = outputVolumeElement(for: deviceID) else {
+    let elements = outputVolumeElements(for: deviceID)
+    guard !elements.isEmpty else {
       logger.info("Output device does not support volume control")
       return
     }
 
-    guard let currentVolume = readOutputVolume(deviceID: deviceID, element: element) else {
-      logger.warning("Failed to read output volume")
-      return
-    }
-    let target = min(currentVolume, settings.volumeDuckingLevel)
+    let duckingLevel = settings.volumeDuckingLevel
+    for element in elements {
+      guard let currentVolume = readOutputVolume(deviceID: deviceID, element: element) else {
+        logger.warning("Failed to read output volume for device \(deviceID), element \(element)")
+        continue
+      }
+      guard currentVolume > duckingLevel else { continue }
 
-    if target < currentVolume {
-      savedVolume = currentVolume
-      duckedDeviceID = deviceID
-      duckedElement = element
-      setOutputVolume(target, deviceID: deviceID, element: element)
+      let status = setOutputVolume(duckingLevel, deviceID: deviceID, element: element)
+      guard status == noErr else {
+        logger.warning(
+          "Failed to duck output volume for device \(deviceID), element \(element) (status \(status))"
+        )
+        continue
+      }
+      savedVolumes.append(
+        SavedOutputVolume(deviceID: deviceID, element: element, volume: currentVolume))
       logger.info(
-        "Ducked output volume from \(currentVolume, privacy: .public) to \(target, privacy: .public)"
+        "Requested output volume reduction for device \(deviceID), element \(element) from \(currentVolume) to \(duckingLevel)"
       )
     }
+  }
+
+  private func restoreSavedVolumes() {
+    for saved in savedVolumes {
+      let status = setOutputVolume(saved.volume, deviceID: saved.deviceID, element: saved.element)
+      guard status == noErr else {
+        logger.warning(
+          "Failed to restore output volume for device \(saved.deviceID), element \(saved.element) (status \(status))"
+        )
+        continue
+      }
+      logger.info(
+        "Requested output volume restore for device \(saved.deviceID), element \(saved.element) to \(saved.volume)"
+      )
+    }
+    savedVolumes.removeAll()
   }
 
   // MARK: - CoreAudio helpers
@@ -156,22 +169,46 @@ public final class OutputVolumeDucker: VolumeDucking {
     return deviceID
   }
 
-  private func outputVolumeElement(for deviceID: AudioDeviceID) -> AudioObjectPropertyElement? {
-    if let coreAudio {
-      return coreAudio.outputVolumeElement(deviceID)
-    }
+  private func outputVolumeElements(for deviceID: AudioDeviceID) -> [AudioObjectPropertyElement] {
     if supportsOutputVolumeOnElement(deviceID, element: kAudioObjectPropertyElementMain) {
-      return kAudioObjectPropertyElementMain
+      return [kAudioObjectPropertyElementMain]
     }
-    if supportsOutputVolumeOnElement(deviceID, element: 1) {
-      return 1
+    let channelCount = outputChannelCount(for: deviceID)
+    guard channelCount > 0 else { return [] }
+    return (1...channelCount).filter { supportsOutputVolumeOnElement(deviceID, element: $0) }
+  }
+
+  private func outputChannelCount(for deviceID: AudioDeviceID) -> UInt32 {
+    if let coreAudio {
+      return coreAudio.outputChannelCount(deviceID)
     }
-    return nil
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioDevicePropertyStreamConfiguration,
+      mScope: kAudioObjectPropertyScopeOutput,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr,
+      size > 0
+    else { return 0 }
+
+    let buffer = UnsafeMutableRawPointer.allocate(
+      byteCount: Int(size),
+      alignment: MemoryLayout<AudioBufferList>.alignment
+    )
+    defer { buffer.deallocate() }
+    let bufferList = buffer.assumingMemoryBound(to: AudioBufferList.self)
+    guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, bufferList) == noErr
+    else { return 0 }
+    return UnsafeMutableAudioBufferListPointer(bufferList).reduce(0) { $0 + $1.mNumberChannels }
   }
 
   private func supportsOutputVolumeOnElement(
     _ deviceID: AudioDeviceID, element: AudioObjectPropertyElement
   ) -> Bool {
+    if let coreAudio {
+      return coreAudio.supportsOutputVolumeOnElement(deviceID, element)
+    }
     var address = AudioObjectPropertyAddress(
       mSelector: kAudioDevicePropertyVolumeScalar,
       mScope: kAudioObjectPropertyScopeOutput,
@@ -206,10 +243,9 @@ public final class OutputVolumeDucker: VolumeDucking {
 
   private func setOutputVolume(
     _ volume: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement
-  ) {
+  ) -> OSStatus {
     if let coreAudio {
-      coreAudio.setOutputVolume(volume, deviceID, element)
-      return
+      return coreAudio.setOutputVolume(volume, deviceID, element)
     }
     var address = AudioObjectPropertyAddress(
       mSelector: kAudioDevicePropertyVolumeScalar,
@@ -217,13 +253,10 @@ public final class OutputVolumeDucker: VolumeDucking {
       mElement: element
     )
     var value = volume
-    let status = AudioObjectSetPropertyData(
+    return AudioObjectSetPropertyData(
       deviceID, &address, 0, nil,
       UInt32(MemoryLayout<Float32>.size), &value
     )
-    if status != noErr {
-      logger.warning("Failed to set output volume (status: \(status))")
-    }
   }
 
   // MARK: - Listener management
