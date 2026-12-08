@@ -251,6 +251,22 @@ struct ReplacementRuleTests {
     ])
   }
 
+  @Test func previewMapsInsertionsAcrossDeletedText() {
+    let rules = [
+      ReplacementRule(pattern: "[XY]", replacement: "", usesRegularExpression: true),
+      ReplacementRule(pattern: "(?=b)|$", replacement: "<", usesRegularExpression: true),
+      ReplacementRule(pattern: "a<b", replacement: "e\u{301}"),
+    ]
+    let matches = findReplacementMatches(rules, in: "😀aXbY")
+
+    #expect(matches.map(\.range) == [
+      NSRange(location: 2, length: 3),
+      NSRange(location: 5, length: 1),
+      NSRange(location: 6, length: 0),
+    ])
+    #expect(matches.map { Array($0.replacement.utf16) } == [[0x65, 0x301], [], [0x3C]])
+  }
+
   @Test func findMatchesRegexCaptureGroups() {
     let rules = [
       ReplacementRule(

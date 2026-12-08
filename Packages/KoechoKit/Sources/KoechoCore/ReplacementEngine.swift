@@ -206,8 +206,9 @@ public func findReplacementMatches(_ rules: [ReplacementRule], in text: String)
       continue
     }
     // All matches use the pre-rule coordinates, so edit from right to left.
+    var boundary = PreviewBoundary(index: segments.endIndex, offset: intermediateText.utf16.count)
     for match in application.matches().reversed() {
-      replacePreviewSegment(match, in: &segments)
+      replacePreviewSegment(match, in: &segments, before: &boundary)
     }
     intermediateText = application.replacingMatches()
   }
@@ -218,74 +219,85 @@ public func findReplacementMatches(_ rules: [ReplacementRule], in text: String)
 
 private struct PreviewSegment {
   let originalRange: NSRange
-  var units: [UInt16]
+  let units: [UInt16]
   let isReplacement: Bool
 }
 
-/// Untouched text can be split exactly. Generated text keeps its original
-/// region intact so partial later matches produce one final preview.
-private func splitPreviewSegment(at position: Int, in segments: inout [PreviewSegment]) {
-  var offset = 0
-  for (index, segment) in segments.enumerated() {
-    let local = position - offset
-    if local > 0 && local < segment.units.count && !segment.isReplacement {
-      segments.replaceSubrange(index...index, with: [
-        PreviewSegment(
-          originalRange: NSRange(location: segment.originalRange.location, length: local),
-          units: Array(segment.units[..<local]), isReplacement: false),
-        PreviewSegment(
-          originalRange: NSRange(location: segment.originalRange.location + local,
-            length: segment.originalRange.length - local),
-          units: Array(segment.units[local...]), isReplacement: false),
-      ])
-      return
-    }
-    offset += segment.units.count
+private struct PreviewBoundary {
+  var index: Int
+  var offset: Int
+
+  mutating func moveLeft(past segment: PreviewSegment) {
+    index -= 1
+    offset -= segment.units.count
   }
 }
 
-private func replacePreviewSegment(_ match: ReplacementMatch, in segments: inout [PreviewSegment]) {
+private func splitPreviewSegment(at local: Int, index: Int, in segments: inout [PreviewSegment]) {
+  let segment = segments[index]
+  segments.replaceSubrange(index...index, with: [
+    PreviewSegment(
+      originalRange: NSRange(location: segment.originalRange.location, length: local),
+      units: Array(segment.units[..<local]), isReplacement: false),
+    PreviewSegment(
+      originalRange: NSRange(location: segment.originalRange.location + local,
+        length: segment.originalRange.length - local),
+      units: Array(segment.units[local...]), isReplacement: false),
+  ])
+}
+
+private func replacePreviewSegment(
+  _ match: ReplacementMatch, in segments: inout [PreviewSegment], before right: inout PreviewBoundary
+) {
   let start = match.range.location
   let end = NSMaxRange(match.range)
-  splitPreviewSegment(at: end, in: &segments)
-  splitPreviewSegment(at: start, in: &segments)
 
-  var offset = 0
-  var first: Int?
-  var last: Int?
-  var regionStart = 0
-  var insertionIndex = 0
-  var originalPosition = 0
-  for (index, segment) in segments.enumerated() {
-    let segmentEnd = offset + segment.units.count
-    if segmentEnd <= start {
-      insertionIndex = index + 1
-      originalPosition = NSMaxRange(segment.originalRange)
+  while right.index > 0 {
+    let segment = segments[right.index - 1]
+    let segmentStart = right.offset - segment.units.count
+    // Keep already deleted regions at the insertion point before a zero-width match.
+    if start == end && right.offset == end { break }
+    if segmentStart < end {
+      if end < right.offset && !segment.isReplacement {
+        splitPreviewSegment(at: end - segmentStart, index: right.index - 1, in: &segments)
+        right.offset = end
+      }
+      break
     }
-    if (offset < end && segmentEnd > start)
-      || (start == end && offset < start && segmentEnd > start)
-    {
-      if first == nil { first = index; regionStart = offset }
-      last = index
-    }
-    offset = segmentEnd
+    right.moveLeft(past: segment)
   }
 
-  guard let first, let last else {
-    // A zero-width regex match at an existing boundary inserts new text.
-    segments.insert(PreviewSegment(
-      originalRange: NSRange(location: originalPosition, length: 0),
-      units: Array(match.replacement.utf16), isReplacement: true), at: insertionIndex)
-    return
+  // Splitting a generated segment would lose the original range of the whole preview.
+  var left = right
+  while left.offset > start {
+    let segment = segments[left.index - 1]
+    let segmentStart = left.offset - segment.units.count
+    if segmentStart < start && !segment.isReplacement {
+      splitPreviewSegment(at: start - segmentStart, index: left.index - 1, in: &segments)
+      left.offset = start
+      right.index += 1
+      break
+    }
+    left.moveLeft(past: segment)
   }
-  var units = segments[first...last].flatMap(\.units)
-  units.replaceSubrange((start - regionStart)..<(end - regionStart),
-    with: match.replacement.utf16)
-  let originalRange = NSRange(
-    location: segments[first].originalRange.location,
-    length: NSMaxRange(segments[last].originalRange) - segments[first].originalRange.location)
-  segments.replaceSubrange(first...last, with: [PreviewSegment(
-    originalRange: originalRange, units: units, isReplacement: true)])
+
+  let originalRange: NSRange
+  if left.index < right.index {
+    let first = segments[left.index]
+    let last = segments[right.index - 1]
+    originalRange = NSRange(
+      location: first.originalRange.location,
+      length: NSMaxRange(last.originalRange) - first.originalRange.location)
+  } else {
+    let originalPosition = left.index == 0 ? 0 : NSMaxRange(segments[left.index - 1].originalRange)
+    originalRange = NSRange(location: originalPosition, length: 0)
+  }
+  var units = segments[left.index..<right.index].flatMap(\.units)
+  units.replaceSubrange((start - left.offset)..<(end - left.offset), with: match.replacement.utf16)
+  segments.replaceSubrange(left.index..<right.index, with: [
+    PreviewSegment(originalRange: originalRange, units: units, isReplacement: true)
+  ])
+  right = PreviewBoundary(index: left.index + 1, offset: left.offset + units.count)
 }
 
 /// Build an NSRegularExpression for the given rule. Returns nil for invalid or empty patterns.
