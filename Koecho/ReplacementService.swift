@@ -132,12 +132,12 @@ final class ReplacementService {
       refreshCandidates()
       return
     }
-    let application = applyReplacementMatches(
-      matches, to: text, insertionPoint: voiceCoordinator.voiceInsertionPoint)
+    let application = ReplacementApplication(matches, to: text)
     let selection = textView.selectedRange()
-    let start = applyReplacementMatches(matches, to: text, insertionPoint: selection.location).insertionPoint
-    let end = applyReplacementMatches(matches, to: text, insertionPoint: NSMaxRange(selection)).insertionPoint
-    voiceCoordinator.moveVoiceInsertionPoint(to: application.insertionPoint, in: application.text)
+    let start = application.mapInsertionPoint(selection.location)
+    let end = application.mapInsertionPoint(NSMaxRange(selection))
+    let voicePoint = application.mapInsertionPoint(voiceCoordinator.voiceInsertionPoint)
+    voiceCoordinator.moveVoiceInsertionPoint(to: voicePoint, in: application.text)
     appState.setInputText(application.text)
     appState.errorMessage = nil
     textView.replaceText(

@@ -104,22 +104,6 @@ private func mergeCandidates(
   return merged
 }
 
-/// Apply one current-document match, using the same UTF-16 point mapping as
-/// whole-document replacement. The caller must validate the match's snapshot.
-public func applyReplacementMatch(
-  _ match: ReplacementMatch, to text: String, insertionPoint: Int
-) -> (text: String, insertionPoint: Int) {
-  let application = applyReplacementMatchMapping(match, to: text, insertionPoint: insertionPoint)
-  return (application.text, characterBoundary(atOrAfter: application.insertionPoint, in: application.text))
-}
-
-private func applyReplacementMatchMapping(
-  _ match: ReplacementMatch, to text: String, insertionPoint: Int
-) -> (text: String, insertionPoint: Int) {
-  let result = (text as NSString).replacingCharacters(in: match.range, with: match.replacement)
-  return (result, mapReplacementPoint(insertionPoint, through: match))
-}
-
 private func mapReplacementPoint(_ point: Int, through match: ReplacementMatch) -> Int {
   let start = match.range.location
   guard point > start else { return point }
@@ -177,14 +161,23 @@ public func replacementNavigationTarget(
 }
 
 /// Apply a validated, non-overlapping snapshot without searching generated text.
-/// Descending edits preserve original ranges and map each UTF-16 point cumulatively.
-public func applyReplacementMatches(
-  _ matches: [ReplacementMatch], to text: String, insertionPoint: Int
-) -> (text: String, insertionPoint: Int) {
-  let application = matches.sorted { $0.range.location > $1.range.location }.reduce((text, insertionPoint)) {
-    applyReplacementMatchMapping($1, to: $0.0, insertionPoint: $0.1)
+/// Descending edits preserve original ranges for both replacement and UTF-16 point mapping.
+public struct ReplacementApplication {
+  public let text: String
+  private let edits: [ReplacementMatch]
+
+  public init(_ matches: [ReplacementMatch], to text: String) {
+    let edits = matches.sorted { $0.range.location > $1.range.location }
+    self.edits = edits
+    self.text = edits.reduce(text) { result, edit in
+      (result as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+    }
   }
-  return (application.0, characterBoundary(atOrAfter: application.1, in: application.0))
+
+  public func mapInsertionPoint(_ point: Int) -> Int {
+    let mappedPoint = edits.reduce(point) { mapReplacementPoint($0, through: $1) }
+    return characterBoundary(atOrAfter: mappedPoint, in: text)
+  }
 }
 
 /// Preserve mapped coordinates until all edits finish: intermediate clusters

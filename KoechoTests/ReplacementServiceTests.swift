@@ -522,11 +522,13 @@ import Testing
     coordinator.textView = view
     coordinator.handleCursorMoved(7)
     view.selectedRangeValue = NSRange(location: 2, length: 5)
+    state.offerScriptUndo(restoring: "before")
     if local { service.replaceSelection() } else { service.replaceAll() }
     #expect(state.inputText == "😀long  xZ")
     #expect(view.string == state.inputText)
     #expect(view.selectedRange() == NSRange(location: 2, length: 7))
     #expect(coordinator.voiceInsertionPoint == 9)
+    #expect(state.scriptUndoText == nil)
     #expect(view.replacementCandidates == [ReplacementMatch(range: NSRange(location: 2, length: 4), replacement: "chain")])
     coordinator.voiceInput(didFinalize: "voice")
     #expect(state.inputText == "😀long  xvoiceZ")
