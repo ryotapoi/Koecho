@@ -78,6 +78,9 @@ def main():
     binary = build_tool()
     if args.action == 'build':
         return
+    if args.action == 'hotkeys':
+        subprocess.run([binary, 'hotkeys', session.BUNDLE], check=True, timeout=5)
+        return
     if args.action == 'clipboard-equals':
         subprocess.run([binary, 'clipboard-equals', args.value], check=True, timeout=5)
         return

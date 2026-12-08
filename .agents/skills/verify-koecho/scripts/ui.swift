@@ -108,23 +108,10 @@ private struct VerificationApp {
     return editor
   }
 
-  func hotkeys() throws {
-    let verification = try hotkey(bundleID)
-    let normal = try hotkey("com.ryotapoi.Koecho")
-    print("Verification: \(verification.modifierKey.rawValue) \(verification.side.rawValue) \(verification.tapMode.rawValue)")
-    print("Installed: \(normal.modifierKey.rawValue) \(normal.side.rawValue) \(normal.tapMode.rawValue)")
-    guard verification.modifierKey == .shift, verification.side == .right,
-      verification.tapMode == .singleToggle
-    else { throw UIError("Expected a single right Shift tap for verification") }
-    guard normal.modifierKey != .shift || normal.side != .right else {
-      throw UIError("Right Shift conflicts with the installed app")
-    }
-  }
-
   func send(_ key: Key, text: String?) throws {
     guard CGPreflightPostEventAccess() else { throw UIError("CGPreflightPostEventAccess=false") }
     if key == .rightShift {
-      try hotkeys()
+      try checkHotkeys(verificationBundleID: bundleID)
       let (status, value) = read(root, kAXWindowsAttribute)
       guard status == .success, (value as? [AXUIElement])?.isEmpty == true else {
         throw UIError("Right Shift is only sent to a windowless verification app")
@@ -165,8 +152,28 @@ private struct VerificationApp {
   }
 }
 
-private func hotkey(_ domain: String) throws -> HotkeyConfig {
+@MainActor
+private func checkHotkeys(verificationBundleID: String) throws {
+  let installedBundleID = "com.ryotapoi.Koecho"
+  let installedRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: installedBundleID).isEmpty
+  print("Installed app running: \(installedRunning)")
+  let verification = try hotkey(verificationBundleID, requireSaved: true)
+  let normal = try hotkey(installedBundleID, requireSaved: installedRunning)
+  print("Verification: \(verification.modifierKey.rawValue) \(verification.side.rawValue) \(verification.tapMode.rawValue)")
+  print("Installed: \(normal.modifierKey.rawValue) \(normal.side.rawValue) \(normal.tapMode.rawValue)")
+  let sameKey = verification.modifierKey == normal.modifierKey
+    && (verification.side == normal.side || normal.modifierKey == .fn)
+  let conflicts = installedRunning && sameKey
+  print("Hotkey conflict: \(conflicts)")
+  guard !conflicts else { throw UIError("Verification hotkey conflicts with the running installed app") }
+  guard verification.modifierKey == .shift, verification.side == .right,
+    verification.tapMode == .singleToggle
+  else { throw UIError("Expected a single right Shift tap for verification") }
+}
+
+private func hotkey(_ domain: String, requireSaved: Bool) throws -> HotkeyConfig {
   guard let saved = UserDefaults.standard.persistentDomain(forName: domain)?["hotkeyConfig"] else {
+    if requireSaved { throw UIError("Missing hotkey settings for \(domain)") }
     return .default
   }
   guard let data = saved as? Data else { throw UIError("Invalid hotkey settings for \(domain)") }
@@ -237,6 +244,10 @@ struct VerificationUI {
   }
 
   @MainActor private static func run(_ args: [String]) throws {
+    if args.count == 2 && args[0] == "hotkeys" {
+      try checkHotkeys(verificationBundleID: args[1])
+      return
+    }
     if args.count == 2 && args[0] == "clipboard" {
       try withClipboard(args[1])
       return
@@ -253,7 +264,6 @@ struct VerificationUI {
     let app = try VerificationApp(pid: pid, path: args[1], bundleID: args[2])
     switch args[3] {
     case "state": try app.state()
-    case "hotkeys": try app.hotkeys()
     case "body":
       let (status, value) = read(try app.editor(), kAXValueAttribute)
       guard status == .success, let body = value as? String else { throw UIError("AXValue: \(status.rawValue)") }
