@@ -4,11 +4,9 @@
 # Koecho がスクリプトに渡す入力と環境変数を表示します。
 # 設定画面でこのスクリプトを登録し、動作確認に使ってください。
 
-input="$(cat)"
-
 echo "=== Input (stdin) ==="
-echo "$input"
-echo ""
+cat
+printf '\n\n'
 echo "=== Environment ==="
 echo "KOECHO_SELECTION: ${KOECHO_SELECTION:-(empty)}"
 echo "KOECHO_SELECTION_START: ${KOECHO_SELECTION_START:-(empty)}"
