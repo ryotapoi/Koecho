@@ -31,7 +31,7 @@ public enum BuiltinScriptIndentationWidth: Int, Codable, Equatable, Hashable, Se
   case four = 4
 }
 
-public struct BuiltinScript: Codable, Equatable, Sendable {
+public struct BuiltinScript: Equatable, Sendable {
   public let feature: BuiltinScriptFeature
   public let indentationWidth: BuiltinScriptIndentationWidth?
 
