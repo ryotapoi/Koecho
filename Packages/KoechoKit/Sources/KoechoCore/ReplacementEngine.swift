@@ -52,18 +52,9 @@ public func applyReplacementRules(
       }
       edits.append(contentsOf: changedMatches.reversed())
     }
-    var shift = 0
-    for match in application.matches {
-      if point <= match.range.location { break }
-      let replacementLength = match.replacement.utf16.count
-      if point < NSMaxRange(match.range) {
-        point = match.range.location + shift + min(point - match.range.location, replacementLength)
-        shift = 0
-        break
-      }
-      shift += replacementLength - match.range.length
+    for match in application.matches.reversed() {
+      point = mapReplacementPoint(point, through: match)
     }
-    point += shift
     result = application.result
   }
   return (result, characterBoundary(atOrAfter: point, in: result), edits)
@@ -101,15 +92,18 @@ private func applyReplacementMatchMapping(
   _ match: ReplacementMatch, to text: String, insertionPoint: Int
 ) -> (text: String, insertionPoint: Int) {
   let result = (text as NSString).replacingCharacters(in: match.range, with: match.replacement)
-  let point: Int
-  if insertionPoint <= match.range.location {
-    point = insertionPoint
-  } else if insertionPoint < NSMaxRange(match.range) {
-    point = match.range.location + min(insertionPoint - match.range.location, match.replacement.utf16.count)
-  } else {
-    point = insertionPoint + match.replacement.utf16.count - match.range.length
+  return (result, mapReplacementPoint(insertionPoint, through: match))
+}
+
+private func mapReplacementPoint(_ point: Int, through match: ReplacementMatch) -> Int {
+  let start = match.range.location
+  guard point > start else { return point }
+  let replacementLength = match.replacement.utf16.count
+  if point < NSMaxRange(match.range) {
+    return start + min(point - start, replacementLength)
   }
-  return (result, point)
+  let (mappedPoint, overflow) = point.addingReportingOverflow(replacementLength - match.range.length)
+  return overflow ? Int.max : mappedPoint
 }
 
 /// Select fully contained occurrences, or one occurrence at the caret.

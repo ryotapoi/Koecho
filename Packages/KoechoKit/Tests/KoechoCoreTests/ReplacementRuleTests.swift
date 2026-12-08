@@ -166,6 +166,55 @@ struct ReplacementRuleTests {
     }
   }
 
+  @Test func earlierMatchShiftsPointInsideLaterMatch() {
+    let rules = [
+      ReplacementRule(pattern: "ab", replacement: "LONG"),
+      ReplacementRule(pattern: "Z", replacement: "!"),
+    ]
+    let result = applyReplacementRules(rules, to: "ab abZ", insertionPoint: 4)
+    #expect(result.text == "LONG LONG!")
+    #expect(result.insertionPoint == 6)
+    #expect(
+      result.edits == [
+        ReplacementMatch(range: NSRange(location: 3, length: 2), replacement: "LONG"),
+        ReplacementMatch(range: NSRange(location: 0, length: 2), replacement: "LONG"),
+        ReplacementMatch(range: NSRange(location: 9, length: 1), replacement: "!"),
+      ])
+  }
+
+  @Test func zeroWidthInsertionLeavesPointAtItsStart() {
+    let rules = [ReplacementRule(pattern: "(?=b)", replacement: "!", usesRegularExpression: true)]
+    for (point, expected) in [(-1, 0), (0, 0), (1, 1), (2, 3), (3, 3)] {
+      let result = applyReplacementRules(rules, to: "ab", insertionPoint: point)
+      #expect(result.text == "a!b")
+      #expect(result.insertionPoint == expected)
+      #expect(
+        result.edits == [ReplacementMatch(range: NSRange(location: 1, length: 0), replacement: "!")]
+      )
+    }
+  }
+
+  @Test func returnedEditsExcludeExactUTF16Matches() {
+    let decomposed = "e\u{301}"
+    let rules = [
+      ReplacementRule(
+        pattern: "é|\(decomposed)", replacement: decomposed, usesRegularExpression: true)
+    ]
+    let result = applyReplacementRules(rules, to: "é \(decomposed)", insertionPoint: 3)
+    #expect(result.text.utf16.elementsEqual("\(decomposed) \(decomposed)".utf16))
+    #expect(result.insertionPoint == 5)
+    #expect(result.edits.count == 1)
+    #expect(result.edits.first?.range == NSRange(location: 0, length: 1))
+    #expect(result.edits.first?.replacement.utf16.elementsEqual(decomposed.utf16) == true)
+  }
+
+  @Test func automaticReplacementClampsPointFarPastEnd() {
+    let rules = [ReplacementRule(pattern: "aa|(b)", replacement: "$1$1", usesRegularExpression: true)]
+    let result = applyReplacementRules(rules, to: "aa b", insertionPoint: Int.max)
+    #expect(result.text == " bb")
+    #expect(result.insertionPoint == 3)
+  }
+
   @Test func previewTracksLaterFrontEditsAndPartialGeneratedMatches() {
     let rules = [
       ReplacementRule(pattern: "z", replacement: "zzzz"),
