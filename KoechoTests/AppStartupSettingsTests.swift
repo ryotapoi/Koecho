@@ -148,15 +148,37 @@ struct AppStartupSettingsTests {
     #expect(preserved["voiceInputShortcut"] is Data)
   }
 
-  @Test func historySettingsFieldsCanReenterDefaultLimits() throws {
+  @Test func historySettingsFieldsApplyLimitsOnlyAfterEditingEnds() throws {
     let suite = "koecho-history-field-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set("invalid", forKey: "historyMaxCount")
     defaults.set("invalid", forKey: "historyRetentionDays")
     let settings = HistorySettings(defaults: defaults)
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("history.json")
+    let now = Date()
+    let entries = (0..<502).map { index in
+      let ageInDays =
+        switch index {
+        case ..<12: 5
+        case ..<498: 20
+        default: 40
+        }
+      return HistoryEntry(
+        text: "Entry \(index)",
+        timestamp: now.addingTimeInterval(-Double(ageInDays * 86_400 + index))
+      )
+    }
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    try encoder.encode(entries).write(to: file)
+    let store = HistoryStore(directoryURL: directory)
     let host = NSHostingView(
-      rootView: HistorySettingsGroup(settings: settings).environment(\.locale, Locale(identifier: "en_US"))
+      rootView: HistorySettingsGroup(settings: settings, historyStore: store).environment(
+        \.locale, Locale(identifier: "en_US"))
     )
     let window = NSWindow(contentViewController: NSViewController())
     window.contentView = host
@@ -172,19 +194,61 @@ struct AppStartupSettingsTests {
       return view.subviews.flatMap { textFields(in: $0) }
     }
     let fields = textFields(in: host).filter(\.isEditable)
-    for value in ["500", "30"] {
-      let field = try #require(fields.first { $0.placeholderString == value })
-      #expect(field.stringValue.isEmpty)
+    for (placeholder, limit, value, expectedLimit, remainingCount) in [
+      ("500", \HistorySettings.historyMaxCount, "+1,000", 1000, 502),
+      ("500", \HistorySettings.historyMaxCount, "500", 500, 500),
+      ("30", \HistorySettings.historyRetentionDays, "30", 30, 498),
+      ("500", \HistorySettings.historyMaxCount, "25", 25, 25),
+      ("30", \HistorySettings.historyRetentionDays, "15", 15, 12),
+    ] {
+      let field = try #require(fields.first { $0.placeholderString == placeholder })
+      let previousValue = settings[keyPath: limit]
+      let previousEntries = store.entries
+      let previousData = try Data(contentsOf: file)
+      if previousValue == nil { #expect(field.stringValue.isEmpty) }
       #expect(window.makeFirstResponder(field))
       let editor = try #require(field.currentEditor() as? NSTextView)
-      editor.insertText(value, replacementRange: editor.selectedRange())
+      editor.insertText(
+        String(value.prefix(1)),
+        replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+      #expect(settings[keyPath: limit] == previousValue)
+      editor.insertText(String(value.dropFirst()), replacementRange: editor.selectedRange())
+      #expect(settings[keyPath: limit] == previousValue)
+      #expect(store.entries == previousEntries)
+      #expect(try Data(contentsOf: file) == previousData)
       #expect(window.makeFirstResponder(nil))
+      #expect(settings[keyPath: limit] == expectedLimit)
+      let expectedIDs = entries.prefix(remainingCount).map(\.id)
+      #expect(store.entries.map(\.id) == expectedIDs)
+      #expect(HistoryStore(directoryURL: directory).entries.map(\.id) == expectedIDs)
+    }
+
+    let maxCount = try #require(fields.first { $0.placeholderString == "500" })
+    let previousEntries = store.entries
+    let previousData = try Data(contentsOf: file)
+    for invalidValue in ["2.5", "2 days", "2e0"] {
+      #expect(window.makeFirstResponder(maxCount))
+      let editor = try #require(maxCount.currentEditor() as? NSTextView)
+      editor.insertText(
+        invalidValue, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+      #expect(window.makeFirstResponder(nil))
+      #expect(settings.historyMaxCount == 25)
+      #expect(store.entries == previousEntries)
+      #expect(try Data(contentsOf: file) == previousData)
     }
 
     let reloaded = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
     #expect(reloaded.loadFailures.isEmpty)
-    #expect(reloaded.historyMaxCount == 500)
-    #expect(reloaded.historyRetentionDays == 30)
+    #expect(reloaded.historyMaxCount == 25)
+    #expect(reloaded.historyRetentionDays == 15)
+
+    #expect(window.makeFirstResponder(maxCount))
+    let editor = try #require(maxCount.currentEditor() as? NSTextView)
+    editor.insertText("-2", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    #expect(window.makeFirstResponder(nil))
+    #expect(settings.historyMaxCount == 1)
+    #expect(store.entries.map(\.id) == [entries[0].id])
+    #expect(HistoryStore(directoryURL: directory).entries.map(\.id) == [entries[0].id])
   }
 
   @Test func normalStartupRetainsSettingsAndNormalization() throws {

@@ -1,20 +1,22 @@
 import KoechoCore
+import KoechoPlatform
 import SwiftUI
 
 struct HistorySettingsGroup: View {
   @Bindable var settings: HistorySettings
+  let historyStore: HistoryStore
 
   var body: some View {
     Form {
       Section("History") {
         Toggle("Enable History", isOn: $settings.isHistoryEnabled)
-        TextField(
-          "Max entries", value: $settings.historyMaxCount, format: .number,
-          prompt: Text(HistorySettings.defaultMaxCount, format: .number)
+        HistoryLimitField(
+          "Max entries", value: $settings.historyMaxCount,
+          defaultValue: HistorySettings.defaultMaxCount, onChange: purgeHistory
         )
-        TextField(
-          "Retention days", value: $settings.historyRetentionDays, format: .number,
-          prompt: Text(HistorySettings.defaultRetentionDays, format: .number)
+        HistoryLimitField(
+          "Retention days", value: $settings.historyRetentionDays,
+          defaultValue: HistorySettings.defaultRetentionDays, onChange: purgeHistory
         )
       }
     }
@@ -22,5 +24,9 @@ struct HistorySettingsGroup: View {
     .contentMargins(.bottom, 0, for: .scrollContent)
     .scrollDisabled(true)
     .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private func purgeHistory() {
+    historyStore.purge(settings: settings)
   }
 }

@@ -27,7 +27,7 @@ struct HistoryView: View {
 
   var body: some View {
     VStack(spacing: 8) {
-      HistorySettingsGroup(settings: historySettings)
+      HistorySettingsGroup(settings: historySettings, historyStore: historyStore)
         .layoutPriority(1)
 
       if historyStore.isUnavailable {

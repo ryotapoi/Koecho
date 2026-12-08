@@ -21,7 +21,6 @@ struct KoechoApp: App {
   private let foregroundApplications: ForegroundApplications?
   @State private var panelController: InputPanelController?
   @State private var hotkeyService: HotkeyService?
-  @State private var didPurge = false
   @State private var didShowSettingsLoadAlert = false
   @State private var inputPanelLanguages = InputPanelLanguages()
 
@@ -108,13 +107,13 @@ struct KoechoApp: App {
     }
     .menuBarExtraStyle(.menu)
     .environment(appState)
+    .onChange(of: ObjectIdentifier(historyStore), initial: true) {
+      guard !Self.isTesting else { return }
+      historyStore.purge(settings: appState.settings.history)
+    }
     .onChange(of: appState.isInputPanelVisible, initial: true) {
       guard !Self.isTesting else { return }
       startHotkeyService()
-      if !didPurge {
-        didPurge = true
-        historyStore.purge(settings: appState.settings.history)
-      }
       presentSettingsLoadAlertIfNeeded()
     }
     .onChange(of: appState.settings.hotkey.hotkeyConfig) { _, newConfig in
