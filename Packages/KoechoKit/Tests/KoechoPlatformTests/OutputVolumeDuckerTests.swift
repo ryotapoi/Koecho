@@ -91,6 +91,35 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.writes.map(\.volume) == [])
   }
 
+  @Test(arguments: [nil as AudioDeviceID?, 1])
+  func supportedOutputIsDuckedWhenItBecomesAvailable(initialDeviceID: AudioDeviceID?) {
+    let settings = makeSettings(enabled: true, level: 0.3)
+    let coreAudio = CoreAudioSpy()
+    coreAudio.defaultOutputDeviceID = initialDeviceID
+    coreAudio.elements[2] = 1
+    coreAudio.volumes[2] = 0.8
+    let ducker = OutputVolumeDucker(settings: settings, coreAudio: coreAudio.makeOperations())
+
+    ducker.duck()
+    ducker.duck()
+
+    #expect(coreAudio.addedListeners.count == 1)
+    #expect(coreAudio.writes.isEmpty)
+
+    coreAudio.defaultOutputDeviceID = 2
+    ducker.handleOutputDeviceChanged()
+
+    #expect(coreAudio.volumes[2] == 0.3)
+
+    ducker.restore()
+
+    #expect(coreAudio.writes.map(\.volume) == [0.3, 0.8])
+    #expect(coreAudio.writes.map(\.deviceID) == [2, 2])
+    #expect(coreAudio.writes.map(\.element) == [1, 1])
+    #expect(coreAudio.removedListeners.count == 1)
+    #expect(coreAudio.removedListeners.first === coreAudio.addedListeners.first)
+  }
+
   @Test func outputDeviceChangeRestoresOldDeviceAndDucksNewDevice() {
     let settings = makeSettings(enabled: true, level: 0.3)
     let coreAudio = CoreAudioSpy()

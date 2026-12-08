@@ -75,39 +75,9 @@ public final class OutputVolumeDucker: VolumeDucking {
   public func duck() {
     guard settings.isVolumeDuckingEnabled, !isDucked else { return }
 
-    guard let deviceID = defaultOutputDeviceID() else {
-      logger.info("No default output device, skipping ducking")
-      return
-    }
-
     installOutputDeviceListener()
-
-    guard let element = outputVolumeElement(for: deviceID) else {
-      // Device doesn't support volume control; keep isDucked true so
-      // the listener is active for device changes.
-      isDucked = true
-      logger.info("Output device does not support volume control, listener installed")
-      return
-    }
-
-    guard let currentVolume = readOutputVolume(deviceID: deviceID, element: element) else {
-      isDucked = true
-      logger.warning("Failed to read output volume, listener installed")
-      return
-    }
-    let target = min(currentVolume, settings.volumeDuckingLevel)
-
-    if target < currentVolume {
-      savedVolume = currentVolume
-      duckedDeviceID = deviceID
-      duckedElement = element
-      setOutputVolume(target, deviceID: deviceID, element: element)
-      logger.info(
-        "Ducked output volume from \(currentVolume, privacy: .public) to \(target, privacy: .public)"
-      )
-    }
-
     isDucked = true
+    handleOutputDeviceChanged()
   }
 
   public func restore() {
@@ -138,29 +108,30 @@ public final class OutputVolumeDucker: VolumeDucking {
     duckedDeviceID = kAudioObjectUnknown
     duckedElement = kAudioObjectPropertyElementMain
 
-    guard let newDeviceID = defaultOutputDeviceID() else {
-      logger.info("No new default output device after change")
+    guard let deviceID = defaultOutputDeviceID() else {
+      logger.info("No default output device")
       return
     }
 
-    guard let element = outputVolumeElement(for: newDeviceID) else {
-      logger.info("New output device does not support volume control")
+    guard let element = outputVolumeElement(for: deviceID) else {
+      logger.info("Output device does not support volume control")
       return
     }
 
-    guard let currentVolume = readOutputVolume(deviceID: newDeviceID, element: element) else {
-      logger.warning("Failed to read new device volume")
+    guard let currentVolume = readOutputVolume(deviceID: deviceID, element: element) else {
+      logger.warning("Failed to read output volume")
       return
     }
     let target = min(currentVolume, settings.volumeDuckingLevel)
 
     if target < currentVolume {
       savedVolume = currentVolume
-      duckedDeviceID = newDeviceID
+      duckedDeviceID = deviceID
       duckedElement = element
-      setOutputVolume(target, deviceID: newDeviceID, element: element)
+      setOutputVolume(target, deviceID: deviceID, element: element)
       logger.info(
-        "Ducked new device from \(currentVolume, privacy: .public) to \(target, privacy: .public)")
+        "Ducked output volume from \(currentVolume, privacy: .public) to \(target, privacy: .public)"
+      )
     }
   }
 
