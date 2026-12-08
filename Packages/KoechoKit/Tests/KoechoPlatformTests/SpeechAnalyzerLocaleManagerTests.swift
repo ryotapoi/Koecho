@@ -73,6 +73,75 @@ struct SpeechAnalyzerLocaleManagerTests {
     #expect(manager.allLocales.first { $0.identifier == french.identifier }?.isReserved == true)
   }
 
+  @Test(arguments: [false, true], [false, true])
+  func earlierPreparationDoesNotChangeCurrentDownloadDisplay(
+    earlierFails: Bool, currentFails: Bool
+  ) async {
+    let models = LocaleModels()
+    let manager = models.manager()
+    models.cache.invalidate(for: Locale(identifier: "ja_JP"))
+    let earlierModel = SpeechPreparationSuspension<String?>()
+    let currentModel = SpeechPreparationSuspension<String?>()
+    models.installationRequest = { locale in
+      let model = locale.identifier == "fr_FR" ? earlierModel : currentModel
+      return {
+        if let detail = await model.wait() {
+          throw NSError(
+            domain: "ModelTest", code: 1, userInfo: [NSLocalizedDescriptionKey: detail])
+        }
+      }
+    }
+
+    let earlier = Task { await manager.loadLocales(currentSelection: "fr_FR") }
+    await earlierModel.waitForArrival()
+    #expect(!manager.isLoading)
+    #expect(manager.reservedLocales.map(\.identifier) == ["ja_JP"])
+    let current = Task { await manager.downloadAsset(for: "ja_JP", currentSelection: "ja_JP") }
+    await currentModel.waitForArrival()
+
+    earlierModel.resume(returning: earlierFails ? "Earlier model failed" : nil)
+    _ = await earlier.value
+    #expect(manager.isDownloading)
+    #expect(manager.downloadErrorDetail == nil)
+    #expect(
+      models.cache.isVerified(localeKey: SpeechLocale.normalizationKey("fr_FR")) == !earlierFails)
+
+    let currentError = currentFails ? "Current model failed" : nil
+    currentModel.resume(returning: currentError)
+    await current.value
+    #expect(!manager.isDownloading)
+    #expect(manager.downloadErrorDetail == currentError)
+  }
+
+  @Test func verifiedSelectionClearsEarlierProgressAndIgnoresLateFailure() async {
+    let models = LocaleModels()
+    let manager = models.manager()
+    let earlierModel = SpeechPreparationSuspension<Bool>()
+    models.installationRequest = { _ in
+      return {
+        _ = await earlierModel.wait()
+        throw NSError(domain: "ModelTest", code: 1)
+      }
+    }
+
+    let earlier = Task { await manager.loadLocales(currentSelection: "fr_FR") }
+    await earlierModel.waitForArrival()
+    #expect(manager.isDownloading)
+    let reservationRead = SpeechPreparationSuspension<Bool>()
+    models.beforeReservationRead = { _ = await reservationRead.wait() }
+    let current = Task { await manager.downloadAsset(for: "ja_JP", currentSelection: "ja_JP") }
+    await reservationRead.waitForArrival()
+    #expect(!manager.isDownloading)
+    #expect(manager.downloadErrorDetail == nil)
+    reservationRead.resume(returning: true)
+    await current.value
+
+    earlierModel.resume(returning: true)
+    _ = await earlier.value
+    #expect(!manager.isDownloading)
+    #expect(manager.downloadErrorDetail == nil)
+  }
+
   @Test(arguments: [false, true])
   func settingsKeepPreparationFailureDetail(osCancellation: Bool) async throws {
     let models = LocaleModels()
@@ -102,6 +171,10 @@ struct SpeechAnalyzerLocaleManagerTests {
     }
     #expect(!models.cache.isVerified(localeKey: french.normalizedKey))
     #expect(manager.reservedLocales.map(\.identifier) == ["ja_JP"])
+
+    await manager.downloadAsset(for: "ja_JP", currentSelection: "ja_JP")
+    #expect(!manager.isDownloading)
+    #expect(manager.downloadErrorDetail == nil)
   }
 
   @Test func cancelledReservationReadDoesNotPublishSuccess() async {

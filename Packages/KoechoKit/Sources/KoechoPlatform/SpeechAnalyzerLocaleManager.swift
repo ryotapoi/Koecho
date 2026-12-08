@@ -1,3 +1,4 @@
+import Foundation
 import KoechoCore
 import Observation
 import Speech
@@ -49,8 +50,24 @@ public final class SpeechAnalyzerLocaleManager {
 
   public private(set) var allLocales: [LocaleItem] = []
   public private(set) var isLoading = true
-  public private(set) var isDownloading = false
-  public private(set) var downloadErrorDetail: String?
+
+  private enum SelectionDownload: Equatable {
+    case idle
+    case preparing(id: UUID, showsProgress: Bool)
+    case failed(String)
+  }
+
+  private var selectionDownload: SelectionDownload = .idle
+
+  public var isDownloading: Bool {
+    if case .preparing(_, showsProgress: true) = selectionDownload { return true }
+    return false
+  }
+
+  public var downloadErrorDetail: String? {
+    if case .failed(let detail) = selectionDownload { return detail }
+    return nil
+  }
 
   public convenience init() {
     self.init(verificationCache: .shared)
@@ -112,17 +129,20 @@ public final class SpeechAnalyzerLocaleManager {
     else { return }
 
     let isVerified = verificationCache.isVerified(localeKey: localeKey)
-    if !isVerified { isDownloading = true }
-    defer {
-      if !isVerified { isDownloading = false }
-    }
+    let requestID = UUID()
+    selectionDownload = .preparing(id: requestID, showsProgress: !isVerified)
 
+    var completion: SelectionDownload = .idle
     do {
       try await prepareModel(for: identifier, localeKey: localeKey, isVerified: isVerified)
     } catch {
-      guard !Task.isCancelled else { return }
-      downloadErrorDetail = error.localizedDescription
+      if !Task.isCancelled { completion = .failed(error.localizedDescription) }
     }
+
+    guard case .preparing(let activeID, _) = selectionDownload, activeID == requestID else {
+      return
+    }
+    selectionDownload = completion
   }
 
   public func downloadLocale(_ item: LocaleItem) async throws {
@@ -146,10 +166,6 @@ public final class SpeechAnalyzerLocaleManager {
     // A retained file is not proof that the model can be used without a new reservation.
     await AssetInventory.release(reservedLocale: reservedLocale)
     verificationCache.invalidate(for: Locale(identifier: item.identifier))
-  }
-
-  public func clearDownloadError() {
-    downloadErrorDetail = nil
   }
 
   public func refreshMenuLocales() async -> [LocaleItem] {

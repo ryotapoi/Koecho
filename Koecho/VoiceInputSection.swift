@@ -108,7 +108,6 @@ private struct SpeechAnalyzerLanguageSection: View {
     }
     .task(id: selection) {
       guard !manager.isLoading else { return }
-      manager.clearDownloadError()
       await manager.downloadAsset(for: selection, currentSelection: selection)
       guard !Task.isCancelled else { return }
       await onSpeechLocalesChanged()
