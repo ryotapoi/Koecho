@@ -22,7 +22,6 @@ public final class AudioDeviceManager {
   private var monitoredDeviceID: AudioDeviceID {
     monitoringState.target?.deviceID ?? kAudioObjectUnknown
   }
-  private var isUpdatingVolume = false
 
   // CoreAudio listener blocks (retained for removal in deinit).
   @ObservationIgnored private var deviceListListenerBlock:
@@ -142,7 +141,6 @@ public final class AudioDeviceManager {
       mElement: element
     )
 
-    isUpdatingVolume = true
     var value = clamped
     let status = AudioObjectSetPropertyData(
       monitoredDeviceID, &address, 0, nil,
@@ -153,7 +151,6 @@ public final class AudioDeviceManager {
     } else {
       logger.warning("Failed to set input volume (status: \(status))")
     }
-    isUpdatingVolume = false
   }
 
   // MARK: - Volume monitoring
@@ -240,7 +237,7 @@ public final class AudioDeviceManager {
 
     let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
       Task { @MainActor [weak self] in
-        guard let self, !self.isUpdatingVolume else { return }
+        guard let self else { return }
         self.inputVolume = self.readVolume(
           deviceID: self.monitoredDeviceID,
           element: self.volumeListenerElement

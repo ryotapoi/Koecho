@@ -5,15 +5,12 @@ public struct AudioInputDevice: Identifiable, Equatable, Sendable {
   public let audioDeviceID: AudioDeviceID
   public let uid: String
   public let name: String
-  public let supportsVolumeControl: Bool
   public var id: String { uid }
 
-  public init(audioDeviceID: AudioDeviceID, uid: String, name: String, supportsVolumeControl: Bool)
-  {
+  public init(audioDeviceID: AudioDeviceID, uid: String, name: String) {
     self.audioDeviceID = audioDeviceID
     self.uid = uid
     self.name = name
-    self.supportsVolumeControl = supportsVolumeControl
   }
 }
 
@@ -92,13 +89,7 @@ public enum AudioDeviceListing {
       guard hasInputChannels(deviceID) else { return nil }
       guard let uid = deviceUID(for: deviceID) else { return nil }
       let name = deviceName(for: deviceID) ?? uid
-      let supportsVolume = supportsVolumeControl(deviceID)
-      return AudioInputDevice(
-        audioDeviceID: deviceID,
-        uid: uid,
-        name: name,
-        supportsVolumeControl: supportsVolume
-      )
+      return AudioInputDevice(audioDeviceID: deviceID, uid: uid, name: name)
     }
   }
 
