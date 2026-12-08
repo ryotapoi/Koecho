@@ -936,6 +936,37 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedTexts == [autoRun ? "こんにちは WORLD" : "こんにちは world"])
   }
 
+  @Test func confirmSkipsAutoRunAfterSelectedScriptRequiresPrompt() async throws {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    defer { ctx.controller.panel.close() }
+    let scripts = ctx.appState.settings.script
+    var selected = Script(name: "Upper", scriptPath: "tr a-z A-Z")
+    let other = Script(name: "Other", scriptPath: "echo other")
+    scripts.scripts = [selected, other]
+    scripts.autoRunScriptId = selected.id
+    let menu = AutoRunScriptMenuContent(
+      scriptSettings: scripts, onSelect: ctx.appState.selectAutoRunScript)
+    try #require(menu.selection(for: selected.id).wrappedValue)
+
+    selected.requiresPrompt = true
+    scripts.updateScript(selected)
+    #expect(menu.selection(for: nil).wrappedValue)
+    #expect(!menu.selection(for: other.id).wrappedValue)
+
+    selected.requiresPrompt = false
+    scripts.updateScript(selected)
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.replaceText("hello")
+    ctx.appState.setInputText("hello")
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    #expect(ctx.paster.pastedTexts == ["hello"])
+  }
+
   @Test func reusedControllerUsesLatestPasteDelay() async throws {
     let ctx = makeController()
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = false

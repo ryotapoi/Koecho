@@ -218,12 +218,19 @@ struct ScriptSettingsTests {
   @Test func resetScriptsDiscardsProtectedDataAndPreventsBuiltinReregistration() throws {
     let defaults = makeDefaults()
     defaults.set(Data("invalid json".utf8), forKey: "scripts")
+    let id = UUID()
+    defaults.set(id.uuidString, forKey: "autoRunScriptId")
     let settings = ScriptSettings(defaults: defaults)
+    #expect(settings.autoRunScriptId == id)
+    #expect(settings.autoRunScript == nil)
+    #expect(defaults.string(forKey: "autoRunScriptId") == id.uuidString)
 
     settings.resetScripts()
 
     #expect(!settings.isScriptsProtected)
     #expect(settings.scripts.isEmpty)
+    #expect(settings.autoRunScriptId == nil)
+    #expect(defaults.object(forKey: "autoRunScriptId") == nil)
     #expect(defaults.bool(forKey: "builtinScriptsRegistered"))
     let data = try #require(defaults.data(forKey: "scripts"))
     #expect(try JSONDecoder().decode([Script].self, from: data).isEmpty)
@@ -454,26 +461,106 @@ struct ScriptSettingsTests {
 
   // MARK: - Auto-Run Script
 
+  @Test func requiringPromptClearsAutoRunSelectionUntilReselected() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = ScriptSettings(defaults: defaults)
+    var selected = Script(name: "Selected", scriptPath: "cat")
+    var other = Script(name: "Other", scriptPath: "cat")
+    settings.scripts = [selected, other]
+    settings.autoRunScriptId = selected.id
+    try #require(settings.autoRunScript == selected)
+
+    other.requiresPrompt = true
+    settings.updateScript(other)
+    #expect(settings.autoRunScript == selected)
+    other.requiresPrompt = false
+    settings.updateScript(other)
+
+    selected.name = "Renamed"
+    settings.updateScript(selected)
+    #expect(settings.autoRunScript == selected)
+
+    selected.requiresPrompt = true
+    settings.updateScript(selected)
+    #expect(settings.autoRunScript == nil)
+    #expect(settings.autoRunScriptId == nil)
+    #expect(settings.eligibleAutoRunScripts == [other])
+    #expect(defaults.object(forKey: "autoRunScriptId") == nil)
+
+    selected.requiresPrompt = false
+    settings.updateScript(selected)
+    #expect(settings.autoRunScript == nil)
+    let reloaded = ScriptSettings(defaults: defaults)
+    #expect(reloaded.autoRunScriptId == nil)
+    #expect(reloaded.autoRunScript == nil)
+
+    reloaded.autoRunScriptId = selected.id
+    #expect(reloaded.autoRunScript == selected)
+  }
+
   @Test func autoRunScriptIdPersistence() {
     let defaults = makeDefaults()
-    let scriptId = UUID()
+    let script = Script(name: "Auto", scriptPath: "cat")
 
     let settings = ScriptSettings(defaults: defaults)
-    settings.autoRunScriptId = scriptId
+    settings.addScript(script)
+    settings.autoRunScriptId = script.id
 
+    #expect(defaults.string(forKey: "autoRunScriptId") == script.id.uuidString)
     let reloaded = ScriptSettings(defaults: defaults)
-    #expect(reloaded.autoRunScriptId == scriptId)
+    #expect(reloaded.autoRunScriptId == script.id)
+    #expect(reloaded.autoRunScript == script)
   }
 
   @Test func autoRunScriptIdNilPersistence() {
     let defaults = makeDefaults()
+    let script = Script(name: "Auto", scriptPath: "cat")
 
     let settings = ScriptSettings(defaults: defaults)
-    settings.autoRunScriptId = UUID()
+    settings.addScript(script)
+    settings.autoRunScriptId = script.id
     settings.autoRunScriptId = nil
 
+    #expect(defaults.object(forKey: "autoRunScriptId") == nil)
     let reloaded = ScriptSettings(defaults: defaults)
     #expect(reloaded.autoRunScriptId == nil)
+  }
+
+  @Test func clearsPreviouslySavedAutoRunSelectionForPromptScript() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let selected = Script(name: "Prompt", scriptPath: "cat", requiresPrompt: true)
+    let other = Script(name: "Other", scriptPath: "cat")
+    defaults.set(try JSONEncoder().encode([selected, other]), forKey: "scripts")
+    defaults.set(true, forKey: "builtinScriptsRegistered")
+    defaults.set(selected.id.uuidString, forKey: "autoRunScriptId")
+
+    let settings = ScriptSettings(defaults: defaults)
+
+    #expect(settings.scripts == [selected, other])
+    #expect(settings.eligibleAutoRunScripts == [other])
+    #expect(settings.loadFailures.isEmpty)
+    #expect(settings.autoRunScriptId == nil)
+    #expect(settings.autoRunScript == nil)
+    #expect(defaults.object(forKey: "autoRunScriptId") == nil)
+  }
+
+  @Test func replacingScriptListClearsSelectionForRemovedScript() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = ScriptSettings(defaults: defaults)
+    let script = Script(name: "Auto", scriptPath: "cat")
+    settings.scripts = [script]
+    settings.autoRunScriptId = script.id
+
+    settings.scripts = []
+    #expect(settings.autoRunScriptId == nil)
+    settings.addScript(script)
+    #expect(settings.autoRunScript == nil)
   }
 
   // MARK: - Eligible Auto-Run Scripts
@@ -494,6 +581,7 @@ struct ScriptSettingsTests {
     settings.scripts = [promptScript, normalScript]
 
     settings.autoRunScriptId = promptScript.id
+    #expect(settings.autoRunScriptId == nil)
     #expect(settings.autoRunScript == nil)
 
     settings.autoRunScriptId = normalScript.id
@@ -506,6 +594,7 @@ struct ScriptSettingsTests {
 
     #expect(settings.eligibleAutoRunScripts.isEmpty)
     settings.autoRunScriptId = builtin.id
+    #expect(settings.autoRunScriptId == nil)
     #expect(settings.autoRunScript == nil)
   }
 

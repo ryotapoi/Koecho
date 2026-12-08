@@ -141,10 +141,6 @@ public final class ScriptSettings {
   public func deleteScript(id: UUID) {
     guard !isScriptsProtected else { return }
     scripts.removeAll { $0.id == id }
-    if _autoRunScriptId == id {
-      _autoRunScriptId = nil
-    }
-    save()
   }
 
   public func moveScripts(from source: IndexSet, to destination: Int) {
@@ -164,6 +160,9 @@ public final class ScriptSettings {
   private func save() {
     defaults.set(_scriptTimeout, forKey: SettingsLoadFailure.scriptTimeout.rawValue)
     if !isScriptsProtected {
+      if _autoRunScriptId != nil && autoRunScript == nil {
+        _autoRunScriptId = nil
+      }
       do {
         let data = try JSONEncoder().encode(_scripts)
         defaults.set(data, forKey: "scripts")
