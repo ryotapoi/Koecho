@@ -5,6 +5,11 @@ import os
 
 @MainActor
 final class VoiceInputCoordinator: VoiceInputDelegate {
+  private enum SpeechDestination: Equatable {
+    case field(InputPanelState.SpeechTarget)
+    case closedPrompt
+  }
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "VoiceInputCoordinator")
   private let appState: AppState
   private let makeEngine: () -> any VoiceInputEngine
@@ -18,7 +23,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private(set) var recognition = VoiceSessionState()
   private var engineSessionID = UUID()
   private var stopTask: Task<Void, Never>?
-  private var pendingSpeechTarget: InputPanelState.SpeechTarget?
+  private var pendingSpeechDestination: SpeechDestination?
   private var sessionID: UUID {
     (engine as? any TranscriberRestartable)?.recognitionSessionID ?? engineSessionID
   }
@@ -27,6 +32,24 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   var onReplacementInput: (() -> Void)?
   var onCursorAutoReplacement: (() -> Void)?
+
+  func didClosePrompt() {
+    if pendingSpeechDestination == .field(.prompt) { pendingSpeechDestination = .closedPrompt }
+    currentVoiceTarget = .textEditor
+    guard !isStoppingEngine,
+      let restartableEngine = engine as? any TranscriberRestartable,
+      restartableEngine.hasActiveRecognitionSession
+    else { return }
+
+    if let textView, let preview = textView.volatileRange {
+      textView.finalizeVolatileText()
+      let body = textView.finalizedString
+      appState.setInputText(body)
+      moveVoiceInsertionPoint(to: NSMaxRange(preview), in: body)
+    }
+    captureCurrentSession()
+    restartTranscriberIfNeeded()
+  }
 
   func prepareForConfirmation(retainPreview: Bool) {
     prepareForManualStop()
@@ -219,6 +242,10 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   /// Record local finalization before the input operation restarts recognition.
   func recordLocalFinalization() {
     guard appState.inputPanel.isEditing else { return }
+    captureCurrentSession()
+  }
+
+  private func captureCurrentSession() {
     recognition.transition(.protectPreview(sessionID))
     restartTranscriberTask?.cancel()
   }
@@ -228,9 +255,9 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInput(didFinalize text: String) {
     switch appState.advanceInputPanel(.deliverSpeech) {
     case .stopping(let attempt):
-      let resultTarget = pendingSpeechTarget ?? attempt.speechTarget
-      guard resultTarget == .textEditor, recognition.transition(.receiveFinal(sessionID)) else { return }
-      pendingSpeechTarget = nil
+      guard !recognition.isCapturedSession(sessionID) else { return }
+      guard consumeSpeechDestination(defaultingTo: attempt.speechTarget) == .field(.textEditor) else { return }
+      recognition.transition(.receiveFinal(sessionID))
       let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
       if attempt.script == nil { textView?.clearVolatileText() }
       if let textView,
@@ -240,24 +267,25 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
         appState.setInputText(textView.finalizedString)
       }
     case .editing:
-      let target = currentVoiceTarget
       guard !recognition.isCapturedSession(sessionID) else {
         logger.notice(
           "Discarded final result while waiting for recognizer restart (length: \(text.count, privacy: .public))")
         return
       }
+      guard case .field(let target) = consumeSpeechDestination(defaultingTo: currentVoiceTarget) else { return }
       if target == .textEditor { recognition.transition(.receiveFinal(sessionID)) }
       let deletedSwitchPreview = recognition.stop != nil && textView?.hasDeletedVoicePreview == true
-      discardPendingSpeech()
+      textView?.forgetFinalizedVoicePreview()
 
       switch target {
       case .prompt:
         appState.volatilePromptText = ""
         appState.promptText += text
       case .textEditor:
+        let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
         textView?.clearVolatileText()
         if !text.isEmpty, !deletedSwitchPreview {
-          insertFinalizedText(text, at: voiceInsertionPoint)
+          insertFinalizedText(text, at: speechPosition)
         }
         if !recognition.suppressesReplacement { onReplacementInput?() }
       }
@@ -272,7 +300,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     case .editing:
       target = currentVoiceTarget
     case .stopping(let attempt):
-      target = pendingSpeechTarget ?? attempt.speechTarget
+      target = attempt.speechTarget
     default:
       return
     }
@@ -282,19 +310,21 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
         "Discarded preview result while waiting for recognizer restart (length: \(text.count, privacy: .public))")
       return
     }
-    if !text.isEmpty, pendingSpeechTarget == nil { pendingSpeechTarget = target }
+    let destination = pendingSpeechDestination ?? .field(target)
+    if !text.isEmpty { pendingSpeechDestination = destination }
 
-    switch target {
-    case .prompt:
+    switch destination {
+    case .field(.prompt):
       appState.volatilePromptText = text
-    case .textEditor:
+    case .field(.textEditor):
       if !text.isEmpty { textView?.clearReplacementPreviews() }
       textView?.setVolatileText(text, at: voiceInsertionPoint)
       if text.isEmpty { onReplacementInput?() }
       if textView?.volatileRange != nil {
-        pendingSpeechTarget = .textEditor
         appState.discardScriptUndo()
       }
+    case .closedPrompt:
+      break
     }
   }
 
@@ -375,8 +405,15 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     engine.delegate = self
   }
 
+  private func consumeSpeechDestination(defaultingTo target: InputPanelState.SpeechTarget)
+    -> SpeechDestination
+  {
+    defer { pendingSpeechDestination = nil }
+    return pendingSpeechDestination ?? .field(target)
+  }
+
   private func discardPendingSpeech() {
-    pendingSpeechTarget = nil
+    pendingSpeechDestination = nil
     textView?.forgetFinalizedVoicePreview()
   }
 

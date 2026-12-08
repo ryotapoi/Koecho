@@ -158,6 +158,7 @@ extension InputPanelControllerTests {
     try #require(ctx.appState.volatilePromptText.isEmpty)
     view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
     if previewInBody {
+      engine.delegate?.voiceInputDidAdvancePastPreview()
       engine.delegate?.voiceInput(didUpdateVolatile: "whole")
       try #require(view.string == "before|wholeafter")
     }
@@ -169,6 +170,259 @@ extension InputPanelControllerTests {
     await confirmation.value
 
     #expect(ctx.paster.pastedTexts == [previewInBody ? "before|whole phraseafter" : "before|after"])
+  }
+
+  @Test(arguments: [true, false], [true, false])
+  func closedPromptSpeechStaysOutOfBodyAndReopenedPrompt(
+    closeWithEscape: Bool, reopenBeforeFinal: Bool
+  ) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let script = Script(
+      name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    ctx.appState.settings.script.scripts = [script]
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    try #require(ctx.appState.promptScript == script)
+    ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
+    engine.delegate?.voiceInput(didUpdateVolatile: "old")
+    try #require(ctx.appState.volatilePromptText == "old")
+    if closeWithEscape {
+      ctx.controller.panel.onEscape?()
+    } else {
+      ctx.controller.cancelPrompt()
+    }
+    try #require(ctx.appState.promptScript == nil)
+
+    engine.delegate?.voiceInput(didUpdateVolatile: "old prompt")
+    #expect(view.string == "before|after")
+    #expect(view.volatileRange == nil)
+    func reopenPrompt() async throws {
+      try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+      await ctx.controller.shortcutScriptTask?.value
+      try #require(ctx.appState.promptScript == script)
+      ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
+    }
+    if reopenBeforeFinal { try await reopenPrompt() }
+    engine.delegate?.voiceInput(didFinalize: "old prompt result")
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+    #expect(view.finalizedString == "before|after")
+
+    if !reopenBeforeFinal { try await reopenPrompt() }
+    engine.delegate?.voiceInput(didUpdateVolatile: "new")
+    engine.delegate?.voiceInput(didFinalize: "new prompt result")
+    #expect(ctx.appState.promptText == "new prompt result")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+  }
+
+  @Test func bodySpeechFinishesInPlaceAfterOpeningPrompt() async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    let script = Script(
+      name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    ctx.appState.settings.script.scripts = [script]
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "bo")
+    try #require(view.string == "before|boafter")
+    try #require(view.volatileRange != nil)
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    try #require(ctx.appState.promptScript == script)
+    ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
+    engine.delegate?.voiceInput(didUpdateVolatile: "body")
+    #expect(view.string == "before|bodyafter")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+    engine.delegate?.voiceInput(didFinalize: "body result")
+    #expect(view.finalizedString == "before|body resultafter")
+    #expect(view.volatileRange == nil)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+
+    engine.delegate?.voiceInput(didUpdateVolatile: "pr")
+    engine.delegate?.voiceInput(didFinalize: "prompt")
+    #expect(ctx.appState.promptText == "prompt")
+  }
+
+  @Test(arguments: [true, false])
+  func closingPromptReplacesRunningRestart(closeWithEscape: Bool) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    let started = AsyncStream<Void>.makeStream()
+    let resume = AsyncStream<Void>.makeStream()
+    defer { resume.continuation.finish() }
+    let waitForRelease = Task { for await _ in resume.stream { break } }
+    engine.onRestart = { [weak engine] in
+      guard engine?.restartTranscriberCallCount == 1 else { return }
+      started.continuation.yield(())
+      await waitForRelease.value
+    }
+    ctx.controller.voiceCoordinator.handleTextChanged()
+    let oldRestart = try #require(ctx.controller.voiceCoordinator.restartTranscriberTask)
+    for await _ in started.stream { break }
+    let oldSession = engine.recognitionSessionID
+
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    engine.delegate?.voiceInput(didUpdateVolatile: "old prompt")
+    if closeWithEscape { ctx.controller.panel.onEscape?() }
+    else { ctx.controller.cancelPrompt() }
+    try #require(ctx.appState.promptScript == nil)
+    let replacement = try #require(ctx.controller.voiceCoordinator.restartTranscriberTask)
+    #expect(oldRestart.isCancelled)
+
+    engine.delegate?.voiceInputDidAdvancePastPreview()
+    engine.delegate?.voiceInput(didFinalize: "old body")
+    #expect(view.string == "before|after")
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    engine.delegate?.voiceInput(didUpdateVolatile: "old preview")
+    engine.delegate?.voiceInput(didFinalize: "old final")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(view.finalizedString == "before|after")
+
+    resume.continuation.finish()
+    await replacement.value
+    #expect(engine.restartTranscriberCallCount == 2)
+    #expect(engine.recognitionSessionID != oldSession)
+    engine.delegate?.voiceInput(didUpdateVolatile: "fresh")
+    #expect(ctx.appState.volatilePromptText == "fresh")
+  }
+
+  @Test(arguments: [true, false])
+  func immediateConfirmAfterClosingPromptDropsOldSession(keepBodyPreview: Bool) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    if keepBodyPreview {
+      engine.delegate?.voiceInput(didUpdateVolatile: "body draft")
+      try #require(view.volatileRange != nil)
+    }
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    if !keepBodyPreview {
+      engine.delegate?.voiceInput(didUpdateVolatile: "old prompt")
+      try #require(ctx.appState.volatilePromptText == "old prompt")
+    }
+
+    ctx.controller.cancelPrompt()
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "old final")
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: "old next section")
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    #expect(engine.stopCallCount == 1)
+    #expect(engine.restartTranscriberCallCount == 0)
+    let expected = keepBodyPreview ? "before|body draftafter" : "before|after"
+    #expect(ctx.paster.pastedTexts == [expected])
+  }
+
+  @Test(arguments: [true, false])
+  func closingPromptRestartsVoiceOnlyWhenActive(voiceOn: Bool) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext(voiceOn: voiceOn)
+    let originalSession = engine.recognitionSessionID
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    if voiceOn {
+      engine.delegate?.voiceInput(didFinalize: "previous prompt")
+      try #require(ctx.appState.promptText == "previous prompt")
+    }
+
+    ctx.controller.panel.onEscape?()
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+
+    #expect(ctx.appState.promptScript == nil)
+    #expect(view.selectedRange() == NSRange(location: "before|".utf16.count, length: 0))
+    #expect(engine.restartTranscriberCallCount == (voiceOn ? 1 : 0))
+    if voiceOn {
+      #expect(engine.recognitionSessionID != originalSession)
+      engine.delegate?.voiceInput(didUpdateVolatile: "new")
+      #expect(view.string == "before|newafter")
+      engine.delegate?.voiceInput(didFinalize: "new body")
+      #expect(view.finalizedString == "before|new bodyafter")
+      #expect(view.volatileRange == nil)
+    } else {
+      #expect(engine.state == .idle)
+      #expect(view.string == "before|after")
+    }
+  }
+
+  @Test(arguments: [true, false], ["whole phrase", ""])
+  func closingPromptDuringRecognitionStopPreservesBodyFinal(
+    changesLanguage: Bool, final: String
+  ) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    engine.delegate?.voiceInput(didUpdateVolatile: "draft")
+    try #require(view.string == "before|draftafter")
+    try await openPrompt(in: ctx, shortcut: shortcut)
+
+    let finish = AsyncStream<Void>.makeStream()
+    defer { finish.continuation.finish() }
+    engine.onStop = {
+      for await _ in finish.stream { break }
+    }
+    let stopping = Task.immediate { @MainActor in
+      if changesLanguage {
+        await ctx.controller.selectLanguage("en-US")
+      } else {
+        await ctx.controller.toggleVoiceInput()
+      }
+    }
+    try #require(engine.state == .stopping)
+    if changesLanguage {
+      ctx.controller.cancelPrompt()
+    } else {
+      ctx.controller.panel.onEscape?()
+    }
+    try #require(ctx.appState.promptScript == nil)
+
+    engine.delegate?.voiceInput(didFinalize: final)
+    finish.continuation.finish()
+    await stopping.value
+
+    #expect(view.finalizedString == "before|\(final)after")
+    #expect(ctx.appState.inputText == "before|\(final)after")
+    #expect(view.volatileRange == nil)
+    #expect(engine.stopCallCount == 1)
+    #expect(engine.restartTranscriberCallCount == 0)
+  }
+
+  private func makePromptRestartContext(voiceOn: Bool = true) async throws
+    -> (TestContext, MockRestartableVoiceInputEngine, VoiceInputTextView, ShortcutKey)
+  {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = ShortcutKey(modifiers: [.control], character: "p")
+    ctx.appState.settings.script.scripts = [
+      Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    ]
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = voiceOn
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.replaceText("before|after")
+    ctx.appState.setInputText(view.string)
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    return (ctx, engine, view, shortcut)
+  }
+
+  private func openPrompt(in ctx: TestContext, shortcut: ShortcutKey) async throws {
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    try #require(ctx.appState.promptScript != nil)
+    ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
   }
 
   @Test func confirmUsesCurrentApplicationAndReadsSelectionFromOpeningApplication() async {

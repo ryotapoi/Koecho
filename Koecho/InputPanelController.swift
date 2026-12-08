@@ -270,7 +270,7 @@ final class InputPanelController {
     switch appState.advanceInputPanel(.escape) {
     case .editing:
       scriptService.clearPromptText()
-      voiceCoordinator.currentVoiceTarget = .textEditor
+      voiceCoordinator.didClosePrompt()
     case .closed:
       appState.retainLastContent(textView?.string ?? appState.inputText)
       scriptService.cancelExecution()
@@ -342,7 +342,7 @@ final class InputPanelController {
 
   func cancelPrompt() {
     if scriptService.cancelPrompt() {
-      voiceCoordinator.currentVoiceTarget = .textEditor
+      voiceCoordinator.didClosePrompt()
     }
   }
 

@@ -37,8 +37,10 @@ final class MockRestartableVoiceInputEngine: VoiceInputEngine, TranscriberRestar
   private(set) var state: VoiceInputState = .idle
   weak var delegate: (any VoiceInputDelegate)?
 
+  var hasActiveRecognitionSession: Bool { state == .listening || state == .stopping }
   private(set) var recognitionSessionID = UUID()
   var onRestart: (() async -> Void)?
+  var onStop: (() async -> Void)?
 
   func activateNewSession() {
     recognitionSessionID = UUID()
@@ -56,6 +58,7 @@ final class MockRestartableVoiceInputEngine: VoiceInputEngine, TranscriberRestar
   func stop() async {
     stopCallCount += 1
     state = .stopping
+    await onStop?()
     state = .idle
   }
 

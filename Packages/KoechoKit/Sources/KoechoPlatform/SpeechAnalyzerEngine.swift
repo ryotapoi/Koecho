@@ -11,6 +11,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   private let verificationCache: SpeechModelVerificationCache
   private let audioInputExclusiveAccess: AudioInputExclusiveAccess
   public private(set) var state: VoiceInputState = .idle
+  public var hasActiveRecognitionSession: Bool { analyzer != nil }
   public private(set) var recognitionSessionID = UUID()
   public weak var delegate: (any VoiceInputDelegate)?
 

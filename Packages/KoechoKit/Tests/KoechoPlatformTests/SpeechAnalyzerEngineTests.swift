@@ -22,6 +22,7 @@ struct SpeechAnalyzerEngineTests {
     let engine = SpeechAnalyzerEngine(locale: Locale(identifier: "ja-JP"))
     engine.start()
     #expect(engine.state == .listening)
+    #expect(!engine.hasActiveRecognitionSession)
     engine.cancel()
     #expect(engine.state == .idle)
   }
