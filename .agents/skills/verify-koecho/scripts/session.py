@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Own only the fixed Koecho verification process."""
 import argparse
+from contextlib import suppress
 import hashlib
 import json
 import os
@@ -128,7 +129,8 @@ def main():
             current = processes()
             for pid, process in state['owned'].items():
                 if current.get(pid) == process:
-                    os.kill(int(pid), signal.SIGTERM)
+                    with suppress(ProcessLookupError):
+                        os.kill(int(pid), signal.SIGTERM)
             deadline = time.monotonic() + 5
             while any(pid in processes() for pid in state['owned']) and time.monotonic() < deadline:
                 time.sleep(.1)

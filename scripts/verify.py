@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run Koecho's CLI gates with bounded execution and retained evidence."""
 import argparse
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -129,13 +130,15 @@ def run_logged(command, evidence, timeout=600, owned_path=None, environment=None
                         (pid not in before and owned_path and str(owned_path) in p['command']))}
         for pid, process in residue.items():
             if processes().get(pid) == process:
-                os.kill(pid, signal.SIGTERM)
+                with suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGTERM)
         deadline = time.monotonic() + 5
         while any(processes().get(pid) == p for pid, p in residue.items()) and time.monotonic() < deadline:
             time.sleep(.1)
         for pid, process in residue.items():
             if processes().get(pid) == process:
-                os.kill(pid, signal.SIGKILL)
+                with suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
         child.wait(timeout=5)
         current = processes()
         hosts = recorded_hosts(hosted_records, run_id, current)

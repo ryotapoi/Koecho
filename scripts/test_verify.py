@@ -14,6 +14,57 @@ import verify
 
 
 class VerificationTests(unittest.TestCase):
+    def test_disappearing_residue_does_not_interrupt_cleanup_or_result_saving(self):
+        for disappearing_signal, wait_error in (
+            (verify.signal.SIGTERM, subprocess.TimeoutExpired('fake-command', 1)),
+            (verify.signal.SIGKILL, KeyboardInterrupt()),
+        ):
+            with self.subTest(signal=disappearing_signal), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                evidence = root / '.tmp/verification/cli/race'
+                child = Mock(pid=1000, returncode=0)
+                child.wait.side_effect = [wait_error, 0]
+                running = {}
+                clock = Mock(return_value=0)
+
+                def launch_command(*args, **kwargs):
+                    running.update({
+                        12345: {'group': child.pid, 'started': 'first start', 'command': 'first'},
+                        23456: {'group': child.pid, 'started': 'second start', 'command': 'second'},
+                    })
+                    return child
+
+                def terminate(pid, sig):
+                    if pid == 12345 and sig == disappearing_signal:
+                        running.pop(pid)
+                        raise ProcessLookupError(pid)
+                    if sig == verify.signal.SIGKILL:
+                        running.pop(pid)
+
+                def finish_grace_period(_):
+                    clock.return_value = 6
+
+                with patch.object(verify, 'ROOT', root), \
+                     patch.object(sys, 'argv', ['verify.py', 'build', '--run', 'race']), \
+                     patch.object(sys, 'stdout', io.StringIO()), \
+                     patch.object(verify, 'processes', side_effect=lambda: dict(running)), \
+                     patch.object(verify.subprocess, 'Popen', side_effect=launch_command), \
+                     patch.object(verify.subprocess, 'check_output', return_value='/Xcode/Developer'), \
+                     patch.object(verify.time, 'monotonic', clock), \
+                     patch.object(verify.time, 'sleep', side_effect=finish_grace_period), \
+                     patch.object(verify.os, 'kill', side_effect=terminate):
+                    with self.assertRaises(SystemExit) as exit_result:
+                        verify.main()
+                self.assertEqual(exit_result.exception.code, 1)
+                self.assertFalse(running)
+                for name in ('command-result.json', 'result.json'):
+                    result = json.loads((evidence / name).read_text())
+                    self.assertEqual(result['timeout'], disappearing_signal == verify.signal.SIGTERM)
+                    self.assertEqual(result['interrupted'], disappearing_signal == verify.signal.SIGKILL)
+                    self.assertEqual(set(result['residue_detected']), {'12345', '23456'})
+                    self.assertFalse(result['remaining'])
+                    self.assertFalse(result['success'])
+
     def test_detached_residue_cleanup_leaves_other_hosts_in_shared_cache_running(self):
         with tempfile.TemporaryDirectory() as directory:
             evidence = Path(directory)
@@ -53,14 +104,17 @@ class VerificationTests(unittest.TestCase):
             directory = Path(directory)
             launch = str(uuid.uuid4()).upper()
             path = directory / (launch + '.json')
-            process = {'group': 9, 'started': 'owned start',
-                       'command': '/shared/DerivedData/Koecho.app/Contents/MacOS/Koecho'}
+            process = {'group': 9, 'started': 'Wed Dec 9 04:50:18 2026',
+                       'command': '/shared  cache/Koecho.app/Contents/MacOS/Koecho --fixture a\tb  c'}
             record = {'version': 1, 'launchID': launch,
                       'suiteName': 'com.ryotapoi.Koecho.hosted-tests-' + launch,
                       'pid': 12345, 'started': process['started'], 'command': process['command'],
                       'runID': 'owned-run'}
             path.write_text(json.dumps(record))
-            current = {12345: process, 54321: dict(process)}
+            rows = ''.join(f"{pid} 9 Wed Dec  9 04:50:18 2026     {process['command']}\n"
+                           for pid in (12345, 54321))
+            with patch.object(verify.subprocess, 'check_output', return_value=rows):
+                current = verify.processes()
             self.assertEqual(verify.recorded_hosts(directory, 'owned-run', current), {12345: process})
             self.assertEqual(verify.recorded_hosts(directory, 'another-run', current), {})
             self.assertEqual(verify.recorded_hosts(directory, 'owned-run', {

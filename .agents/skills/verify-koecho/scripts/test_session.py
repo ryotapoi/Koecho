@@ -102,6 +102,25 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn('cleanup_error', saved)
         self.assertFalse(self.scratch.exists())
 
+    def test_process_disappearing_during_cleanup_releases_ownership(self):
+        self.state(owned=self.owned)
+        running = dict(self.owned)
+
+        def disappear(pid, sig):
+            del running[str(pid)]
+            raise ProcessLookupError(pid)
+
+        with mock.patch.object(session, 'processes', side_effect=lambda: dict(running)), \
+             mock.patch.object(session.os, 'kill', side_effect=disappear):
+            self.run_action('cleanup')
+
+        saved = self.saved()
+        self.assertIn('cleanup', saved)
+        self.assertTrue(saved['build_retained'])
+        self.assertNotIn('cleanup_error', saved)
+        self.assertTrue(self.scratch.is_dir())
+        self.assertFalse((self.scratch / 'owner.json').exists())
+
     def test_process_query_failure_clears_prior_success(self):
         self.state(owned=self.owned, cleanup='previous success', build_retained=False)
         with mock.patch.object(session, 'processes', side_effect=RuntimeError('ps failed')), \

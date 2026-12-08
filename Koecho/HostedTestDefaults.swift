@@ -46,14 +46,17 @@ nonisolated final class HostedTestDefaults: @unchecked Sendable {
     try process.run()
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
-    let fields = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace)
-    guard process.terminationStatus == 0, fields.count > 5 else {
+    let output = String(decoding: data, as: UTF8.self)
+    let line = output.last == "\n" ? output.dropLast() : output[...]
+    let fields = line.split(maxSplits: 5, whereSeparator: \.isWhitespace)
+    guard process.terminationStatus == 0, fields.count == 6 else {
       throw CocoaError(.fileReadUnknown)
     }
-    record = Record(version: 1, launchID: launchID, suiteName: suiteName, pid: getpid(),
-                    started: fields.prefix(5).joined(separator: " "),
-                    command: fields.dropFirst(5).joined(separator: " "),
-                    runID: runID, appCleanup: false)
+    record = Record(
+      version: 1, launchID: launchID, suiteName: suiteName, pid: getpid(),
+      started: fields.prefix(5).joined(separator: " "),
+      command: String(fields[5].drop(while: \.isWhitespace)),
+      runID: runID, appCleanup: false)
     recordURL = directory.appendingPathComponent("\(launchID).json")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     try JSONEncoder().encode(record).write(to: recordURL, options: .atomic)
