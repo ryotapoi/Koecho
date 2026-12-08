@@ -14,9 +14,9 @@
 4. メニューバーの `Open Input Panel` を選び、本文に `original` と入力する。`SCRIPTS` 行の `Verification Uppercase` ボタンを押し、本文が `ORIGINAL` に置き換わることを確認する。
 5. 任意で `Undo Script` を押し、`original` に戻ることを確認する。変換と Undo はそれぞれ結果を記録する。最後は後片付けとして `Escape` でパネルを閉じる。
 
-## Driving it with 本人操作
+## 画面操作
 
-- 本人が上の画面操作を行い、操作と結果を報告する。CUA の再評価を行う場合だけ [SKILL.md](../SKILL.md) の条件と手順に従い、返された documentation と live state を使う。
+- 操作手段と証拠の扱いは [実画面検証の手順](../SKILL.md#画面操作) に従う。
 - Accessibility / Input Monitoring の許可が必要になった場合は、本人の対応を記録する。再起動後の権限維持は、今回の検証対象に選んだ場合だけ確認する。
 - パネルの本文、スクリプト実行後、任意の Undo 後の状態を `.tmp/verification/verify-koecho/<run>` に記録する。Finder / desktop は取得しない。
 

@@ -51,6 +51,15 @@ def require_owner(run):
     marker = SCRATCH / 'owner.json'
     assert marker.exists() and json.loads(marker.read_text())['run'] == run, 'Scratch belongs to another run'
 
+def owned_process(state):
+    current = processes()
+    assert 'identity' in state, 'Identification incomplete: adopt did not verify the app signature'
+    ident = identity()
+    assert current == state['owned'] and len(current) == 1, 'Owned process absent or replaced'
+    assert ident['requirement'] == state['identity']['requirement'], 'Signing requirement changed'
+    assert ident['executable_sha256'] == state['identity']['executable_sha256'], 'Executable replaced'
+    return next(iter(current)), ident
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['plan', 'prepare', 'prepare-build', 'adopt', 'doctor', 'cleanup'])
@@ -93,13 +102,8 @@ def main():
         state_file.write_text(json.dumps(state, indent=2))
     elif ns.action == 'doctor':
         require_owner(ns.run)
-        current = processes()
-        assert 'identity' in state, 'Identification incomplete: adopt did not verify the app signature'
-        ident = identity()
-        assert current == state['owned'] and current, 'Owned process absent or replaced'
-        assert ident['requirement'] == state['identity']['requirement'], 'Signing requirement changed'
-        assert ident['executable_sha256'] == state['identity']['executable_sha256'], 'Executable replaced'
-        print(json.dumps({'identity': ident, 'processes': current,
+        pid, ident = owned_process(state)
+        print(json.dumps({'identity': ident, 'processes': {pid: state['owned'][pid]},
               'readiness': 'process-only; UI and permissions must be observed separately'}, indent=2)); return
     elif ns.action == 'cleanup':
         state.pop('cleanup', None)

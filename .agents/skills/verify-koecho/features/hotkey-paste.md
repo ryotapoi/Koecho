@@ -14,9 +14,9 @@
 4. 同じホットキーの確定操作、またはパネルの `Confirm` を使う。貼り付け先に `paste check` が入り、パネルが閉じることを確認する。
 5. クリップボードの元の内容が復元されたことを確認する。
 
-## Driving it with 本人操作
+## 画面操作
 
-- 本人が上の画面操作を行い、操作と結果を報告する。CUA の再評価を行う場合だけ [SKILL.md](../SKILL.md) の条件と手順に従い、返された documentation と live state を使う。
+- 操作手段と証拠の扱いは [実画面検証の手順](../SKILL.md#画面操作) に従う。
 - Accessibility / Input Monitoring の許可が必要なら本人が操作し、結果を記録する。再起動後の権限維持は、今回の検証対象に選んだ場合だけ確認する。
 - 確定前のパネル、貼り付け先、クリップボードの前後結果を `.tmp/verification/verify-koecho/<run>` に記録する。Finder / desktop は取得しない。
 
