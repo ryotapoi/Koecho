@@ -79,6 +79,8 @@ public nonisolated final class ScriptRunner: Sendable {
     process.standardOutput = stdoutPipe
     process.standardError = stderrPipe
 
+    let stdinWriter = PipeWriter(
+      handle: stdinPipe.fileHandleForWriting, input: input, logger: logger)
     let stdoutCollector = PipeCollector(pipe: stdoutPipe)
     let stderrCollector = PipeCollector(pipe: stderrPipe)
 
@@ -97,6 +99,7 @@ public nonisolated final class ScriptRunner: Sendable {
             forceInterruption: forceInterruption
           ) else { return }
 
+          stdinWriter.stop()
           stdoutCollector.stop()
           stderrCollector.stop()
           process.terminationHandler = nil
@@ -129,6 +132,7 @@ public nonisolated final class ScriptRunner: Sendable {
         }
 
         @Sendable func interrupt() {
+          stdinWriter.stop()
           if process.isRunning { process.terminate() }
           if state.hasExited {
             finishIfReady(forceInterruption: true)
@@ -140,6 +144,10 @@ public nonisolated final class ScriptRunner: Sendable {
           }
         }
 
+        stdinWriter.setCloseHandler {
+          state.recordInputClosed()
+          finishIfReady()
+        }
         state.setCancellationHandler { interrupt() }
         stdoutCollector.start { finishIfReady() }
         stderrCollector.start { finishIfReady() }
@@ -149,11 +157,7 @@ public nonisolated final class ScriptRunner: Sendable {
         }
 
         do {
-          // Throwing FileHandle writes still raise SIGPIPE on a closed pipe.
-          // Suppress it only on this writer, without changing the app's signal disposition.
-          guard fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-          }
+          try stdinWriter.prepareForLaunch()
           guard try state.launch({ try process.run() }) else {
             finishIfReady(forceInterruption: true)
             return
@@ -166,17 +170,10 @@ public nonisolated final class ScriptRunner: Sendable {
             interrupt()
           }
 
-          // A peer can close stdin during exit or cancellation. Leave the result
-          // to RunState rather than treating a post-launch write failure as launch failure.
-          let inputData = input.data(using: .utf8) ?? Data()
-          do {
-            try stdinPipe.fileHandleForWriting.write(contentsOf: inputData)
-          } catch {
-            logger.debug("Script stdin write ended: \(error)")
-          }
-          try? stdinPipe.fileHandleForWriting.close()
+          stdinWriter.start()
         } catch {
           guard state.completeAfterLaunchFailure() else { return }
+          stdinWriter.stop()
           stdoutCollector.stop()
           stderrCollector.stop()
           process.terminationHandler = nil
@@ -226,6 +223,7 @@ nonisolated private final class RunState: Sendable {
     var cancellationDelivered = false
     var cancellationHandler: (@Sendable () -> Void)?
     var exitCode: Int32?
+    var inputClosed = false
     var completed = false
     var timeoutWork: DispatchWorkItem?
     var killWork: DispatchWorkItem?
@@ -278,6 +276,10 @@ nonisolated private final class RunState: Sendable {
     }
   }
 
+  func recordInputClosed() {
+    state.withLock { $0.inputClosed = true }
+  }
+
   func completeIfReady(outputFinished: Bool, forceInterruption: Bool)
     -> (timedOut: Bool, cancelled: Bool, exitCode: Int32)?
   {
@@ -286,7 +288,7 @@ nonisolated private final class RunState: Sendable {
       if state.didTimeout || state.didCancel {
         guard forceInterruption else { return nil }
       } else {
-        guard outputFinished, state.exitCode != nil else { return nil }
+        guard state.inputClosed, outputFinished, state.exitCode != nil else { return nil }
       }
       finish(&state)
       return (state.didTimeout, state.didCancel, state.exitCode ?? 0)
@@ -328,6 +330,76 @@ nonisolated private final class RunState: Sendable {
     }
   }
 
+}
+
+nonisolated private final class PipeWriter: Sendable {
+  private let offset = Mutex<Int?>(0)
+  private let input: Data
+  private let handle: FileHandle
+  private let source: any DispatchSourceWrite
+  private let logger: Logger
+
+  init(handle: FileHandle, input: String, logger: Logger) {
+    self.input = Data(input.utf8)
+    self.logger = logger
+    self.handle = handle
+    source = DispatchSource.makeWriteSource(fileDescriptor: handle.fileDescriptor, queue: .global())
+    source.setEventHandler { [weak self] in
+      guard let self, self.writeNextChunk() else { return }
+      self.stop()
+    }
+  }
+
+  func setCloseHandler(_ onClosed: @escaping @Sendable () -> Void) {
+    source.setCancelHandler { [handle] in
+      try? handle.close()
+      onClosed()
+    }
+  }
+
+  func prepareForLaunch() throws {
+    let fd = handle.fileDescriptor
+    let flags = fcntl(fd, F_GETFL)
+    // A closed pipe raises SIGPIPE even when the write returns an error.
+    guard flags != -1, fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1,
+      fcntl(fd, F_SETNOSIGPIPE, 1) != -1
+    else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+  }
+
+  func start() {
+    source.activate()
+  }
+
+  func stop() {
+    offset.withLock { $0 = nil }
+    source.cancel()
+    // An inactive source must be activated before it can run its cancel handler.
+    source.activate()
+  }
+
+  private func writeNextChunk() -> Bool {
+    offset.withLock { offset in
+      guard let start = offset else { return false }
+      guard start < input.count else { return true }
+
+      let length = min(64 * 1024, input.count - start)
+      let (written, errorCode) = input.withUnsafeBytes { bytes in
+        let written = Darwin.write(handle.fileDescriptor, bytes.baseAddress!.advanced(by: start), length)
+        return (written, errno)
+      }
+      if written > 0 {
+        offset = start + written
+        return offset == input.count
+      }
+      if written < 0 {
+        if errorCode == EAGAIN || errorCode == EINTR { return false }
+        logger.debug("Script stdin write ended: errno \(errorCode)")
+      }
+      return true
+    }
+  }
 }
 
 /// Nonblocking reads keep both pipe draining and shutdown independent of child EOF.

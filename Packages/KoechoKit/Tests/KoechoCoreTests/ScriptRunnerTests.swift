@@ -50,6 +50,32 @@ nonisolated struct ScriptRunnerTests {
     #expect(result.output == input)
   }
 
+  @Test func deliversAllStdinAfterDirectShellExits() async throws {
+    let fixture = try StdinHolderFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.directory) }
+    let input = String(repeating: "日本語🗣", count: 100000)
+    let task = Task {
+      try await ScriptRunner(timeout: 4).run(
+        scriptPath: fixture.command(redirectOutput: true), input: input)
+    }
+
+    let readerPID = await fixture.waitUntilReady()
+    #expect(readerPID != nil)
+    if let shellPID = fixture.shellProcessID {
+      #expect(await fixture.waitForExit(shellPID))
+    } else {
+      Issue.record("Missing direct shell PID")
+    }
+    #expect(fixture.releaseReader())
+    let result = await task.result
+    if let readerPID { #expect(await fixture.waitForExit(readerPID)) }
+    #expect(try result.get().output == "done")
+    let receivedInput = try #require(fixture.receivedInput)
+    #expect(receivedInput.count == input.utf8.count)
+    let matchesInput = receivedInput.elementsEqual(input.utf8)
+    #expect(matchesInput)
+  }
+
   @Test(arguments: ["success", "nonzero", "empty"])
   func earlyStdinClosurePreservesExitResult(resultKind: String) async throws {
     // Exceed pipe capacity so closure interrupts an active write, not just an empty send.
@@ -309,6 +335,40 @@ nonisolated struct ScriptRunnerTests {
     }
   }
 
+  @Test(arguments: [false, true])
+  func interruptionDoesNotWaitForDescendantHoldingStdin(cancel: Bool) async throws {
+    let runner = ScriptRunner(timeout: cancel ? 10 : 1, killDelay: 0.1)
+    let input = String(repeating: "日本語🗣", count: 100000)
+
+    for redirectOutput in [false, true] {
+      let fixture = try StdinHolderFixture()
+      defer { try? FileManager.default.removeItem(at: fixture.directory) }
+      let task = Task {
+        try await runner.run(scriptPath: fixture.command(redirectOutput: redirectOutput), input: input)
+      }
+      let pid = await fixture.waitUntilReady()
+      #expect(pid != nil)
+      if cancel { task.cancel() }
+
+      switch await task.result {
+      case .success:
+        Issue.record("Expected script interruption")
+      case .failure(let error):
+        if cancel {
+          #expect(error is CancellationError)
+        } else {
+          #expect(error as? ScriptRunnerError == .timeout)
+        }
+      }
+
+      #expect(pid.map { kill($0, 0) == 0 } == true)
+      #expect(fixture.receivedInput == nil)
+      #expect(fixture.releaseReader())
+      if let pid { #expect(await fixture.waitForExit(pid)) }
+      #expect(fixture.receivedInput.map { $0.count < input.utf8.count } == true)
+    }
+  }
+
   @Test func cancellationRacingLaunchAndExitCompletesOnce() async {
     for _ in 0..<40 {
       let task = Task { try await ScriptRunner(timeout: 2, killDelay: 0.1).run(scriptPath: "cat", input: "original") }
@@ -394,5 +454,98 @@ nonisolated struct ScriptRunnerTests {
     let result = try await runner.run(scriptPath: "'\(path)' arg1 arg2", input: "")
 
     #expect(result.output == "args: arg1 arg2")
+  }
+}
+
+nonisolated private struct StdinHolderFixture: Sendable {
+  let directory = FileManager.default.temporaryDirectory
+    .appendingPathComponent("koecho-stdin-holder-\(UUID().uuidString)")
+
+  func command(redirectOutput: Bool) -> String {
+    let path = directory.path.replacingOccurrences(of: "'", with: "'\\''")
+    let outputRedirection = redirectOutput ? ">/dev/null 2>&1 " : ""
+    // POSIX shells may redirect stdin of asynchronous commands to /dev/null.
+    return """
+      cd '\(path)' || exit 1
+      printf '%s' "$$" > shell
+      exec 3<&0
+      trap '' TERM
+      /usr/bin/perl hold.pl <&3 3<&- \(outputRedirection)&
+      printf done
+      """
+  }
+
+  var shellProcessID: Int32? { processID(in: "shell") }
+
+  var receivedInput: Data? {
+    try? Data(contentsOf: directory.appendingPathComponent("received"))
+  }
+
+  func waitUntilReady() async -> Int32? {
+    let deadline = ContinuousClock.now + .seconds(2)
+    while ContinuousClock.now < deadline {
+      if let pid = processID(in: "ready") { return pid }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return nil
+  }
+
+  func waitForExit(_ pid: Int32) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while kill(pid, 0) == 0, ContinuousClock.now < deadline {
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return kill(pid, 0) == -1 && errno == ESRCH
+  }
+
+  func releaseReader() -> Bool {
+    let release = directory.appendingPathComponent("release")
+    return FileManager.default.createFile(atPath: release.path, contents: nil)
+  }
+
+  private func processID(in file: String) -> Int32? {
+    let path = directory.appendingPathComponent(file)
+    guard let value = try? String(contentsOf: path, encoding: .utf8) else { return nil }
+    return Int32(value)
+  }
+
+  init() throws {
+    try FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    let script = """
+      use strict;
+      use warnings;
+      use IO::Select;
+      die "stdin is not a pipe" unless -p STDIN;
+      open(my $ready, '>', 'ready.tmp') or die $!;
+      print $ready $$;
+      close($ready) or die $!;
+      rename('ready.tmp', 'ready') or die $!;
+      for (1..200) {
+        last if -e 'release';
+        select(undef, undef, undef, 0.02);
+      }
+      open(my $received, '>:raw', 'received.tmp') or die $!;
+      if (-e 'release') {
+        my $reader = IO::Select->new(\\*STDIN);
+        for (1..64) {
+          die "stdin remained open" unless $reader->can_read(0.25);
+          my $count = sysread(STDIN, my $bytes, 65536);
+          die $! unless defined($count);
+          last if $count == 0;
+          print $received $bytes or die $!;
+          die "stdin did not reach EOF" if $_ == 64;
+        }
+      }
+      close($received) or die $!;
+      rename('received.tmp', 'received') or die $!;
+      """
+    do {
+      try script.write(
+        to: directory.appendingPathComponent("hold.pl"), atomically: true, encoding: .utf8)
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
+    }
   }
 }

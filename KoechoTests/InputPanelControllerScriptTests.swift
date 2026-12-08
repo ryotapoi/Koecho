@@ -875,7 +875,7 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.scriptUndoText == nil)
   }
 
-  @Test func childHeldPipeTimeoutRestoresAutoRunFallbackAndAllowsEditing() async {
+  @Test func childHeldPipeTimeoutRestoresAutoRunFallbackAndAllowsEditing() async throws {
     let ctx = makeController()
     ctx.appState.settings.script.scriptTimeout = 0.2
     let script = Script(name: "Pipe holder", scriptPath: "sleep 2 & printf done")
@@ -889,8 +889,10 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.isInputPanelVisible)
     #expect(!ctx.appState.isRunningScript)
     #expect(ctx.paster.pastedTexts.isEmpty)
-    findVoiceInputTextView(in: ctx.controller)?.replaceText("edited")
-    ctx.appState.setInputText("edited")
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.insertText(
+      "edited", replacementRange: NSRange(location: 0, length: textView.string.utf16.count))
+    #expect(ctx.appState.inputText == "edited")
     let success = Script(name: "Uppercase", scriptPath: "tr a-z A-Z")
     ctx.appState.settings.script.scripts = [success]
     ctx.appState.settings.script.autoRunScriptId = success.id
