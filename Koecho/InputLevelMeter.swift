@@ -4,8 +4,10 @@ struct InputLevelMeter: View {
   let level: Float
 
   var body: some View {
+    let label = Text("Input Level")
     AudioVolumeSettingsRow(
-      label: Text("Input Level")
+      label:
+        label
         .font(.caption)
         .foregroundStyle(.secondary)
     ) {
@@ -20,6 +22,13 @@ struct InputLevelMeter: View {
         RoundedRectangle(cornerRadius: 2)
           .fill(.quaternary)
       )
+    }
+    .accessibilityRepresentation {
+      Gauge(value: level) {
+        label
+      } currentValueLabel: {
+        Text(level, format: .percent.precision(.fractionLength(0)))
+      }
     }
   }
 

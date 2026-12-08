@@ -14,7 +14,14 @@ public final class AudioDeviceManager {
   public var isMonitoring: Bool { monitoringState.target != nil }
   public private(set) var monitoredDeviceSupportsVolume: Bool = false
 
-  private let levelMonitor = AudioInputLevelMonitor()
+  private let levelMonitor: AudioInputLevelMonitor
+  @ObservationIgnored private let enumerateDevices: () -> [AudioInputDevice]
+  @ObservationIgnored private let resolveDeviceIDs:
+    (String?) -> (
+      resolved: AudioDeviceID?, systemDefault: AudioDeviceID?
+    )
+  @ObservationIgnored private let configureVolumeMonitoring:
+    (AudioDeviceManager, AudioDeviceID) -> Void
 
   // MARK: - Private state
 
@@ -24,23 +31,44 @@ public final class AudioDeviceManager {
   }
 
   // CoreAudio listener blocks (retained for removal in deinit).
-  @ObservationIgnored private var deviceListListenerBlock:
-    AudioObjectPropertyListenerBlock?
-  @ObservationIgnored private var defaultDeviceListenerBlock:
-    AudioObjectPropertyListenerBlock?
-  @ObservationIgnored private var volumeListenerBlock:
-    AudioObjectPropertyListenerBlock?
+  @ObservationIgnored private var deviceListListenerBlock: AudioObjectPropertyListenerBlock?
+  @ObservationIgnored private var defaultDeviceListenerBlock: AudioObjectPropertyListenerBlock?
+  @ObservationIgnored private var volumeListenerBlock: AudioObjectPropertyListenerBlock?
   @ObservationIgnored private var volumeListenerDeviceID: AudioDeviceID =
     kAudioObjectUnknown
-  @ObservationIgnored private var volumeListenerElement:
-    AudioObjectPropertyElement = kAudioObjectPropertyElementMain
+  @ObservationIgnored private var volumeListenerElement: AudioObjectPropertyElement =
+    kAudioObjectPropertyElementMain
 
   // MARK: - Init / Deinit
 
-  public init() {
+  public convenience init() {
+    self.init(
+      levelMonitor: AudioInputLevelMonitor(),
+      enumerateDevices: AudioDeviceListing.enumerateInputDevices,
+      resolveDeviceIDs: { uid in
+        (
+          uid.flatMap(AudioDeviceListing.resolveDeviceID(forUID:)),
+          AudioDeviceListing.defaultInputDeviceID()
+        )
+      },
+      configureVolumeMonitoring: { $0.setupVolumeMonitoring(for: $1) }
+    )
     refreshDevices()
     installDeviceListListener()
     installDefaultDeviceListener()
+  }
+
+  init(
+    levelMonitor: AudioInputLevelMonitor,
+    enumerateDevices: @escaping () -> [AudioInputDevice],
+    resolveDeviceIDs:
+      @escaping (String?) -> (resolved: AudioDeviceID?, systemDefault: AudioDeviceID?),
+    configureVolumeMonitoring: @escaping (AudioDeviceManager, AudioDeviceID) -> Void
+  ) {
+    self.levelMonitor = levelMonitor
+    self.enumerateDevices = enumerateDevices
+    self.resolveDeviceIDs = resolveDeviceIDs
+    self.configureVolumeMonitoring = configureVolumeMonitoring
   }
 
   isolated deinit {
@@ -72,7 +100,7 @@ public final class AudioDeviceManager {
   // MARK: - Public API
 
   public func refreshDevices() {
-    inputDevices = AudioDeviceListing.enumerateInputDevices()
+    inputDevices = enumerateDevices()
     refreshMonitoringTarget()
   }
 
@@ -87,12 +115,16 @@ public final class AudioDeviceManager {
 
   private func refreshMonitoringTarget() {
     guard monitoringState.isRequested else { return }
-    let resolvedID = monitoringState.requestedUID.flatMap(
-      AudioDeviceListing.resolveDeviceID(forUID:))
-    guard monitoringState.refresh(
-      resolvedID: resolvedID,
-      systemDefaultID: AudioDeviceListing.defaultInputDeviceID()
-    ) else { return }
+    let deviceIDs = resolveDeviceIDs(monitoringState.requestedUID)
+    guard
+      monitoringState.refresh(
+        resolvedID: deviceIDs.resolved,
+        systemDefaultID: deviceIDs.systemDefault
+      )
+    else {
+      levelMonitor.resumeIfRequested()
+      return
+    }
 
     tearDownMonitoringTarget()
     guard let target = monitoringState.target else { return }
@@ -100,7 +132,7 @@ public final class AudioDeviceManager {
       logger.warning(
         "Device UID '\(uid, privacy: .public)' not found, falling back to system default")
     }
-    setupVolumeMonitoring(for: target.deviceID)
+    configureVolumeMonitoring(self, target.deviceID)
     if monitoringState.isInputLevelEnabled {
       levelMonitor.start(deviceID: target.explicitDeviceID)
     }

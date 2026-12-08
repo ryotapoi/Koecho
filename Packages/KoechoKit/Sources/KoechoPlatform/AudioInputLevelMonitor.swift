@@ -7,30 +7,48 @@ import os
 
 @MainActor @Observable
 final class AudioInputLevelMonitor {
+  typealias PublishLevel = @MainActor @Sendable (Float) -> Void
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "AudioInputLevelMonitor")
   @ObservationIgnored private let exclusiveAccess: AudioInputExclusiveAccess
 
   @ObservationIgnored private var resumeID: UUID?
-  @ObservationIgnored private var activeID: UUID?
+  @ObservationIgnored private var activeCapture: (id: UUID, auhal: AUHALCapture?)?
   @ObservationIgnored private var requestedDeviceID: AudioDeviceID?
-  @ObservationIgnored private let audioInput: (
-    start: (AudioDeviceID?) -> Bool, stop: () -> Void
-  )?
+  @ObservationIgnored private let audioInput:
+    (
+      start: (AudioDeviceID?, @escaping PublishLevel) -> Bool, stop: () -> Void
+    )?
 
   private(set) var inputLevel: Float = 0
 
-  // Accessed from the AUHAL input callback on the audio I/O thread.
-  // Safe because start/stop are serialized on @MainActor and the callback
-  // only runs between start and stop.
-  @ObservationIgnored private nonisolated(unsafe) var monitoringAudioUnit: AudioComponentInstance?
-  @ObservationIgnored private nonisolated(unsafe) var monitoringBufferList:
-    UnsafeMutableAudioBufferListPointer?
-  @ObservationIgnored private nonisolated(unsafe) var lastLevelUpdate: ContinuousClock.Instant =
-    .now
+  private final class AUHALCapture {
+    let unit: AudioComponentInstance
+    let buffers: UnsafeMutableAudioBufferListPointer
+    let publishLevel: PublishLevel
+    var lastLevelUpdate = ContinuousClock.now
+
+    init(
+      unit: AudioComponentInstance,
+      buffers: UnsafeMutableAudioBufferListPointer,
+      publishLevel: @escaping PublishLevel
+    ) {
+      self.unit = unit
+      self.buffers = buffers
+      self.publishLevel = publishLevel
+    }
+
+    deinit {
+      for buffer in buffers {
+        free(buffer.mData)
+      }
+      buffers.unsafeMutablePointer.deallocate()
+    }
+  }
 
   init(
     exclusiveAccess: AudioInputExclusiveAccess = .shared,
-    audioInput: (start: (AudioDeviceID?) -> Bool, stop: () -> Void)? = nil
+    audioInput: (start: (AudioDeviceID?, @escaping PublishLevel) -> Bool, stop: () -> Void)? = nil
   ) {
     self.exclusiveAccess = exclusiveAccess
     self.audioInput = audioInput
@@ -69,32 +87,41 @@ final class AudioInputLevelMonitor {
 
     requestedDeviceID = deviceID
     resumeID = exclusiveAccess.resumeMonitoringOnRelease { [weak self] in
-      self?.resume()
+      self?.resumeIfRequested()
     }
-    resume()
+    resumeIfRequested()
   }
 
-  private func resume() {
-    guard resumeID != nil, activeID == nil, !exclusiveAccess.isInUse else { return }
-    let started = audioInput.map { $0.start(requestedDeviceID) }
-      ?? startAudioInput(deviceID: requestedDeviceID)
-    guard started else { return }
-    activeID = exclusiveAccess.markAsActive { [weak self] in
+  func resumeIfRequested() {
+    guard resumeID != nil, activeCapture == nil, !exclusiveAccess.isInUse else { return }
+    let id = UUID()
+    let publishLevel: PublishLevel = { [weak self] level in
+      guard let self, self.activeCapture?.id == id else { return }
+      self.inputLevel = level
+    }
+    let auhal: AUHALCapture?
+    if let audioInput {
+      guard audioInput.start(requestedDeviceID, publishLevel) else { return }
+      auhal = nil
+    } else {
+      guard let capture = startAudioInput(deviceID: requestedDeviceID, publishLevel: publishLevel)
+      else { return }
+      auhal = capture
+    }
+    activeCapture = (id, auhal)
+    exclusiveAccess.markAsActive(id: id) { [weak self] in
       self?.stopCapture()
     }
   }
 
-  private func startAudioInput(deviceID: AudioDeviceID?) -> Bool {
-    guard !exclusiveAccess.isInUse else {
-      logger.info("Audio input in use by another component, skipping level monitoring")
-      return false
-    }
-
+  private func startAudioInput(
+    deviceID: AudioDeviceID?, publishLevel: @escaping PublishLevel
+  ) -> AUHALCapture? {
     let effectiveDeviceID =
       deviceID ?? AudioDeviceListing.defaultInputDeviceID() ?? kAudioObjectUnknown
     guard effectiveDeviceID != kAudioObjectUnknown else {
       logger.warning("No input device available for level monitoring")
-      return false
+      return nil
     }
 
     logger.info(
@@ -109,22 +136,24 @@ final class AudioInputLevelMonitor {
     )
     guard let component = AudioComponentFindNext(nil, &desc) else {
       logger.warning("AUHAL component not found")
-      return false
+      return nil
     }
 
     var unit: AudioComponentInstance?
     guard AudioComponentInstanceNew(component, &unit) == noErr, let unit else {
       logger.warning("Failed to create AUHAL instance")
-      return false
+      return nil
     }
 
-    // On any failure below, dispose the unit and clean up buffers
     var initialized = false
+    var started = false
+    var capture: AUHALCapture?
     defer {
-      if monitoringAudioUnit == nil {
-        if initialized { AudioUnitUninitialize(unit) }
-        deallocateBufferList()
-        AudioComponentInstanceDispose(unit)
+      if !started {
+        withExtendedLifetime(capture) {
+          if initialized { AudioUnitUninitialize(unit) }
+          AudioComponentInstanceDispose(unit)
+        }
       }
     }
 
@@ -141,7 +170,7 @@ final class AudioInputLevelMonitor {
       ) == noErr
     else {
       logger.warning("Failed to enable AUHAL input")
-      return false
+      return nil
     }
 
     var disableOutput: UInt32 = 0
@@ -153,7 +182,7 @@ final class AudioInputLevelMonitor {
       ) == noErr
     else {
       logger.warning("Failed to disable AUHAL output")
-      return false
+      return nil
     }
 
     // The device must be set after enabling IO and before AudioUnitInitialize.
@@ -166,7 +195,7 @@ final class AudioInputLevelMonitor {
       ) == noErr
     else {
       logger.warning("Failed to set AUHAL input device")
-      return false
+      return nil
     }
 
     var deviceFormat = AudioStreamBasicDescription()
@@ -179,7 +208,7 @@ final class AudioInputLevelMonitor {
       ) == noErr, deviceFormat.mChannelsPerFrame > 0
     else {
       logger.warning("Failed to get AUHAL device format or no channels")
-      return false
+      return nil
     }
 
     var desiredFormat = AudioStreamBasicDescription(
@@ -201,7 +230,7 @@ final class AudioInputLevelMonitor {
       ) == noErr
     else {
       logger.warning("Failed to set AUHAL desired format")
-      return false
+      return nil
     }
 
     let channelCount = Int(desiredFormat.mChannelsPerFrame)
@@ -223,11 +252,12 @@ final class AudioInputLevelMonitor {
         mData: malloc(Int(byteSize))
       )
     }
-    monitoringBufferList = abl
+    let input = AUHALCapture(unit: unit, buffers: abl, publishLevel: publishLevel)
+    capture = input
 
     var callbackStruct = AURenderCallbackStruct(
       inputProc: Self.auhalInputCallback,
-      inputProcRefCon: Unmanaged.passUnretained(self).toOpaque()
+      inputProcRefCon: Unmanaged.passUnretained(input).toOpaque()
     )
     guard
       AudioUnitSetProperty(
@@ -237,23 +267,23 @@ final class AudioInputLevelMonitor {
       ) == noErr
     else {
       logger.warning("Failed to set AUHAL input callback")
-      return false
+      return nil
     }
 
     guard AudioUnitInitialize(unit) == noErr else {
       logger.warning("Failed to initialize AUHAL")
-      return false
+      return nil
     }
     initialized = true
 
     guard AudioOutputUnitStart(unit) == noErr else {
       logger.warning("Failed to start AUHAL")
-      return false
+      return nil
     }
 
-    monitoringAudioUnit = unit
+    started = true
     logger.info("Level monitoring AUHAL started")
-    return true
+    return input
   }
 
   func stop() {
@@ -264,35 +294,22 @@ final class AudioInputLevelMonitor {
   }
 
   private func stopCapture() {
-    guard let activeID else { return }
+    guard let activeCapture else { return }
+    self.activeCapture = nil
     if let audioInput {
       audioInput.stop()
-    } else if let unit = monitoringAudioUnit {
-      AudioOutputUnitStop(unit)
-      AudioUnitUninitialize(unit)
-      AudioComponentInstanceDispose(unit)
-      monitoringAudioUnit = nil
-      deallocateBufferList()
+    } else if let capture = activeCapture.auhal {
+      AudioOutputUnitStop(capture.unit)
+      AudioUnitUninitialize(capture.unit)
+      AudioComponentInstanceDispose(capture.unit)
     }
-    exclusiveAccess.clearActive(activeID)
-    self.activeID = nil
+    exclusiveAccess.clearActive(activeCapture.id)
     inputLevel = 0
     logger.info("Level monitoring AUHAL stopped")
   }
 
   isolated deinit {
     stop()
-  }
-
-  // MARK: - Private
-
-  private func deallocateBufferList() {
-    guard let abl = monitoringBufferList else { return }
-    for i in 0..<abl.count {
-      free(abl[i].mData)
-    }
-    abl.unsafeMutablePointer.deallocate()
-    monitoringBufferList = nil
   }
 
   // C-compatible AUHAL input callback. Runs on the audio I/O thread.
@@ -307,12 +324,8 @@ final class AudioInputLevelMonitor {
       ioData: UnsafeMutablePointer<AudioBufferList>?
     ) -> OSStatus in
 
-    let monitor = Unmanaged<AudioInputLevelMonitor>.fromOpaque(inRefCon).takeUnretainedValue()
-    guard let audioUnit = monitor.monitoringAudioUnit,
-      let abl = monitor.monitoringBufferList
-    else {
-      return noErr
-    }
+    let capture = Unmanaged<AUHALCapture>.fromOpaque(inRefCon).takeUnretainedValue()
+    let abl = capture.buffers
 
     let bytesPerFrame = UInt32(MemoryLayout<Float32>.size)
     for i in 0..<abl.count {
@@ -320,7 +333,7 @@ final class AudioInputLevelMonitor {
     }
 
     let status = AudioUnitRender(
-      audioUnit, ioActionFlags, inTimeStamp,
+      capture.unit, ioActionFlags, inTimeStamp,
       inBusNumber, inNumberFrames,
       abl.unsafeMutablePointer
     )
@@ -336,14 +349,15 @@ final class AudioInputLevelMonitor {
     }
 
     let now = ContinuousClock.now
-    guard AudioInputLevelMonitor.shouldPublishLevel(now: now, lastUpdate: monitor.lastLevelUpdate)
+    guard AudioInputLevelMonitor.shouldPublishLevel(now: now, lastUpdate: capture.lastLevelUpdate)
     else {
       return noErr
     }
-    monitor.lastLevelUpdate = now
+    capture.lastLevelUpdate = now
 
-    Task { @MainActor [weak monitor] in
-      monitor?.inputLevel = normalized
+    let publishLevel = capture.publishLevel
+    Task { @MainActor in
+      publishLevel(normalized)
     }
 
     return noErr

@@ -124,14 +124,103 @@ struct AudioInputLevelMonitorTests {
   private final class Capture {
     var deviceID: AudioDeviceID?
     var starts: [AudioDeviceID?] = []
+    var canStart = true
+    var publishLevel: AudioInputLevelMonitor.PublishLevel?
 
-    func start(_ deviceID: AudioDeviceID?) -> Bool {
-      self.deviceID = deviceID
+    func start(
+      _ deviceID: AudioDeviceID?, publishLevel: @escaping AudioInputLevelMonitor.PublishLevel
+    ) -> Bool {
       starts.append(deviceID)
+      guard canStart else { return false }
+      self.deviceID = deviceID
+      self.publishLevel = publishLevel
       return true
     }
 
-    func stop() { deviceID = nil }
+    func stop() {
+      deviceID = nil
+      publishLevel = nil
+    }
+  }
+
+  @Test func lateLevelFromStoppedCaptureCannotReplaceZero() throws {
+    let capture = Capture()
+    let monitor = AudioInputLevelMonitor(
+      exclusiveAccess: AudioInputExclusiveAccess(), audioInput: (capture.start, capture.stop))
+    monitor.start(deviceID: 11)
+    let publish = try #require(capture.publishLevel)
+    publish(0.25)
+    #expect(monitor.inputLevel == 0.25)
+
+    monitor.stop()
+    #expect(monitor.inputLevel == 0)
+    publish(0.75)
+    #expect(monitor.inputLevel == 0)
+  }
+
+  @Test(arguments: [false, true])
+  func lateLevelCannotOverwriteCurrentCapture(resumingSameDevice: Bool) throws {
+    let access = AudioInputExclusiveAccess()
+    let capture = Capture()
+    let monitor = AudioInputLevelMonitor(
+      exclusiveAccess: access, audioInput: (capture.start, capture.stop))
+    monitor.start(deviceID: 11)
+    let publishOldLevel = try #require(capture.publishLevel)
+    publishOldLevel(0.25)
+
+    if resumingSameDevice {
+      let recognitionID = access.acquire()
+      #expect(monitor.inputLevel == 0)
+      publishOldLevel(0.75)
+      #expect(monitor.inputLevel == 0)
+      access.release(recognitionID)
+    } else {
+      monitor.start(deviceID: 22)
+    }
+    #expect(monitor.inputLevel == 0)
+    let publishCurrentLevel = try #require(capture.publishLevel)
+    publishCurrentLevel(0.5)
+    publishOldLevel(0.75)
+    #expect(monitor.inputLevel == 0.5)
+  }
+
+  @Test func deviceListRefreshRetriesFailedCaptureWithoutRestartingAnActiveCapture() throws {
+    let access = AudioInputExclusiveAccess()
+    let capture = Capture()
+    let monitor = AudioInputLevelMonitor(
+      exclusiveAccess: access, audioInput: (capture.start, capture.stop))
+    let manager = AudioDeviceManager(
+      levelMonitor: monitor,
+      enumerateDevices: { [] },
+      resolveDeviceIDs: { _ in (11, nil) },
+      configureVolumeMonitoring: { _, _ in }
+    )
+    capture.canStart = false
+    manager.startMonitoring(deviceUID: "selected")
+    #expect(capture.starts == [11])
+    #expect(manager.inputLevel == 0)
+
+    capture.canStart = true
+    let recognitionID = access.acquire()
+    manager.refreshDevices()
+    #expect(capture.starts == [11])
+    capture.canStart = false
+    access.release(recognitionID)
+    #expect(capture.starts == [11, 11])
+
+    capture.canStart = true
+    manager.refreshDevices()
+    #expect(capture.starts == [11, 11, 11])
+    let publish = try #require(capture.publishLevel)
+    publish(0.5)
+    manager.refreshDevices()
+    #expect(capture.starts == [11, 11, 11])
+    #expect(manager.inputLevel == 0.5)
+
+    manager.setInputLevelMonitoring(false)
+    manager.refreshDevices()
+    #expect(capture.starts == [11, 11, 11])
+    #expect(manager.inputLevel == 0)
   }
 
   @Test func stopWithoutStartKeepsInputLevelZero() {

@@ -38,8 +38,7 @@ public final class AudioInputExclusiveAccess {
 
   /// Register the active capture separately from the pending monitoring request.
   @discardableResult
-  func markAsActive(onAcquire handler: @escaping () -> Void) -> UUID {
-    let id = UUID()
+  func markAsActive(id: UUID = UUID(), onAcquire handler: @escaping () -> Void) -> UUID {
     activeMonitorID = id
     onAcquire = handler
     return id
