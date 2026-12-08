@@ -429,6 +429,51 @@ extension InputPanelControllerTests {
     #expect(ctx.historyStore.entries.isEmpty)
   }
 
+  @Test(arguments: [false, true])
+  func builtinShortcutCommitsJapaneseCompositionBeforeReplacingText(withSpeech: Bool) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let script = Script(
+      id: UUID(), builtin: try #require(BuiltinScript(feature: .increaseIndent, indentationWidth: .two)),
+      shortcutKey: ShortcutKey(modifiers: [.control], character: "i"))
+    ctx.appState.settings.script.scripts = [script]
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("前｜後", replacementRange: NSRange(location: 0, length: 0))
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 0, length: 2),
+      replacementRange: NSRange(location: 1, length: 0))
+    try #require(view.hasMarkedText())
+    if withSpeech { engine.delegate?.voiceInput(didFinalize: "音声") }
+    let original = "前かな｜後"
+    let committed = withSpeech ? "前かな音声｜後" : original
+    let onDisplayTextChanged = view.onDisplayTextChanged
+    var committedBeforeReplacement = false
+    view.onDisplayTextChanged = {
+      if view.string == original, !view.hasMarkedText() { committedBeforeReplacement = true }
+      onDisplayTextChanged?()
+    }
+    defer { view.onDisplayTextChanged = onDisplayTextChanged }
+
+    let panel = ctx.controller.panel
+    let event = try #require(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [.control], timestamp: 0,
+      windowNumber: panel.windowNumber, context: nil, characters: "i",
+      charactersIgnoringModifiers: "i", isARepeat: false, keyCode: 34))
+    try #require(panel.performKeyEquivalent(with: event))
+    await ctx.controller.shortcutScriptTask?.value
+
+    #expect(committedBeforeReplacement)
+    #expect(!view.hasMarkedText())
+    #expect(view.string == "  " + committed)
+    #expect(ctx.appState.inputText == "  " + committed)
+    #expect(view.selectedRange() == NSRange(location: 0, length: 2 + committed.utf16.count))
+    #expect(ctx.appState.scriptUndoText == committed)
+    ctx.controller.undoLastScript()
+    #expect(view.string == committed)
+    #expect(ctx.appState.inputText == committed)
+  }
+
   @Test func manualScriptLocksEditorWithAnActiveJapaneseComposition() async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })

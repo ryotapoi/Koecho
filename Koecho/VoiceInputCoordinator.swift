@@ -24,6 +24,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private var engineSessionID = UUID()
   private var stopTask: Task<Void, Never>?
   private var pendingSpeechDestination: SpeechDestination?
+  private var speechDeferredByComposition: [String] = []
   private var sessionID: UUID {
     (engine as? any TranscriberRestartable)?.recognitionSessionID ?? engineSessionID
   }
@@ -122,7 +123,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     guard appState.inputPanel.isEditing else { return }
 
     finalizeRemainingVolatile()
-    if let textView { appState.setInputText(textView.finalizedString) }
+    if let textView, !textView.hasMarkedText() { appState.setInputText(textView.finalizedString) }
     if appState.settings.voiceInput.isVoiceInputEnabled {
       regenerateEngine()
       voiceInsertionPoint =
@@ -211,7 +212,23 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     restartTranscriberTask?.cancel()
     restartTranscriberTask = nil
     discardPendingSpeech()
+    speechDeferredByComposition.removeAll()
     currentVoiceTarget = .textEditor
+  }
+
+  func finishDeferredSpeechBeforeClosing() {
+    if !speechDeferredByComposition.isEmpty { textView?.commitMarkedTextIfNeeded() }
+  }
+
+  func insertSpeechAfterComposition() {
+    guard let textView, !speechDeferredByComposition.isEmpty else { return }
+    let results = speechDeferredByComposition
+    speechDeferredByComposition.removeAll()
+    voiceInsertionPoint = NSMaxRange(textView.selectedRange())
+    for text in results {
+      insertFinalizedText(text, at: voiceInsertionPoint)
+    }
+    if appState.isInputPanelVisible { appState.setInputText(textView.finalizedString) }
   }
 
   // MARK: - Text editing hooks
@@ -282,10 +299,16 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
         appState.volatilePromptText = ""
         appState.promptText += text
       case .textEditor:
+        let shouldInsert = !text.isEmpty && !deletedSwitchPreview
+        if textView?.hasMarkedText() == true {
+          if shouldInsert { speechDeferredByComposition.append(text) }
+          return
+        }
         let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
         textView?.clearVolatileText()
-        if !text.isEmpty, !deletedSwitchPreview {
+        if let textView, shouldInsert {
           insertFinalizedText(text, at: speechPosition)
+          appState.setInputText(textView.finalizedString)
         }
         if !recognition.suppressesReplacement { onReplacementInput?() }
       }
@@ -318,6 +341,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       appState.volatilePromptText = text
     case .field(.textEditor):
       if !text.isEmpty { textView?.clearReplacementPreviews() }
+      guard textView?.hasMarkedText() != true else { return }
       textView?.setVolatileText(text, at: voiceInsertionPoint)
       if text.isEmpty { onReplacementInput?() }
       if textView?.volatileRange != nil {
@@ -452,6 +476,5 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     let insertedText = textView.insertFinalizedText(text, at: clampedPoint)
     let nsText = insertedText as NSString
     voiceInsertionPoint = clampedPoint + nsText.length
-    appState.setInputText(textView.finalizedString)
   }
 }

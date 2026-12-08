@@ -6,6 +6,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   var acceptsEdit: ((InputPanelState.Action) -> Bool)?
   var onTextChanged: ((String) -> Void)?
   var onTextCommitted: (() -> Void)?
+  var onCompositionEnded: (() -> Void)?
   var onAddReplacementRule: ((String) -> Void)?
   var onCursorMoved: ((Int, Bool) -> Void)?
   /// Called when volatile text is finalized by keyboard input.
@@ -15,6 +16,12 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   /// Keep this state private so every storage mutation uses the same guard.
   private var isSuppressingCallbacks = false
   private var selectionStartPosition: Int?
+  private var markedTextEdit: MarkedTextEdit?
+
+  private enum MarkedTextEdit {
+    case unchanged
+    case changed
+  }
 
   /// SpeechAnalyzer mode: range of volatile (unconfirmed) text in the text storage.
   private(set) var volatileRange: NSRange?
@@ -49,7 +56,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   func synchronizeFromModel(text: String, isEditable: Bool) {
     // AppKit can clear its mark before finishing the text change and reenter SwiftUI during it.
-    guard !isSuppressingCallbacks else { return }
+    guard !isSuppressingCallbacks, markedTextEdit == nil else { return }
     if string != text, !hasMarkedText(), volatileRange == nil {
       replaceText(text)
     }
@@ -62,8 +69,10 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   func commitMarkedTextIfNeeded() {
     guard hasMarkedText() else { return }
     suppressCallbacks {
-      unmarkText()
-      inputContext?.discardMarkedText()
+      editMarkedText {
+        unmarkText()
+        inputContext?.discardMarkedText()
+      }
     }
   }
 
@@ -421,14 +430,37 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
     guard isEditable, acceptsEdit?(.markJapanese) != false else { return }
     resetCaretReplacementPreview()
-    super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    let ended = editMarkedText {
+      super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    }
+    if ended, !isSuppressingCallbacks { onTextCommitted?() }
   }
 
   override func unmarkText() {
     resetCaretReplacementPreview()
-    super.unmarkText()
-    onDisplayTextChanged?()
+    let ended = editMarkedText {
+      super.unmarkText()
+      onDisplayTextChanged?()
+    }
+    if ended, !isSuppressingCallbacks { onTextCommitted?() }
     refreshCaretReplacementPreview()
+  }
+
+  // AppKit can unmark text from inside an insertion or a marked-text update.
+  @discardableResult
+  private func editMarkedText(_ operation: () -> Void) -> Bool {
+    guard markedTextEdit == nil, hasMarkedText() else {
+      operation()
+      return false
+    }
+    markedTextEdit = .unchanged
+    operation()
+    let didChange = markedTextEdit == .changed
+    markedTextEdit = nil
+    let ended = !hasMarkedText()
+    if ended { onCompositionEnded?() }
+    if didChange { onTextChanged?(string) }
+    return ended
   }
 
   private func drawCaretReplacementPreview() {
@@ -550,13 +582,19 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     clearReplacementPreviews()
     super.didChangeText()
     guard !isSuppressingCallbacks else { return }
-    onTextChanged?(string)
+    if markedTextEdit != nil {
+      markedTextEdit = .changed
+    } else {
+      onTextChanged?(string)
+    }
   }
 
   override func insertText(_ string: Any, replacementRange: NSRange) {
     guard isEditable || isSuppressingCallbacks else { return }
-    super.insertText(string, replacementRange: replacementRange)
-    if !isSuppressingCallbacks { onTextCommitted?() }
+    editMarkedText {
+      super.insertText(string, replacementRange: replacementRange)
+    }
+    if !isSuppressingCallbacks, markedTextEdit == nil { onTextCommitted?() }
   }
 
   // MARK: - Cursor movement

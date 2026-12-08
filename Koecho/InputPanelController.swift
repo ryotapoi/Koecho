@@ -272,6 +272,7 @@ final class InputPanelController {
       scriptService.clearPromptText()
       voiceCoordinator.didClosePrompt()
     case .closed:
+      voiceCoordinator.finishDeferredSpeechBeforeClosing()
       appState.retainLastContent(textView?.string ?? appState.inputText)
       scriptService.cancelExecution()
       voiceCoordinator.cancelEngine()
@@ -499,10 +500,14 @@ final class InputPanelController {
     view.onVolatileFinalized = { [weak self] in
       self?.voiceCoordinator.recordLocalFinalization()
     }
+    view.onCompositionEnded = { [weak self, weak view] in
+      guard let self, self.textView === view else { return }
+      self.voiceCoordinator.insertSpeechAfterComposition()
+    }
   }
 
   private func handleTextCommitted() {
-    guard appState.advanceInputPanel(.edit) != nil else { return }
+    guard textView?.hasMarkedText() != true, appState.advanceInputPanel(.edit) != nil else { return }
     if let textView {
       appState.setInputText(textView.string)
     }

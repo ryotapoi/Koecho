@@ -26,6 +26,111 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "hello")
   }
 
+  @Test(arguments: [false, true])
+  func restartedSpeechWaitsForJapaneseComposition(withPreview: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    let coordinator = try #require(ctx.controller.voiceCoordinator)
+    view.insertText("前｜後", replacementRange: NSRange(location: 0, length: 0))
+    coordinator.moveVoiceInsertionPoint(to: 1, in: view.string)
+    engine.delegate?.voiceInput(didUpdateVolatile: "声")
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: 2, length: 0))
+    try #require(view.hasMarkedText())
+    try #require(view.string == "前声かな｜後")
+    let mark = view.markedRange()
+    let selection = view.selectedRange()
+    await coordinator.restartTranscriberTask?.value
+    try #require(engine.restartTranscriberCallCount == 1)
+
+    let previousInput = ctx.appState.inputText
+    if withPreview {
+      engine.delegate?.voiceInput(didUpdateVolatile: "途中")
+      #expect(view.string == "前声かな｜後")
+      #expect(view.markedRange() == mark)
+    }
+    engine.delegate?.voiceInput(didFinalize: "音声")
+    engine.delegate?.voiceInput(didFinalize: "結果")
+
+    #expect(view.hasMarkedText())
+    #expect(view.markedRange() == mark)
+    #expect(view.selectedRange() == selection)
+    #expect(view.string == "前声かな｜後")
+    #expect(!previousInput.contains("かな"))
+    #expect(ctx.appState.inputText == previousInput)
+
+    view.setMarkedText(
+      "仮名", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(view.string == "前声仮名｜後")
+    view.insertText("仮名文字", replacementRange: NSRange(location: NSNotFound, length: 0))
+
+    #expect(!view.hasMarkedText())
+    #expect(view.string == "前声仮名文字音声結果｜後")
+    #expect(ctx.appState.inputText == "前声仮名文字音声結果｜後")
+  }
+
+  @Test func cancellingJapaneseCompositionKeepsDeferredSpeech() throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("前｜後", replacementRange: NSRange(location: 0, length: 0))
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: 1, length: 0))
+    try #require(view.hasMarkedText())
+    engine.delegate?.voiceInput(didFinalize: "音声")
+
+    view.setMarkedText(
+      "", selectedRange: NSRange(location: 0, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+
+    #expect(!view.hasMarkedText())
+    #expect(view.string == "前音声｜後")
+    #expect(ctx.appState.inputText == "前音声｜後")
+  }
+
+  @Test(arguments: [false, true])
+  func collectingBodyAfterVoiceStopsRetainsDeferredSpeech(confirm: Bool) async throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("前｜後", replacementRange: NSRange(location: 0, length: 0))
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: 1, length: 0))
+    try #require(view.hasMarkedText())
+    engine.delegate?.voiceInput(didFinalize: "音声")
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: "結果")
+    }
+
+    await ctx.controller.toggleVoiceInput()
+    #expect(view.hasMarkedText())
+    #expect(view.string == "前かな｜後")
+    #expect(ctx.appState.inputText == "前｜後")
+
+    if confirm {
+      let confirmation = try #require(ctx.controller.confirm())
+      await confirmation.value
+      #expect(ctx.paster.pastedTexts == ["前かな音声結果｜後"])
+    } else {
+      ctx.controller.cancel()
+      #expect(ctx.paster.pastedTexts.isEmpty)
+    }
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(ctx.appState.lastContent == "前かな音声結果｜後")
+
+    ctx.controller.showPanel()
+    #expect(ctx.appState.inputText.isEmpty)
+    #expect(view.string.isEmpty)
+  }
+
   // MARK: - Speech after local finalization
 
   @Test func completedMouseSelectionFinalizesVolatileAndMovesFollowingSpeech() async throws {

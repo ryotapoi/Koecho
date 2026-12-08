@@ -13,6 +13,7 @@ final class MockTextViewOperating: TextViewOperating {
 
   var markedText = false
   func hasMarkedText() -> Bool { markedText }
+  func commitMarkedTextIfNeeded() { markedText = false }
 
   var replaceTextCalls: [String] = []
   func replaceText(_ text: String) {

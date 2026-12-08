@@ -29,6 +29,7 @@ final class ScriptExecutionService {
       return
     }
 
+    textView?.commitMarkedTextIfNeeded()
     if script.kind == .builtin {
       executeBuiltin(script)
       return
