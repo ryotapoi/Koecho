@@ -313,6 +313,17 @@
         }
       }
     },
+    "Clear shortcut for %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の割り当てを解除"
+          }
+        }
+      }
+    },
     "Clipboard" : {
       "localizations" : {
         "ja" : {
@@ -1188,7 +1199,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ショートカットを押してください..."
+            "value" : "キーを押す"
           }
         }
       }
@@ -1230,6 +1241,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "認識言語"
+          }
+        }
+      }
+    },
+    "Record shortcut for %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」のショートカットを記録"
           }
         }
       }

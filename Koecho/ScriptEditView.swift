@@ -93,9 +93,10 @@ struct ScriptEditView: View {
 
   private var shortcutControl: some View {
     HStack {
-      Text("Shortcut Key")
+      let label: LocalizedStringResource = "Shortcut Key"
+      Text(label)
       Spacer()
-      ShortcutKeyRecorder(shortcutKey: $script.shortcutKey)
+      ShortcutKeyRecorder(label: label, shortcutKey: $script.shortcutKey)
         .frame(width: 120)
     }
   }

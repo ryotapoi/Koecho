@@ -38,46 +38,53 @@ struct HotkeySettingsView: View {
       }
       Section("Input panel shortcuts") {
         HStack {
-          Text("Voice input shortcut")
+          let label: LocalizedStringResource = "Voice input shortcut"
+          Text(label)
           Spacer()
-          ShortcutKeyRecorder(shortcutKey: $voiceInput.voiceInputShortcutKey)
+          ShortcutKeyRecorder(label: label, shortcutKey: $voiceInput.voiceInputShortcutKey)
             .frame(width: 120)
         }
         HStack {
-          Text("Switch to next language")
+          let label: LocalizedStringResource = "Switch to next language"
+          Text(label)
           Spacer()
-          ShortcutKeyRecorder(shortcutKey: $voiceInput.nextLanguageShortcutKey)
+          ShortcutKeyRecorder(label: label, shortcutKey: $voiceInput.nextLanguageShortcutKey)
             .frame(width: 120)
         }
         HStack {
-          Text("Replacement shortcut")
+          let label: LocalizedStringResource = "Replacement shortcut"
+          Text(label)
           Spacer()
-          ShortcutKeyRecorder(shortcutKey: $replacement.replacementShortcutKey)
+          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.replacementShortcutKey)
             .frame(width: 120)
         }
         HStack {
-          Text(.replaceAllShortcut)
+          let label: LocalizedStringResource = .replaceAllShortcut
+          Text(label)
           Spacer()
-          ShortcutKeyRecorder(shortcutKey: $replacement.replacementAllShortcutKey)
+          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.replacementAllShortcutKey)
             .frame(width: 120)
         }
         HStack {
-          Text(.nextReplacementCandidate)
+          let label: LocalizedStringResource = .nextReplacementCandidate
+          Text(label)
           Spacer()
-          ShortcutKeyRecorder(shortcutKey: $replacement.nextReplacementCandidateShortcutKey)
+          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.nextReplacementCandidateShortcutKey)
             .frame(width: 120)
         }
         HStack {
-          Text(.previousReplacementCandidate)
+          let label: LocalizedStringResource = .previousReplacementCandidate
+          Text(label)
           Spacer()
-          ShortcutKeyRecorder(shortcutKey: $replacement.previousReplacementCandidateShortcutKey)
+          ShortcutKeyRecorder(label: label, shortcutKey: $replacement.previousReplacementCandidateShortcutKey)
             .frame(width: 120)
         }
         VStack(alignment: .leading, spacing: 4) {
           HStack {
-            Text("Auto-run cycle shortcut")
+            let label: LocalizedStringResource = "Auto-run cycle shortcut"
+            Text(label)
             Spacer()
-            ShortcutKeyRecorder(shortcutKey: $script.autoRunShortcutKey)
+            ShortcutKeyRecorder(label: label, shortcutKey: $script.autoRunShortcutKey)
               .frame(width: 120)
           }
           Text("Cycle through scripts to auto-run on confirm")
