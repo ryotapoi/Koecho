@@ -70,10 +70,6 @@ run=20261002-screen-capture
 
 窓を観測してから `plan` の専用版の絶対パスを `cua.getApp` に渡し、そのアプリの窓を撮影する。Bundle ID が同じ別ビルドは対象解決を曖昧にする。窓がないと取得がタイムアウトし、Settings や入力パネルを開くと取得できる。通常の Dock 非表示の専用版を使う。
 
-## Helper を変更した場合
-
-helper の回帰テストは repository root で `python3 -B -m unittest discover -s .agents/skills/verify-koecho/scripts -p 'test_*.py' -v` を実行する。
-
 ## Evidence と Cleanup
 
 証拠は `.tmp/verification/verify-koecho/<run>/` に残す。build・PID の照合と、窓・スクリーンショットの観測結果を分けて記録する。

@@ -8,7 +8,7 @@ XcodeBuildMCP は使用しない。通常 build は公式 Xcode MCP の `BuildPr
 
 `XcodeListSchemes`、`XcodeListRunDestinations`、`XcodeListTestPlans` で Koecho / My Mac / 対象 plan を確認する。他作業の workspace の scheme・destination を切り替えない。共有 scheme の Test は Debug の `KoechoTests` を選び、test plan は自動生成される。Package tests は別実行。`RunAllTests` は通常 gate には使わない。
 
-- build: `BuildProject`。成否と `errors` を確認し、続けて `scripts/verify.py strings` を実行する（CLI の `build` は同じ検査を含む）。
+- build: `BuildProject`。成否と `errors` を確認する。文字列検査を含まないので、必須 gate には CLI の `check` を使う。
 - build log: `GetBuildLog` の severity / pattern / glob で絞る。`totalFound`、`truncated`、`buildIsRunning` を確認し、上限に達した場合は `fullLogPath` の全件ファイルを検索する。
 - テスト一覧: `GetTestList`。`counts`、`totalTests`、`truncated` を確認し、100件上限を超えた一覧は `fullTestListPath` から対象と ID を取得する。
 - 選択テスト: `RunSomeTests` へ取得した `targetName` と `identifier` をそのまま渡す。Swift Testing の末尾 `()` も省略しない。`counts.passed > 0`、failed / skipped / notRun が 0、期待対象と件数を確認する。0件、失敗、timeout は成功ではない。全失敗は `fullSummaryPath`、console、xcresult から取得し、表示された先頭100件だけで判断しない。
@@ -20,6 +20,7 @@ MCP の full path は一時ファイルなので、必要な log・summary・xcr
 repository root から実行する。run 名は毎回未使用の一つのディレクトリ名。ログ・結果は `.tmp/verification/cli/<run>` に分け、ビルド成果物は Xcode の通常の DerivedData と Package の既定 `.build` を再利用する。`-derivedDataPath` / `--scratch-path` は指定しない。同じ checkout の build / test は直列に実行し、Xcode からの build / test とも重ねない。通常は現在の `xcode-select`、Beta が必要な run だけ `DEVELOPER_DIR` を指定する（`xcode-select --switch` はしない）。実行に必要な cache / process 読取が sandbox に拒否された場合はその command だけ escalation する。
 
 ```sh
+scripts/verify.py check --run all-gates
 scripts/verify.py build --run build-check
 scripts/verify.py strings
 scripts/verify.py app-list --run app-discovery
@@ -45,7 +46,7 @@ scripts/verify.py results --path .tmp/verification/cli/app-focused/tests.xcresul
 scripts/verify.py log --path .tmp/verification/cli/app-all/build.log --pattern 'error:|warning:|failed' --limit 30
 ```
 
-log 出力は全一致件数・表示上限・全文 path を返す。上限を超えた失敗を消さない。run の残留がないことを `result.json` で確認する。通常の確認後は共有ビルドキャッシュを削除せず、次回の差分 build に使う。過去の `.tmp/verification-scratch/<run>` は旧方式の成果物であり、残留確認後に削除できる。証拠は保持する。helper の回帰確認は `python3 -B -m unittest discover -s scripts -p 'test_*.py' -v`。
+log 出力は全一致件数・表示上限・全文 path を返す。上限を超えた失敗を消さない。run の残留がないことを `result.json` で確認する。通常の確認後は共有ビルドキャッシュを削除せず、次回の差分 build に使う。過去の `.tmp/verification-scratch/<run>` は旧方式の成果物であり、残留確認後に削除できる。証拠は保持する。
 
 ## hosted test の設定回収
 

@@ -11,6 +11,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -387,9 +388,40 @@ def check_catalog(build_command, timeout):
     return result
 
 
+HELPER_TEST_DIRECTORIES = ('scripts', '.agents/skills/verify-koecho/scripts')
+CHECK_GATES = ('build', 'package-tests', 'app-tests')
+
+
+def check(run, timeout):
+    """Run every automatic gate so a change never depends on choosing the right subset."""
+    evidence = ROOT / '.tmp/verification/cli' / run
+    evidence.mkdir(parents=True, exist_ok=False)
+    steps = []
+    for directory in HELPER_TEST_DIRECTORIES:
+        command = [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', directory, '-p', 'test_*.py']
+        log = evidence / ('helper-' + directory.replace('/', '_') + '.log')
+        with log.open('w') as output:
+            completed = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
+                                       timeout=timeout)
+        steps.append({'step': 'helper-tests', 'directory': directory, 'exit_code': completed.returncode,
+                      'log': str(log), 'success': completed.returncode == 0})
+    for gate in CHECK_GATES:
+        gate_run = f'{run}-{gate}'
+        completed = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), gate,
+                                    '--run', gate_run, '--timeout', str(timeout)],
+                                   cwd=ROOT, capture_output=True, text=True)
+        steps.append({'step': gate, 'exit_code': completed.returncode,
+                      'result': str(ROOT / '.tmp/verification/cli' / gate_run / 'result.json'),
+                      'success': completed.returncode == 0})
+    result = {'success': all(step['success'] for step in steps),
+              'failed_steps': [step['step'] for step in steps if not step['success']], 'steps': steps}
+    save(evidence / 'result.json', result)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
+    parser.add_argument('action', choices=['check', 'build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
                                          'package-tests', 'package-list', 'results', 'log',
                                          'cleanup-hosted-defaults'])
     parser.add_argument('--record', type=Path, action='append', default=[])
@@ -433,6 +465,10 @@ def main():
         parser.error('--filter is for Package tests')
     if any(not t.startswith('KoechoTests/') for t in ns.only):
         parser.error('--only must be a discovered KoechoTests/<suite>/<test> identifier')
+    if ns.action == 'check':
+        result = check(ns.run, ns.timeout)
+        print(json.dumps(result, indent=2))
+        raise SystemExit(0 if result['success'] else 1)
     evidence = ROOT / '.tmp/verification/cli' / ns.run
     evidence.mkdir(parents=True, exist_ok=False)
     if ns.action.startswith('package'):

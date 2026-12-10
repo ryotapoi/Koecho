@@ -423,6 +423,38 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(text, '{\n  "sourceLanguage" : "en",\n  "strings" : {\n    "a" : {\n\n    },\n'
                                '    "B" : {\n      "x" : "é"\n    }\n  }\n}')
 
+    def test_check_runs_every_gate_and_fails_when_any_one_fails(self):
+        for failing in ('helper-tests', 'build', 'package-tests', 'app-tests'):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
+                invoked = []
+
+                def run_step(command, **kwargs):
+                    step = 'helper-tests' if command[1:4] == ['-B', '-m', 'unittest'] else command[3]
+                    invoked.append(step)
+                    return Mock(returncode=1 if step == failing else 0)
+
+                with patch.object(verify, 'ROOT', Path(directory)), \
+                     patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
+                     patch.object(sys, 'stdout', io.StringIO()), \
+                     patch.object(verify.subprocess, 'run', side_effect=run_step):
+                    with self.assertRaises(SystemExit) as exit_result:
+                        verify.main()
+                self.assertEqual(exit_result.exception.code, 1)
+                self.assertEqual(sorted(set(invoked)), ['app-tests', 'build', 'helper-tests', 'package-tests'])
+                self.assertEqual(invoked.count('helper-tests'), len(verify.HELPER_TEST_DIRECTORIES))
+                result = json.loads((Path(directory) / '.tmp/verification/cli/all/result.json').read_text())
+                self.assertEqual(set(result['failed_steps']), {failing})
+
+    def test_check_passes_only_when_every_gate_passes(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(verify, 'ROOT', Path(directory)), \
+             patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
+             patch.object(sys, 'stdout', io.StringIO()), \
+             patch.object(verify.subprocess, 'run', return_value=Mock(returncode=0)):
+            with self.assertRaises(SystemExit) as exit_result:
+                verify.main()
+        self.assertEqual(exit_result.exception.code, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

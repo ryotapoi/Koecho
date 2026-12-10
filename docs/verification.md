@@ -20,11 +20,8 @@
 | 変更条件 | 必須の確認 |
 | --- | --- |
 | ドキュメントだけ | build / test / 実行確認は不要。変更した参照・パス・コマンドを repository の実態と照合する。 |
-| `Packages/KoechoKit` の test だけ | `swift test --package-path Packages/KoechoKit` |
-| `KoechoCore` / `KoechoPlatform` の production code または `Package.swift` | `swift test --package-path Packages/KoechoKit` と通常 build（公式 MCP `BuildProject` または CLI、操作は [xcode.md](xcode.md)） |
-| App target の production code、resource、entitlement、Xcode project / scheme | 通常 build（公式 MCP `BuildProject` または CLI、操作は [xcode.md](xcode.md)） |
-| App target のテスト、または App target のテスト可能な振る舞い / bug fix | `xcodebuild` で `-only-testing:KoechoTests` を指定して app tests を実行する。production code を変更した場合は通常 build も行う。 |
-| Package と App の境界をまたぐ振る舞い | Package の `swift test`、通常 build、`xcodebuild -only-testing:KoechoTests test` |
+| それ以外のすべての変更（code、test、resource、entitlement、Xcode project / scheme、`Package.swift`、`scripts/`、skill の helper） | `scripts/verify.py check --run <run>`（helper の回帰テスト、build と文字列検査、Package tests、App tests をすべて実行する） |
+| 履歴保護の `KoechoUITests` | 上の gate に加え `scripts/verify.py history-ui-tests --run <run>` |
 | SwiftUI の表示・レイアウト | 該当する上記 gate に加え、適切な `#Preview` があり `RenderPreview` を使える場合は描画を確認する。局所確認に限られる場合は未確認の見た目を報告する。 |
 
 テスト可能な振る舞い変更や bug fix には unit test / regression test を追加または更新する。追加できない場合は理由と未検証範囲を報告する。必須 gate を実行できず、代替証拠でも裏付けられない High-risk 変更は完了扱いにしない。
