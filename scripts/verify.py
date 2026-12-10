@@ -500,6 +500,7 @@ def main():
         if ns.action == 'package-list':
             command.append('list')
         else:
+            # --xunit-output alone does not report Swift Testing results.
             command.extend(['--event-stream-output-path', str(evidence / 'events.jsonl')])
             if ns.filter:
                 command.extend(['--filter', ns.filter])

@@ -4,7 +4,7 @@
 
 ## 毎回の判断と参照先
 
-1. 変更条件を下表に照らし、必要な gate を選ぶ。同じ gate が複数行に該当しても重複実行しない。
+1. 変更条件を下表に照らし、必要な gate を選ぶ。
 2. 変更した振る舞い、既存の証拠で確認できる範囲、今回追加で確認する操作と期待結果を決める。未確認項目があることだけを理由に、無関係な機能確認を追加しない。
 3. 実行結果と未確認範囲を報告する。成功済みの確認を繰り返すのは、変更・失敗・証拠不足により再確認が必要な場合だけとする。
 
@@ -36,13 +36,11 @@ OS との接続部（`LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` �
 
 ## 制約と例外
 
-- Xcode 操作は [xcode.md](xcode.md) に従う。project 既定は `Koecho.xcodeproj`、scheme は `Koecho`、configuration は Debug。必須 gate を実行できない場合は未実行として報告する。
-- `Koecho` scheme の通常の Test は `KoechoTests` を実行する。履歴保護の `KoechoUITests` を変更したときは [専用 CLI](xcode.md#cli-の保存済み入口) で実行する。
+- Xcode 操作は [xcode.md](xcode.md) に従う。必須 gate を実行できない場合は未実行として報告する。
 - `KoechoTests` は `TEST_HOST = Koecho.app` の hosted test。通常の app lifecycle を起動するため、`KoechoApp` は `NSClassFromString("XCTestCase") != nil` でテストを検出し、system integration を抑止する。App の初期 `AppState` / `Settings` も、設定を読み込む前に起動ごとの専用 `suiteName`（`com.ryotapoi.Koecho.hosted-tests-<UUID>`）へ隔離し、通常版の `.standard` は使わない。各テストでは引き続き factory / mock を使い、UserDefaults を扱う fixture は専用の `suiteName` で隔離して自分の domain のみ後片付けする。
 - hosted test の初期 HistoryStore は起動ごとの専用一時ディレクトリへ隔離し、通常版の保存先解決・旧履歴移行を行わない。各履歴テストも専用ディレクトリを注入する。起動時 purge はテスト判定で抑止される。自動起動 suite は Settings 構築前に launch UUID・exact suite・host identity を所有記録へ保存し、正常終了時に自分の domain を削除する。CLI run は記録を evidence に保持し、host 停止後に残存 domain のみ回収する。中断後の明示回収は [xcode.md](xcode.md) に従う。所有不明の過去 domain、通常版、別 run の domain は一括削除しない。
 - 音声認識の OS / hardware 連携は unit test で実送信せず、注入した engine や mock までを検証する。実動作は [版前チェックリスト](release.md#版前チェックリスト) で確認する。
 - SPM module を使う Preview は事前 build が必要。
-- 成否は終了コードだけでなく、実行件数・全失敗・未完了・timeout・残留 process も確認する。保存済み CLI helper と結果取得方法は [xcode.md](xcode.md) を参照する。0件や結果欠損は成功ではない。
 - app test が hang / timeout した場合は、再実行前に残留した test process / test host app を確認する。中断した run に由来すると確認できる process だけを終了し、再実行結果で判断する。
 
 ## テストの配置と隔離
