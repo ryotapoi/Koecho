@@ -24,7 +24,10 @@ struct AppStateTests {
   }
 
   @Test func scriptUndoIsSingleUseAndInvalidatedOnlyByChangedText() {
-    let appState = AppState()
+    let suiteName = "script-undo-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let appState = AppState(settings: Settings(defaults: defaults))
     appState.setInputText("before")
     appState.setInputText("after")
     appState.offerScriptUndo(restoring: "before")
