@@ -3,7 +3,9 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -13,6 +15,19 @@ from unittest import mock
 SPEC = importlib.util.spec_from_file_location('session', Path(__file__).with_name('session.py'))
 session = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(session)
+
+
+class ProcessListingTests(unittest.TestCase):
+    def test_processes_reads_real_ps_under_japanese_locale(self):
+        child = subprocess.Popen(['/bin/sleep', '30'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        with mock.patch.object(session, 'EXE', Path('/bin/sleep')), \
+                mock.patch.dict(os.environ, {'LANG': 'ja_JP.UTF-8', 'LC_ALL': 'ja_JP.UTF-8'}):
+            found = session.processes()
+        self.assertIn(str(child.pid), found)
+        started = time.mktime(time.strptime(found[str(child.pid)]['started'], '%a %b %d %H:%M:%S %Y'))
+        self.assertLess(abs(started - time.time()), 60)
 
 
 class SessionTests(unittest.TestCase):

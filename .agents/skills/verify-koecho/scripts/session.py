@@ -28,7 +28,10 @@ def call(*args):
 
 def processes():
     rows = {}
-    for row in call('/bin/ps', '-axo', 'pid=,lstart=,command=').splitlines():
+    # lstart follows the locale; the C locale gives the five fields parsed here and in adopt.
+    listing = subprocess.check_output(['/bin/ps', '-axo', 'pid=,lstart=,command='], text=True,
+                                      stderr=subprocess.STDOUT, env={**os.environ, 'LC_ALL': 'C'})
+    for row in listing.splitlines():
         parts = row.split(None, 6)
         if len(parts) == 7 and (parts[6] == str(EXE) or parts[6].startswith(str(EXE) + ' ')):
             rows[parts[0]] = {'started': ' '.join(parts[1:6]), 'command': parts[6]}
