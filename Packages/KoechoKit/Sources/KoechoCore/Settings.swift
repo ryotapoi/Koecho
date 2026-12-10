@@ -27,7 +27,7 @@ public final class Settings {
     return SettingsLoadFailure.allCases.filter { failures.contains($0) }
   }
 
-  public init(defaults: UserDefaults = .standard) {
+  public init(defaults: UserDefaults) {
     voiceInput = VoiceInputSettings(defaults: defaults)
     hotkey = HotkeySettings(defaults: defaults)
     script = ScriptSettings(defaults: defaults)

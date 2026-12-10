@@ -27,10 +27,6 @@ public final class AppState {
     self.settings = settings
   }
 
-  public convenience init() {
-    self.init(settings: Settings())
-  }
-
   @discardableResult
   public func advanceInputPanel(_ action: InputPanelState.Action) -> InputPanelState? {
     switch inputPanel.transition(action) {

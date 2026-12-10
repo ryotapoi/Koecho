@@ -49,5 +49,5 @@ OS との接続部（`LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` �
 
 - Swift Testing（`@Test` / `#expect`）を使う。Core の設定・モデル・純ロジックは `KoechoCoreTests`、Platform の OS 境界は `KoechoPlatformTests`、入力パネルと UI 近傍は `KoechoTests` で検証する。
 - マイク、権限、子プロセス、クリップボードなどの外部依存は、factory と mock を注入するか失敗時の動作をテストする。UI 近傍のテストも `TestSupport` の factory と mock を使い、global singleton に依存しない。
-- 設定テストの UserDefaults は各 fixture 専用の `suiteName` を使い、自分の domain だけを後片付けする。`UserDefaults.standard` には書かない。nil 相当の保存値は該当 Settings の既存方式に合わせ、`Data()` sentinel と `removeObject` を混在させない。
+- 設定テストの UserDefaults は各 fixture 専用の `suiteName` を使い、自分の domain だけを後片付けする。nil 相当の保存値は該当 Settings の既存方式に合わせ、`Data()` sentinel と `removeObject` を混在させない。
 - menu や selector 周辺のロジックは、SwiftUI の見た目だけに頼らず、対象メソッドと状態遷移を直接検証する。JSON や Foundation 型を使うテストファイルでは `import Foundation` を明示する。
