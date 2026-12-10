@@ -1,5 +1,7 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
+
+let strictWarnings: [SwiftSetting] = [.treatAllWarnings(as: .error)]
 
 let package = Package(
   name: "KoechoKit",
@@ -9,9 +11,10 @@ let package = Package(
     .library(name: "KoechoPlatform", targets: ["KoechoPlatform"]),
   ],
   targets: [
-    .target(name: "KoechoCore"),
-    .target(name: "KoechoPlatform", dependencies: ["KoechoCore"]),
-    .testTarget(name: "KoechoCoreTests", dependencies: ["KoechoCore"]),
-    .testTarget(name: "KoechoPlatformTests", dependencies: ["KoechoPlatform", "KoechoCore"]),
+    .target(name: "KoechoCore", swiftSettings: strictWarnings),
+    .target(name: "KoechoPlatform", dependencies: ["KoechoCore"], swiftSettings: strictWarnings),
+    .testTarget(name: "KoechoCoreTests", dependencies: ["KoechoCore"], swiftSettings: strictWarnings),
+    .testTarget(
+      name: "KoechoPlatformTests", dependencies: ["KoechoPlatform", "KoechoCore"], swiftSettings: strictWarnings),
   ]
 )

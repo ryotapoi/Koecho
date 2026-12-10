@@ -322,7 +322,7 @@ extension SpeechAnalyzerEngineTests {
     dependencies.audioInput = { audio, _ in
       if !audio.isInManualRenderingMode {
         try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-        audio.connect(audio.inputNode, to: audio.mainMixerNode, format: format)
+        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
       }
       audioEngine = audio
       return .init(format: format, notice: nil)
@@ -417,7 +417,7 @@ extension SpeechAnalyzerEngineTests {
       // Manual rendering exercises the real tap/start lifecycle without microphone I/O.
       if !audio.isInManualRenderingMode {
         try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-        audio.connect(audio.inputNode, to: audio.mainMixerNode, format: format)
+        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
       }
       createdAudio = audio
       return .init(format: format, notice: nil)
@@ -486,7 +486,7 @@ extension SpeechAnalyzerEngineTests {
     dependencies.audioInput = { audio, _ in
       if !audio.isInManualRenderingMode {
         try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-        audio.connect(audio.inputNode, to: audio.mainMixerNode, format: format)
+        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
       }
       return .init(format: format, notice: nil)
     }
