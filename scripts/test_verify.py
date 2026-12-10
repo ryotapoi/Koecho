@@ -445,6 +445,22 @@ class CatalogTests(unittest.TestCase):
                 result = json.loads((Path(directory) / '.tmp/verification/cli/all/result.json').read_text())
                 self.assertEqual(set(result['failed_steps']), {failing})
 
+    def test_module_boundaries_reject_core_io_frameworks_and_reexports(self):
+        sources = {
+            'KoechoCore/Model.swift': 'import Foundation\nimport struct Foundation.Date\n@preconcurrency import os\n',
+            'KoechoCore/Audio.swift': 'import Foundation\n@preconcurrency import AVFoundation\nimport Carbon.HIToolbox\n',
+            'KoechoPlatform/Panel.swift': 'import AppKit\nimport KoechoCore\n@_exported import KoechoCore\n',
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, text in sources.items():
+                path = root / verify.PACKAGE_SOURCES / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            problems = verify.module_boundary_problems(root)
+        self.assertEqual([p['location'].split('Sources/')[1] for p in problems],
+                         ['KoechoCore/Audio.swift:2', 'KoechoCore/Audio.swift:3', 'KoechoPlatform/Panel.swift:3'])
+
     def test_check_passes_only_when_every_gate_passes(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(verify, 'ROOT', Path(directory)), \

@@ -20,7 +20,7 @@
 | 変更条件 | 必須の確認 |
 | --- | --- |
 | ドキュメントだけ | build / test / 実行確認は不要。変更した参照・パス・コマンドを repository の実態と照合する。 |
-| それ以外のすべての変更（code、test、resource、entitlement、Xcode project / scheme、`Package.swift`、`scripts/`、skill の helper） | `scripts/verify.py check --run <run>`（helper の回帰テスト、build と文字列検査、Package tests、App tests をすべて実行する） |
+| それ以外のすべての変更（code、test、resource、entitlement、Xcode project / scheme、`Package.swift`、`scripts/`、skill の helper） | `scripts/verify.py check --run <run>`（helper の回帰テスト、module 境界の検査、build と文字列検査、Package tests、App tests をすべて実行する） |
 | 履歴保護の `KoechoUITests` | 上の gate に加え `scripts/verify.py history-ui-tests --run <run>` |
 | SwiftUI の表示・レイアウト | 該当する上記 gate に加え、適切な `#Preview` があり `RenderPreview` を使える場合は描画を確認する。局所確認に限られる場合は未確認の見た目を報告する。 |
 

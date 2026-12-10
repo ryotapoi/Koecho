@@ -390,6 +390,28 @@ def check_catalog(build_command, timeout):
 
 HELPER_TEST_DIRECTORIES = ('scripts', '.agents/skills/verify-koecho/scripts')
 CHECK_GATES = ('build', 'package-tests', 'app-tests')
+PACKAGE_SOURCES = 'Packages/KoechoKit/Sources'
+# decisions/0033: Core stays free of macOS I/O frameworks; such code belongs in KoechoPlatform.
+CORE_IMPORTS = {'Foundation', 'CoreFoundation', 'Observation', 'os', 'Synchronization'}
+IMPORT = re.compile(r'^\s*((?:@\w+\s+)*)import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)')
+
+
+def module_boundary_problems(root):
+    problems = []
+    for path in sorted((root / PACKAGE_SOURCES).rglob('*.swift')):
+        module = path.relative_to(root / PACKAGE_SOURCES).parts[0]
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            match = IMPORT.match(line)
+            if not match:
+                continue
+            location = f'{path.relative_to(root)}:{number}'
+            if '@_exported' in match.group(1):
+                problems.append({'location': location, 'fix': 'Do not re-export modules; import them where used.'})
+            elif module == 'KoechoCore' and match.group(2) not in CORE_IMPORTS:
+                problems.append({'location': location,
+                                 'fix': f'KoechoCore must not import {match.group(2)}. Move OS-facing code to '
+                                        'KoechoPlatform and keep Core on ' + ', '.join(sorted(CORE_IMPORTS)) + '.'})
+    return problems
 
 
 def check(run, timeout):
@@ -405,6 +427,8 @@ def check(run, timeout):
                                        timeout=timeout)
         steps.append({'step': 'helper-tests', 'directory': directory, 'exit_code': completed.returncode,
                       'log': str(log), 'success': completed.returncode == 0})
+    boundaries = module_boundary_problems(ROOT)
+    steps.append({'step': 'module-boundaries', 'problems': boundaries, 'success': not boundaries})
     for gate in CHECK_GATES:
         gate_run = f'{run}-{gate}'
         completed = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), gate,
