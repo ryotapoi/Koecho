@@ -1,6 +1,6 @@
 # Xcode 操作
 
-必須 gate の正本は [verification.md](verification.md)。専用署名・起動・停止は [verify-koecho](../.agents/skills/verify-koecho/SKILL.md) に従う。
+XcodeBuildMCP は使用しない。必須 gate の正本は [verification.md](verification.md)。専用署名・起動・停止は [verify-koecho](../.agents/skills/verify-koecho/SKILL.md) に従う。
 
 ## 公式 MCP の接続と対象確認
 

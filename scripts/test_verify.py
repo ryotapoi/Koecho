@@ -431,6 +431,8 @@ class CatalogTests(unittest.TestCase):
                 def run_step(command, **kwargs):
                     step = 'helper-tests' if command[1:4] == ['-B', '-m', 'unittest'] else command[3]
                     invoked.append(step)
+                    if step == 'helper-tests':
+                        kwargs['stdout'].write('Ran 2 tests\n\nOK\n')
                     return Mock(returncode=1 if step == failing else 0)
 
                 with patch.object(verify, 'ROOT', Path(directory)), \
@@ -449,7 +451,10 @@ class CatalogTests(unittest.TestCase):
         sources = {
             'KoechoCore/Model.swift': 'import Foundation\nimport struct Foundation.Date\n@preconcurrency import os\n',
             'KoechoCore/Audio.swift': 'import Foundation\n@preconcurrency import AVFoundation\nimport Carbon.HIToolbox\n',
-            'KoechoPlatform/Panel.swift': 'import AppKit\nimport KoechoCore\n@_exported import KoechoCore\n',
+            'KoechoPlatform/Panel.swift': 'import AppKit\nimport KoechoCore\n@_exported import KoechoCore\n'
+                                          '@_exported public import KoechoCore\n',
+            'KoechoCore/Access.swift': 'public import Foundation\npublic import AppKit\n@_spi(Private) internal import Speech\n'
+                                       'import Foundation; import CoreAudio\n',
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -459,14 +464,44 @@ class CatalogTests(unittest.TestCase):
                 path.write_text(text)
             problems = verify.module_boundary_problems(root)
         self.assertEqual([p['location'].split('Sources/')[1] for p in problems],
-                         ['KoechoCore/Audio.swift:2', 'KoechoCore/Audio.swift:3', 'KoechoPlatform/Panel.swift:3'])
+                         ['KoechoCore/Access.swift:2', 'KoechoCore/Access.swift:3', 'KoechoCore/Access.swift:4',
+                          'KoechoCore/Audio.swift:2', 'KoechoCore/Audio.swift:3',
+                          'KoechoPlatform/Panel.swift:3', 'KoechoPlatform/Panel.swift:4'])
+
+    def test_check_fails_on_boundary_problems_or_helper_runs_without_tests(self):
+        def run_step(count):
+            def step(command, **kwargs):
+                if command[1:4] == ['-B', '-m', 'unittest']:
+                    kwargs['stdout'].write(f'Ran {count} tests\n\nOK\n')
+                return Mock(returncode=0)
+            return step
+
+        cases = [('module-boundaries', 2, [{'location': 'KoechoCore/A.swift:1', 'fix': 'move'}]),
+                 ('helper-tests', 0, [])]
+        for failing, count, problems in cases:
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(verify, 'ROOT', Path(directory)), \
+                 patch.object(verify, 'module_boundary_problems', return_value=problems), \
+                 patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
+                 patch.object(sys, 'stdout', io.StringIO()), \
+                 patch.object(verify.subprocess, 'run', side_effect=run_step(count)):
+                with self.assertRaises(SystemExit) as exit_result:
+                    verify.main()
+                self.assertEqual(exit_result.exception.code, 1)
+                result = json.loads((Path(directory) / '.tmp/verification/cli/all/result.json').read_text())
+                self.assertEqual(set(result['failed_steps']), {failing})
 
     def test_check_passes_only_when_every_gate_passes(self):
+        def run_step(command, **kwargs):
+            if command[1:4] == ['-B', '-m', 'unittest']:
+                kwargs['stdout'].write('Ran 1 test\n\nOK\n')
+            return Mock(returncode=0)
+
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(verify, 'ROOT', Path(directory)), \
              patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
              patch.object(sys, 'stdout', io.StringIO()), \
-             patch.object(verify.subprocess, 'run', return_value=Mock(returncode=0)):
+             patch.object(verify.subprocess, 'run', side_effect=run_step):
             with self.assertRaises(SystemExit) as exit_result:
                 verify.main()
         self.assertEqual(exit_result.exception.code, 0)

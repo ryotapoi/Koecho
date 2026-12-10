@@ -393,7 +393,10 @@ CHECK_GATES = ('build', 'package-tests', 'app-tests')
 PACKAGE_SOURCES = 'Packages/KoechoKit/Sources'
 # decisions/0033: Core stays free of macOS I/O frameworks; such code belongs in KoechoPlatform.
 CORE_IMPORTS = {'Foundation', 'CoreFoundation', 'Observation', 'os', 'Synchronization'}
-IMPORT = re.compile(r'^\s*((?:@\w+\s+)*)import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)')
+IMPORT = re.compile(r'^\s*((?:@\w+(?:\([^)]*\))?\s+)*)(?:(?:public|package|internal|fileprivate|private)\s+)?'
+                    r'import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)')
+# unittest on Python 3.9 exits 0 even when discovery finds no tests.
+HELPER_TESTS_RAN = re.compile(r'^Ran [1-9]\d* tests?\b', re.M)
 
 
 def module_boundary_problems(root):
@@ -401,16 +404,17 @@ def module_boundary_problems(root):
     for path in sorted((root / PACKAGE_SOURCES).rglob('*.swift')):
         module = path.relative_to(root / PACKAGE_SOURCES).parts[0]
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            match = IMPORT.match(line)
-            if not match:
-                continue
             location = f'{path.relative_to(root)}:{number}'
-            if '@_exported' in match.group(1):
-                problems.append({'location': location, 'fix': 'Do not re-export modules; import them where used.'})
-            elif module == 'KoechoCore' and match.group(2) not in CORE_IMPORTS:
-                problems.append({'location': location,
-                                 'fix': f'KoechoCore must not import {match.group(2)}. Move OS-facing code to '
-                                        'KoechoPlatform and keep Core on ' + ', '.join(sorted(CORE_IMPORTS)) + '.'})
+            for statement in line.split(';'):
+                match = IMPORT.match(statement)
+                if not match:
+                    continue
+                if '@_exported' in match.group(1):
+                    problems.append({'location': location, 'fix': 'Do not re-export modules; import them where used.'})
+                elif module == 'KoechoCore' and match.group(2) not in CORE_IMPORTS:
+                    problems.append({'location': location,
+                                     'fix': f'KoechoCore must not import {match.group(2)}. Move OS-facing code to '
+                                            'KoechoPlatform and keep Core on ' + ', '.join(sorted(CORE_IMPORTS)) + '.'})
     return problems
 
 
@@ -425,8 +429,9 @@ def check(run, timeout):
         with log.open('w') as output:
             completed = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
                                        timeout=timeout)
+        ran = bool(HELPER_TESTS_RAN.search(log.read_text()))
         steps.append({'step': 'helper-tests', 'directory': directory, 'exit_code': completed.returncode,
-                      'log': str(log), 'success': completed.returncode == 0})
+                      'log': str(log), 'tests_ran': ran, 'success': completed.returncode == 0 and ran})
     boundaries = module_boundary_problems(ROOT)
     steps.append({'step': 'module-boundaries', 'problems': boundaries, 'success': not boundaries})
     for gate in CHECK_GATES:

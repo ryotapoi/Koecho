@@ -4,6 +4,7 @@
 
 ## 作業ごとの入口
 
+- 目的・非目標・守る制約: [要件](docs/requirements.md)
 - 設計・責務・依存方向を変える: [decisions/](decisions/) の `status: current` の ADR
 - 外部スクリプトを作る・入出力を変える: [スクリプトの契約](docs/script-interface.md)
 - 変更を検証する: [必須 gate](docs/verification.md)
