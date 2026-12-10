@@ -36,7 +36,8 @@ import Testing
   @Test func confirmationRejectsManualScriptsAndSubmissionOfExistingPrompt() async {
     let engine = MockVoiceInputEngine()
     let (service, state, view, _) = makeService(inputText: "original", makeEngine: { engine })
-    let prompt = Script(name: "Prompt", scriptPath: "printf '%s' \"$KOECHO_PROMPT\"", requiresPrompt: true)
+    let prompt = Script(
+      name: "Prompt", scriptPath: "printf '%s' \"$KOECHO_PROMPT\"", requiresPrompt: true)
     let external = Script(name: "External", scriptPath: "printf changed")
     let builtin = Script(id: UUID(), builtin: BuiltinScript(feature: .blockQuote)!)
 
@@ -83,7 +84,9 @@ import Testing
     let (service, state, view, voice) = makeService(inputText: "old", makeEngine: { engine })
     view.string = "old draft"
     view.volatileRange = NSRange(location: 3, length: 6)
-    let script = Script(name: "Prompt", scriptPath: fails ? "exit 1" : "cat; printf '|%s' \"$KOECHO_PROMPT\"", requiresPrompt: true)
+    let script = Script(
+      name: "Prompt", scriptPath: fails ? "exit 1" : "cat; printf '|%s' \"$KOECHO_PROMPT\"",
+      requiresPrompt: true)
     await service.execute(script)
     voice.currentVoiceTarget = .prompt
     voice.voiceInput(didFinalize: "make ")
@@ -467,6 +470,26 @@ import Testing
     #expect(appState.inputText == "sel=world start=6 end=11 prompt=my prompt")
   }
 
+  @Test(arguments: [
+    (NSRange(location: 3, length: 1), "sel=b start=3 end=4"),
+    (NSRange(location: 3, length: 2), "sel=bc start=3 end=5"),
+  ])
+  func executePassesSelectionInUTF16Units(range: NSRange, expected: String) async throws {
+    let scriptPath = try makeScript(
+      "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
+    )
+    defer { try? FileManager.default.removeItem(atPath: scriptPath) }
+
+    let (service, appState, mockTV, _) = makeService(inputText: "😀abc")
+    mockTV.string = "😀abc"
+    mockTV.selectedRangeValue = range
+    let script = Script(name: "Test", scriptPath: scriptPath)
+
+    await service.execute(script)
+
+    #expect(appState.inputText == expected)
+  }
+
   @Test func executeWithNoSelectionPassesCursorPosition() async throws {
     let scriptPath = try makeScript(
       "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
@@ -502,15 +525,20 @@ import Testing
     let (service, _, _, _) = makeService()
     let script = Script(name: "Test", scriptPath: "cat")
 
-    #expect(service.scriptErrorMessage(for: ScriptRunnerError.emptyScript, script: script)
-      == String(localized: "Script command is empty."))
-    #expect(service.scriptErrorMessage(for: ScriptRunnerError.timeout, script: script)
-      == String(localized: "Script '\(script.name)' timed out."))
-    #expect(service.scriptErrorMessage(
-      for: ScriptRunnerError.nonZeroExit(code: 2, stderr: "failure"), script: script)
+    #expect(
+      service.scriptErrorMessage(for: ScriptRunnerError.emptyScript, script: script)
+        == String(localized: "Script command is empty."))
+    #expect(
+      service.scriptErrorMessage(for: ScriptRunnerError.timeout, script: script)
+        == String(localized: "Script '\(script.name)' timed out."))
+    #expect(
+      service.scriptErrorMessage(
+        for: ScriptRunnerError.nonZeroExit(code: 2, stderr: "failure"), script: script
+      )
       .contains("failure"))
-    #expect(service.scriptErrorMessage(for: ScriptRunnerError.emptyOutput, script: script)
-      == String(localized: "Script '\(script.name)' produced empty output."))
+    #expect(
+      service.scriptErrorMessage(for: ScriptRunnerError.emptyOutput, script: script)
+        == String(localized: "Script '\(script.name)' produced empty output."))
   }
 
   // MARK: - cancelPrompt
