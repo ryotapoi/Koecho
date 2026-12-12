@@ -7,13 +7,7 @@ struct InputPanelShortcutConflictSection: View {
 
   var body: some View {
     if !conflicts.isEmpty {
-      Section("Shared Input Panel Shortcuts") {
-        Text(
-          "The input panel checks these actions in the order shown. The first action whose conditions are met receives the key."
-        )
-        .font(.callout)
-        .foregroundStyle(.secondary)
-
+      Section("Duplicate Shortcuts") {
         ForEach(conflicts) { conflict in
           VStack(alignment: .leading, spacing: 4) {
             Label(conflict.key.displayName, systemImage: "exclamationmark.triangle")
