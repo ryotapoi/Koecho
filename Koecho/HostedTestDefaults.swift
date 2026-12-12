@@ -42,6 +42,9 @@ nonisolated final class HostedTestDefaults: @unchecked Sendable {
     let pipe = Pipe()
     process.executableURL = URL(fileURLWithPath: "/bin/ps")
     process.arguments = ["-p", String(getpid()), "-o", "lstart=", "-o", "command="]
+    var environment = ProcessInfo.processInfo.environment
+    environment["LC_ALL"] = "C.UTF-8"
+    process.environment = environment
     process.standardOutput = pipe
     try process.run()
     let data = pipe.fileHandleForReading.readDataToEndOfFile()

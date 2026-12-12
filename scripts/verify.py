@@ -24,7 +24,10 @@ def save(path, value):
 
 
 def processes():
-    rows = subprocess.check_output(['/bin/ps', '-axo', 'pid=,pgid=,lstart=,command='], text=True)
+    # The plain C locale makes macOS ps escape non-ASCII command text.
+    rows = subprocess.check_output(
+        ['/bin/ps', '-axo', 'pid=,pgid=,lstart=,command='], encoding='utf-8',
+        env={**os.environ, 'LC_ALL': 'C.UTF-8'})
     result = {}
     for row in rows.splitlines():
         fields = row.split(None, 7)

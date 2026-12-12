@@ -100,6 +100,27 @@ class VerificationTests(unittest.TestCase):
             self.assertFalse(result['remaining'])
             self.assertFalse(result['success'])
 
+    def test_processes_separates_start_time_and_command_across_parent_locales(self):
+        command = '/引  cache/Koecho.app/Contents/MacOS/Koecho --fixture 引\tb  c'
+
+        def ps_output(_args, *, encoding=None, env=None, **_options):
+            child_environment = os.environ if env is None else env
+            child_locale = child_environment['LC_ALL']
+            started = ('日 12/13 04:27:33 2026' if child_locale == 'ja_JP.UTF-8'
+                       else 'Sun Dec 13 04:27:33 2026')
+            displayed_command = command.replace('引', 'M-eM-<M^U') if child_locale == 'C' else command
+            output = f'12345 9 {started}    {displayed_command}\n'.encode('utf-8')
+            parent_encoding = 'ascii' if os.environ['LC_ALL'] == 'C' else 'utf-8'
+            return output.decode(encoding or parent_encoding)
+
+        for locale in ('ja_JP.UTF-8', 'en_US.UTF-8', 'C'):
+            with self.subTest(locale=locale), patch.dict(os.environ, LC_ALL=locale), \
+                 patch.object(verify.subprocess, 'check_output', side_effect=ps_output):
+                self.assertEqual(verify.processes(), {
+                    12345: {'group': 9, 'started': 'Sun Dec 13 04:27:33 2026', 'command': command},
+                })
+                self.assertEqual(os.environ['LC_ALL'], locale)
+
     def test_detached_host_ownership_uses_launch_identity_not_shared_build_path(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
