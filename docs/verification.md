@@ -30,7 +30,7 @@ High-risk にはディクテーション制御、テキスト編集・確定の 
 
 ## 実画面と OS 連携
 
-自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、その Change のタスクがある [backlog](../backlog/backlog.md) の `###` グループの最後の `#### 版前の実画面確認` に、確かめる操作と期待結果をタスクとして足す。その見出しがなければ、グループの最後に作る。既存のタスクで確認できる場合はそのタスクにまとめる。実画面の確認はこのタスクだけで行い、固定の確認項目は置かない。
+自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、その Change のタスクがある [backlog](../backlog/backlog.md) の `###` グループの最後の `#### 版前の実画面確認` に、確認のタスクを足す。タスクの書き方は `~/.config/agents/principles/finding-disposition.md` のTask list rulesにある `（本人確認）` taskに従い、置き場所だけはこの見出しとする。その見出しがなければ、グループの最後に作る。既存のタスクで確認できる場合はそのタスクにまとめる。実画面の確認はこのタスクだけで行い、固定の確認項目は置かない。
 
 Change は該当する自動 gate とタスクの追加で完了する。Change Workflow や Orchestrator は本人確認待ちで停止しない。追加したタスクは [リリース](release.md#実画面確認) の手順で本人が行う。
 
