@@ -4,6 +4,48 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.1 — 2026-12-13
+
+### What's New
+
+- You can now assign the same shortcut to more than one action. Settings > Shortcuts and the script editor show a "Duplicate Shortcuts" section that lists the actions assigned to each key.
+- In Settings > Shortcuts and the script editor, you can record and clear shortcuts with the keyboard and VoiceOver. Assigned shortcuts show the clear button as soon as the screen opens.
+- The input level meter in Settings can now be read with VoiceOver.
+
+### Bug Fixes
+
+- The menu bar item "Close Input Panel" is now "Cancel Input" and closes the panel without pasting. It used to confirm and paste the text.
+- When saved settings cannot be read, the warning at launch now names the settings that were reset to their defaults. No setting is reset silently anymore. If the history entry limit or retention days cannot be read, history is not deleted until you set them again.
+- Saved shortcuts in uppercase are now read as lowercase. Invalid saved shortcuts produce a warning and fall back to the default or to unassigned. Previously such a shortcut appeared assigned but did nothing.
+- While replacement rules are protected because they could not be read, adding a rule from the input panel shows the reason and keeps Add disabled, and the replacement you typed is kept. Saved data with duplicate rule IDs is also protected, so deleting one rule no longer removes another.
+- Confirming again after an automatic script fails no longer applies replacements twice. The script runs on the same text as before.
+- If writing to the clipboard fails, pasting shows an error and keeps the panel and its text, and copying from History no longer shows "Copied!".
+- Pasting with a different pasteboard while the clipboard restore is pending no longer loses either original content. Quitting Koecho during the restore delay also restores the original clipboard.
+- After you confirm, the paste target icon keeps showing the target chosen at confirmation even if another app comes to the front.
+- The panel's language menu is disabled while speech stops after confirmation, matching the menu bar and Settings.
+- Results from an earlier recognition no longer enter the text after unfinished speech is merged into it or after the prompt is closed. Closing the prompt returns the caret or selection to the text so you can type right away. While the prompt is shown, clicking the text no longer changes its content or selection.
+- Speech that arrives while Japanese text is being converted is now inserted after the conversion ends. Built-in actions commit the text being converted before they run.
+- An error is now shown when the OS cancels speech recognition setup or when a recognizer restart does not finish. Previously voice input could stay stopped without notice.
+- Language model download and release results, and their failure messages, now match the selected language and the actual reservation state. Earlier downloads or stale language lists no longer revert the selected recognition language.
+- When lowering the output volume while the panel is shown, devices with separate left and right volume are now lowered and restored per channel. If no output device is available when the panel opens, the volume is lowered once a device connects.
+- The input level meter in Settings now follows the input after recognition ends or the device changes.
+- Modifier key double taps no longer carry a slow second tap or input from before the hotkey monitor stopped into the next detection.
+- Editing the details of a replacement rule in Settings now saves to the selected rule even after reordering or deleting rules.
+- When one replacement rule has patterns of different lengths, longer patterns such as 👩‍💻 are matched before shorter ones.
+- With Auto-replace, replacement rules that only decompose characters are now applied while typing.
+- Scripts now stop at the time limit even if a descendant process keeps their input open without reading it.
+- If the script selected for auto-run becomes unavailable because Requires Prompt is turned on, the auto-run selection is cleared.
+- The script editor no longer shows icons or built-in action names that disagree with the settings.
+- The sample script `examples/echo-env.sh` now shows input containing newlines and backslashes as is.
+- If saving history fails, the unsaved entry no longer appears in History. The history entry limit and retention days take effect when you finish editing them. Closing the full text of one history row no longer hides the full text of a newly selected row.
+
+### Internal
+
+- Automatic replacement now runs once per edit, and replacement candidate calculation and previews during Japanese conversion are faster.
+- The input panel opens after a short wait even when the frontmost app responds slowly.
+- History saves rewrite the whole file less often, and retained script diagnostics are capped in memory.
+- All required checks now run from one command and detect missing translations and tests that did not run.
+
 ## 2.2.0 — 2026-12-05
 
 ### What's New
