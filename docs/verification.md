@@ -30,16 +30,16 @@ High-risk にはディクテーション制御、テキスト編集・確定の 
 
 ## 実画面と OS 連携
 
-自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、その Change のタスクがある [backlog](../backlog/backlog.md) の `###` グループの最後の `#### 版前の実画面確認` に、確認のタスクを足す。タスクの書き方は `~/.config/agents/principles/finding-disposition.md` のTask list rulesにある `（本人確認）` taskに従い、置き場所だけはこの見出しとする。その見出しがなければ、グループの最後に作る。既存のタスクで確認できる場合はそのタスクにまとめる。実画面の確認はこのタスクだけで行い、固定の確認項目は置かない。
+自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、[verify-koecho](../.agents/skills/verify-koecho/SKILL.md) で専用検証アプリを観測・操作できる範囲を agent が確かめる。verify-koecho が届かない確認は、共通の `~/.config/agents/principles/test-verification-policy.md` に従い、作業記録の `## 要本人確認` に届かない理由と手順を書く。固定の確認項目は置かない。
 
-Change は該当する自動 gate とタスクの追加で完了する。Change Workflow や Orchestrator は本人確認待ちで停止しない。追加したタスクは [リリース](release.md#実画面確認) の手順で本人が行う。
+Change は該当する自動 gate と、この確認または記録で完了する。Change Workflow や Orchestrator は本人確認待ちで停止しない。記録した確認は、版を切る前に `release` skill がまとめて `（本人確認）` タスクにし、[リリース](release.md#実画面確認) の手順で本人が行う。
 
 ## 制約と例外
 
 - Xcode 操作は [xcode.md](xcode.md) に従う。必須 gate を実行できない場合は未実行として報告する。
 - hosted test（`KoechoTests`）では、App の初期 `AppState` / `Settings` を、設定を読み込む前に起動ごとの専用 `suiteName`（`com.ryotapoi.Koecho.hosted-tests-<UUID>`）へ隔離し、通常版の `.standard` は使わない。各テストでは引き続き factory / mock を使い、UserDefaults を扱う fixture は専用の `suiteName` で隔離して自分の domain のみ後片付けする。
 - hosted test の初期 HistoryStore は起動ごとの専用一時ディレクトリへ隔離し、通常版の保存先解決・旧履歴移行を行わない。各履歴テストも専用ディレクトリを注入する。起動時 purge はテスト中は抑止される。自動起動 suite は Settings 構築前に launch UUID・exact suite・host identity を所有記録へ保存し、正常終了時に自分の domain を削除する。CLI run は記録を evidence に保持し、host 停止後に残存 domain のみ回収する。中断後の明示回収は [xcode.md](xcode.md) に従う。所有不明の過去 domain、通常版、別 run の domain は一括削除しない。
-- 音声認識の OS / hardware 連携は unit test で実送信せず、注入した engine や mock までを検証する。実動作は [実画面と OS 連携](#実画面と-os-連携) に従ってタスクにする。
+- 音声認識の OS / hardware 連携は unit test で実送信せず、注入した engine や mock までを検証する。実動作は [実画面と OS 連携](#実画面と-os-連携) に従って確かめる。
 - SPM module を使う Preview は事前 build が必要。
 - app test が hang / timeout した場合は、再実行前に残留した test process / test host app を確認する。中断した run に由来すると確認できる process だけを終了し、再実行結果で判断する。
 
