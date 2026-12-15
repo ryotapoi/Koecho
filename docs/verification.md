@@ -30,9 +30,9 @@ High-risk にはディクテーション制御、テキスト編集・確定の 
 
 ## 実画面と OS 連携
 
-自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、[verify-koecho](../.agents/skills/verify-koecho/SKILL.md) で専用検証アプリを観測・操作できる範囲を agent が確かめる。verify-koecho が届かない確認は、共通の `~/.config/agents/principles/test-verification-policy.md` に従い、作業記録の `## user_check` に届かない理由と手順を書く。固定の確認項目は置かない。
+自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、[verify-koecho](../.agents/skills/verify-koecho/SKILL.md) で専用検証アプリを観測・操作できる範囲を agent が確かめる。verify-koecho が届かない確認は、共通の `~/.config/agents/principles/test-verification-policy.md` に従い、その作業と同じ差分で backlog に `（本人確認）` タスクとして足す。固定の確認項目は置かない。
 
-Change は該当する自動 gate と、この確認または記録で完了する。Change Workflow や Orchestrator は本人確認待ちで停止しない。記録した確認は、user-check skill がまとめて `（本人確認）` タスクにする。
+Change は該当する自動 gate と、この確認または `（本人確認）` タスクの追加で完了する。Change Workflow や Orchestrator は本人確認待ちで停止しない。
 
 ## 制約と例外
 
