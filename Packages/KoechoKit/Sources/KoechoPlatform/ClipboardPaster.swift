@@ -130,6 +130,9 @@ public final class ClipboardPaster: Pasting {
     pasteDelay: TimeInterval,
     writeText: (String, NSPasteboard) -> Bool = { text, board in
       board.setString(text, forType: .string)
+    },
+    waitAfterActivation: @MainActor () async throws -> Void = {
+      try await Task.sleep(for: .milliseconds(100))
     }
   ) async throws {
     guard cgEventClient.isProcessTrusted() else {
@@ -170,7 +173,7 @@ public final class ClipboardPaster: Pasting {
 
     // CancellationError here is safe: clipboard is set but paste won't fire,
     // and the caller's catch block will call restoreClipboard().
-    try await Task.sleep(for: .milliseconds(100))
+    try await waitAfterActivation()
 
     guard pendingRestore === restore else { throw CancellationError() }
     guard !target.isTerminated else {

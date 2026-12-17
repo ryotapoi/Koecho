@@ -185,16 +185,24 @@ struct ClipboardPasterTests {
     pasteboard.clearContents()
     try #require(pasteboard.setString("original", forType: .string))
 
-    try await paster.paste(text: "first", to: target, using: pasteboard, pasteDelay: 60)
+    try await paster.paste(
+      text: "first", to: target, using: pasteboard, pasteDelay: 60, waitAfterActivation: {})
     let finishing = Task.immediate {
       await paster.finishPendingRestore()
       return pasteboard.string(forType: .string)
     }
+    var secondPasteWait: CheckedContinuation<Void, Never>?
     let secondPaste = Task.immediate {
-      try await paster.paste(text: "second", to: target, using: pasteboard, pasteDelay: 60)
+      try await paster.paste(
+        text: "second", to: target, using: pasteboard, pasteDelay: 60,
+        waitAfterActivation: {
+          await withCheckedContinuation { secondPasteWait = $0 }
+        })
     }
+    let resumeSecondPaste = try #require(secondPasteWait)
     #expect(pasteboard.string(forType: .string) == "second")
     #expect(await finishing.value == "original")
+    resumeSecondPaste.resume()
     await #expect(throws: CancellationError.self) { try await secondPaste.value }
   }
 

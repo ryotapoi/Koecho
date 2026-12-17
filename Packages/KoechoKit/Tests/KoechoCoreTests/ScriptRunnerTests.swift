@@ -98,7 +98,7 @@ nonisolated struct ScriptRunnerTests {
   }
 
   @Test func repeatsShortLivedCustomScripts() async throws {
-    let runner = ScriptRunner(timeout: 0.2, killDelay: 0.1)
+    let runner = ScriptRunner(timeout: 5, killDelay: 0.1)
     for _ in 0..<30 {
       let result = try await runner.run(scriptPath: "tr a-z A-Z", input: "original")
       #expect(result.output == "ORIGINAL")

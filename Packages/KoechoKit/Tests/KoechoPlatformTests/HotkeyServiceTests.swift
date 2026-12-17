@@ -90,54 +90,52 @@ struct HotkeyServiceTests {
   }
 
   @Test(arguments: [false, true])
-  func interruptedTapStartsNewTimer(completeDoubleTap: Bool) async throws {
+  func interruptedTapStartsNewTimer(completeDoubleTap: Bool) {
     var singleTapCount = 0
     var doubleTapCount = 0
+    let clock = ExpiryClock()
     let service = makeService(
       tapMode: .doubleTapToShow,
-      onSingleTap: { singleTapCount += 1 }, onDoubleTap: { doubleTapCount += 1 })
+      onSingleTap: { singleTapCount += 1 }, onDoubleTap: { doubleTapCount += 1 }, clock: clock)
     defer { service.stop() }
-    let clock = ContinuousClock()
-    let start = clock.now
     service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: .function, timestamp: 0.95)
     service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: [], timestamp: 1.0)
-    try await clock.sleep(until: start + .milliseconds(50))
+    clock.advance(by: 0.05)
     service.processEvent(
       type: .flagsChanged, keyCode: UInt16(kVK_Shift), flags: .shift, timestamp: 1.05)
-    try await clock.sleep(until: start + .milliseconds(100))
+    clock.advance(by: 0.05)
     service.processEvent(
       type: .flagsChanged, keyCode: UInt16(kVK_Shift), flags: [], timestamp: 1.1)
-    try await clock.sleep(until: start + .milliseconds(150))
+    clock.advance(by: 0.05)
     service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: .function, timestamp: 1.15)
-    try await clock.sleep(until: start + .milliseconds(200))
+    clock.advance(by: 0.05)
     service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: [], timestamp: 1.2)
-    try await clock.sleep(until: start + .milliseconds(350))
-    // The interrupted timer's 300 ms deadline must not expire the new tap.
+    clock.advance(by: 0.15, deliveringCancelled: true)
     #expect(singleTapCount == 0)
     #expect(service.detector.state == .waitingForSecondTap(firstTapTime: 1.2))
     if completeDoubleTap {
       service.processEvent(
         type: .flagsChanged, keyCode: fnKeyCode, flags: .function, timestamp: 1.35)
-      try await clock.sleep(until: start + .milliseconds(400))
+      clock.advance(by: 0.05)
       service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: [], timestamp: 1.4)
       #expect(doubleTapCount == 1)
     }
-    try await clock.sleep(until: start + .milliseconds(650))
+    clock.advance(by: 0.3, deliveringCancelled: true)
     #expect(singleTapCount == (completeDoubleTap ? 0 : 1))
     #expect(doubleTapCount == (completeDoubleTap ? 1 : 0))
   }
 
-  @Test func duplicateReleaseDoesNotExtendTimer() async throws {
+  @Test func duplicateReleaseDoesNotExtendTimer() {
     var singleTapCount = 0
-    let service = makeService(tapMode: .doubleTapToShow, onSingleTap: { singleTapCount += 1 })
+    let clock = ExpiryClock()
+    let service = makeService(
+      tapMode: .doubleTapToShow, onSingleTap: { singleTapCount += 1 }, clock: clock)
     defer { service.stop() }
-    let clock = ContinuousClock()
-    let start = clock.now
     service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: .function, timestamp: 1.0)
     service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: [], timestamp: 1.1)
-    try await clock.sleep(until: start + .milliseconds(200))
+    clock.advance(by: 0.2)
     service.processEvent(type: .flagsChanged, keyCode: fnKeyCode, flags: [], timestamp: 1.1)
-    try await clock.sleep(until: start + .milliseconds(400))
+    clock.advance(by: 0.2, deliveringCancelled: true)
     #expect(singleTapCount == 1)
     #expect(service.detector.state == .idle)
   }
