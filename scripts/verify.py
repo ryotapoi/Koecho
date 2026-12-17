@@ -17,6 +17,7 @@ import tempfile
 import time
 import uuid
 
+from docs_links import check_docs_links
 from process_listing import ps_output
 from source_rules.check_python import RULE_ID as PYTHON_SOURCE_RULE
 from surfaces import check_surfaces
@@ -588,6 +589,7 @@ def check(run, timeout):
     surfaces_evidence = evidence / 'surfaces'
     surfaces_evidence.mkdir()
     steps.append({'step': 'surfaces', **check_surfaces(ROOT, surfaces_evidence, timeout)})
+    steps.append({'step': 'docs-links', **check_docs_links(ROOT, timeout)})
     formal_evidence = evidence / 'formal'
     formal_evidence.mkdir()
     steps.append({'step': 'formal', **formal(formal_evidence, FORMAL_TIMEOUT)})

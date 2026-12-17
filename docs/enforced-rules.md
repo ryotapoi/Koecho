@@ -6,6 +6,7 @@
 | --- | --- |
 | UI 文字列を変える変更は、Xcode が書き出す `Koecho/Localizable.xcstrings` の更新を同じ commit に含め、日本語訳を揃え、stale のキーを残さない。訳さない文字列は `shouldTranslate: false` にする。 | `scripts/verify.py build` と `scripts/verify.py strings`（`scripts/verify.py check` に含む） |
 | code・test・設定・helper を変えたら、変更の種類から gate を選ばず全段を通す（選んだ gate だけでは通ってしまう変更があった）。 | `scripts/verify.py check` |
+| 追跡対象の Markdown にある相対リンクは実在するパスを指す。リンク先が Markdown で見出しを指定する場合は、その見出しも実在する。 | `scripts/verify.py check` の `docs-links` |
 | 撮影用ヘルパーは、所有を照合した専用 PID だけを対象に、AX の窓一覧・常駐メニューの列挙と窓を開く操作を提供する。 | [verify-koecho の UI ヘルパー](../.agents/skills/verify-koecho/scripts/ui.py) と [macOS 操作](../.agents/skills/verify-koecho/scripts/ui.swift) |
 | Swift の警告を残さない（差分 build では既存の警告が再表示されず埋もれる）。 | Debug の `SWIFT_TREAT_WARNINGS_AS_ERRORS`（`Koecho.xcodeproj`）と `Packages/KoechoKit/Package.swift` の `treatAllWarnings(as: .error)` |
 | Koecho アプリの Debug と Release は別の bundle ID を使う。ID を比較できない場合も検査に失敗する。 | `scripts/verify.py check` の `debug-id` |

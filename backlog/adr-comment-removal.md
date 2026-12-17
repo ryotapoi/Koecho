@@ -51,6 +51,7 @@ M4 Pro（14 コア）で、ほかの build・test を重ねずに測った。
 | `debug-id` | 4.0〜5.5 ms（中央値 4.3 ms） | 2026-12-17、実際の `project.pbxproj` で段単独を 10 回。`plutil` の変換から判定までを `time.perf_counter` で測った |
 | `surfaces` | 2.066〜2.282 秒（中央値 2.090 秒） | 2026-12-17、Xcode 27.3 で実入力を使い、更新せず段単独を直列に 3 回実行。`plutil`、SwiftPM のマニフェスト評価、環境を取得するプログラムのコンパイル・実行、golden の比較までを `time.monotonic` で測った |
 | `source-rules`（製品規則 0 件） | 0.785〜0.800 秒（中央値 0.786 秒） | 2026-12-17、Xcode 27.3 で段単独を直列に 3 回。各回で `swiftc` の解決、コンパイル、runner の実行を含む段全体を `time.monotonic` で測った |
+| `docs-links` | 0.035 秒 | 2026-12-17、run `v222-docs-links-revision1` の `result.json`。追跡対象の Markdown を列挙し、相対リンクと見出しを照合した（0 件） |
 | TLC（`specs/input-panel/verify.py` 全件、既定の `-Xmx3g`） | 1,477 秒 | 2026-12-17、run `formal-default-heap-defaults` を `time` で 1 回測った。Java オプションや `TLAPLUS_JAR` の上書きなしで、正常検査 5 件・違反検出 86 件・到達確認 83 件が期待どおりに終了 |
 | TLC（旧既定の `-Xmx1200m`） | 12 分 38 秒で失敗 | 2026-12-16、最初のケース `panel-two-rounds` が `OutOfMemoryError` で停止。12-08 の 3 回も同じ失敗。12-05 に通った 4 回は `_JAVA_OPTIONS=-Xmx3g` を指定していた（`panel-two-rounds` だけで 9〜24 分）。12-08 に 3 GB で走らせた 1 回は完了前に中断した |
 | SwiftSyntax の規則の compile | 2.3 秒 | 上の試作の `swiftc`。走らせる時間は 1 ファイルで 1 秒未満 |
@@ -84,7 +85,6 @@ M4 Pro（14 コア）で、ほかの build・test を重ねずに測った。
 | M13 | `ps` の出力がロケールに依存する | 2 | 59d937b（session.py）、ea789dc（verify.py） | ファイルごとのテスト。`session.py:33` は今も `LC_ALL=C` |
 | M14 | 文書・参照先が移動や実装に追従しない | 8 | 958ae1a→fdd6a80（存在しない blame の hash）、4f3d0a1、b55a36a | 無し |
 | M15 | 実画面確認でアプリを起動し、権限のダイアログで止まったまま残す | セッション 6 回以上 | 2026-09-26「なんでアプリ4つも起動しっぱなしなの」、2026-09-28「毎回マイクの許可などで止まって」 | verify-koecho の所有記録と cleanup |
-| M16 | backlog の見出しの構造を崩す | セッション 3 回 | 2026-10-03「見出し階層が間違ってる」、2026-10-11 | 無し |
 
 数えたが種類にしなかったもの: Swift の警告を残す（aa23286、b632e80。warnings as errors 以後は再発なし）、xcstrings の差分を捨てる（`verify.py strings` で機械化済み）、確認の手順や報告の文章が読めない（セッション 7 回以上。文章の質なので「検査にできないもの」N7）、頼んでいない範囲に手を出す（セッション 7 回以上。同 N7）、Codex を MCP で呼ぶ（リポジトリの外の設定。2026-07 以降は出ていない）。
 
@@ -139,7 +139,7 @@ R をまとめた役割と、履歴から見つけたミス（M）の対応を�
 | R24 | 音声認識は SpeechAnalyzer だけにする | 8 文 | ADR 0030 | Dictation に戻す | 一部 | — |
 | R25 | 認識結果を文字列の一致で消さない | 14 文 | ADR 0039 | 文字列の比較で重複を消す | 一部（`consecutiveFinalResultsPreserveRepeatedSpeech`、TLA の `BodyFollowsEdits`） | M05 |
 
-コメント・ADR に対応する役割が無いミスは、M02（部品の作り分け、R08・R19 と一部重なる）、M03（写しの追従）、M07（クリップボード）、M11（ローカライズ）、M14（参照の追従）、M16（backlog の見出し）。これらも下の設計で扱う。
+コメント・ADR に対応する役割が無いミスは、M02（部品の作り分け、R08・R19 と一部重なる）、M03（写しの追従）、M07（クリップボード）、M11（ローカライズ）、M14（参照の追従）。これらも下の設計で扱う。
 
 ## 役割ごとの設計
 
@@ -192,7 +192,7 @@ Koecho はすでに `KoechoCore`（Foundation などだけを import）と `Koec
 - 規則ごとに `scripts/testdata/source-rule-violations/<規則>/` を置く。**条件表の 1 行 = 実装の guard 1 つ = その guard を外す mutation 1 つ = その mutation で通ってしまう fixture 1 件** とする（Markhop で、違反の形を数えた表は同じ guard を通る形を区別できず、見逃しが繰り返し見つかった。`52bf8ed`）。runner は表のすべての行を実行し、実行しなかった行があれば失敗する。
 - 名前や path で対象を探す規則は、対象が 1 つも見つからなければ失敗する（M12 の空振りを防ぐ）。
 - 規則の一覧と guard の数、規則ごとに見ない形は「計画」の表に置く。
-- 所要時間の見込み: SwiftSyntax の規則の compile は 2.3 秒（測った）。走らせる時間と、`surfaces`・`comment-budget`・`docs-links`・`adr-references` の時間は測っていない。ファイルを読むだけなので数秒と見込む（推測）。各段を足すタスクで測り、「検査の所要時間」の表に足す。
+- 所要時間の見込み: SwiftSyntax の規則の compile は 2.3 秒（測った）。走らせる時間と、`surfaces`・`comment-budget`・`adr-references` の時間は測っていない。ファイルを読むだけなので数秒と見込む（推測）。各段を足すタスクで測り、「検査の所要時間」の表に足す。
 
 #### D. 重い検査の gate
 
@@ -209,8 +209,7 @@ Koecho はすでに `KoechoCore`（Foundation などだけを import）と `Koec
 
 - SwiftLint は入れない。custom rule は正規表現で、構文木も型も見られない。禁止の API や書いてよい場所は C の規則で行う。
 - 警告は既にエラー（既存）。抑制（`@unchecked Sendable`、`nonisolated(unsafe)`、`@preconcurrency`）は C の規則が数え、増減を A の例外の一覧に出す。置くときは該当行に理由を書く。
-- 【新】段 `docs-links`: Markdown の相対リンクの先のファイルと、`#` の後の見出し（anchor）が存在すること、`.git-blame-ignore-revs` の各 hash が HEAD の祖先であること（`git merge-base --is-ancestor`）を確かめる（M14）。今の HEAD の `.agents/skills/verify-formal-input-panel/SKILL.md:8,99,101-105` の 7 か所は、無い見出し `#モデルと実装をそろえる` を指すので落ちる。fdd6a80^ の `.git-blame-ignore-revs` の hash でも落ちる。
-- 【新】`backlog/backlog.md` の骨格の検査: タスクの行が `## タスク` の下の `###` 見出しの中にあること、版の見出しが `### vX.Y.Z 名前` の形であること（M16）。fixture は、2026-10-03・10-11 のセッションで実際に崩れた形から作る。
+- 【新】段 `docs-links`: Git の追跡対象である Markdown の作業ツリーを読み、相対リンクの先と、Markdown のリンク先で `#` が指定する見出しの存在を確かめる（M14）。`f67170cb` の `.agents/skills/verify-formal-input-panel/SKILL.md:8,99,101-105` では、消失した見出しへの参照を 7 件検出した。
 - 【規則】SR10: 抑制（`@unchecked Sendable`、`nonisolated(unsafe)`、`@preconcurrency`）を数え、増減を A の例外の一覧に出す。
 
 ### 環境の固定
@@ -364,6 +363,7 @@ ADR が「この形を採り、ほかを採らない」と書いているもの�
 | N9 | コメントの入れ替え（1 行消して 1 行足す） | 行数が同じ | `human-review.sh` の一覧と、レビューでの読み |
 | N10 | 統合した部品と同じ働きの部品を、別の名前で新しく作ること（M02 の再発） | 同じ働きかは構文で判別できない | 統合した部品の名前と、レビューでの読み |
 | N11 | 規則の表やファイルで対象を限った規則の外に、同じ形を書くこと（SR7 の表に無い UI のプロパティ、SR8a・SR8b の対象ファイル以外に置いた禁止の API） | 対象を名前で限らないと誤検出が多い | 新しい対象を足すときに表を更新する。`human-review.sh` の一覧に規則の表の変更が出る |
+| M16 | backlog の見出しの構造を崩す（セッション 3 回、2026-10-03・10-11 など） | 版以外の見出しや名前のない版も有効で、用途に合う階層は機械では決められない | backlog の変更をレビューで読む |
 
 ## 計画
 
@@ -410,9 +410,8 @@ guard は実装したときの数で数え直す。下は設計の見込み。1 
 | xcode-version | ファイルが無い、版が違う | 2 | mutation | MCP の build、build 番号 |
 | debug-id | Debug と Release の ID が同じ | 1（比較できない入力も検査失敗） | 0699e44^（host が普段の domain を使った）、今の HEAD | Release 構成でテストを回すこと |
 | formal | 記録と一致、未コミットの変更で不一致、commit 済みで不一致 | 3 | mutation | モデルとコードのずれ（links が持つ） |
-| docs-links | 相対リンクの先、見出し、blame の hash | 3 | fdd6a80^、今の HEAD（7 か所の見出し） | 外部の URL |
+| docs-links | 相対リンクの先、Markdown の見出し | 2 | `f67170cb`（7 か所の見出し） | 外部 URL、Markdown 以外の fragment |
 | adr-references | ADR の番号と `decisions/` の参照、`decisions/` の一覧 | 2 | mutation | `backlog/` |
-| backlog-shape | 見出しの外のタスク、版の見出しの形 | 2 | 2026-10-03・10-11 の崩れた形 | タスクの中身 |
 
 SR3（`removeTap(` を後始末の関数 1 つに限る）は案から外した。3c10577 の前後とも `removeTap(` は 4 か所で、規則がミスを見分けず、このミスも 1 回きり（M の表に無い）だからである。
 
@@ -421,7 +420,7 @@ SR3（`removeTap(` を後始末の関数 1 つに限る）は案から外した�
 | 段 | 内容 | 理由 |
 | --- | --- | --- |
 | 0 | 形式検査の全件を既定のまま通す（heap の指定を `verify.py` に入れる）、横断 D の `formal` の段、`.xcode-version` と照合、Debug の別 ID、横断 C の runner と fixture の仕組み、横断 A（golden 2 つと `human-review.sh`）、横断 B の ratchet と分類 D1〜D4 のコメントの削除（C の runner と `formal` の段の後。TLA のコメントを消すので） | 後のすべての段の土台。ratchet で、消したコメントが戻らない |
-| 1 | SR1・SR4（普段使いの隔離）、SR2（型で履歴の保存口を制限）、設定キーの enum と全キーの破損値テスト、superseded の ADR の削除と参照の検査、`docs-links`、`backlog-shape` | 実データを失う害が大きく、安く止まる |
+| 1 | SR1・SR4（普段使いの隔離）、SR2（型で履歴の保存口を制限）、設定キーの enum と全キーの破損値テスト、superseded の ADR の削除と参照の検査、`docs-links` | 実データを失う害が大きく、安く止まる |
 | 2 | 同じ部品の統合と SR5・SR6、言語一覧の正本と表のテスト、SR7、gate の必ず落ちる fixture | 起きた回数が多く、構造で止まる |
 | 3 | 所有のトークンと SR9、IME の表のテスト、クリップボードの交互実行のテスト、子プロセスの表のテスト、`links.tsv` と遷移の event の網羅 | 影響が広い。先の段の上に載せる |
 | 4 | SR8a・SR8b・SR10・SR11、型（`ShellCommand`、UTF-16 の範囲）、current の ADR を対応表ごとに消す | 役割の置き換え |

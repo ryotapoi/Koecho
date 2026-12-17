@@ -65,7 +65,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の「ADR と参照の整理」と、利用者の決定 2。superseded の 23 件を消し、current が引いている箇所は、内容を引いているなら current 側に写し、経緯だけなら消す。`AGENTS.md` の superseded の ADR への案内を改める。ADR の番号と `decisions/` への参照をコード・文書で拒否する段 `adr-references`（この版では superseded の番号だけ。`backlog/` は対象にしない）と、`decisions/` の一覧を減る方向にしか更新できない golden を足す。一覧の基準は golden だけにし、git 履歴や固定 commit は基準にしない。実在する ADR が golden に無ければ通常・更新の両方で失敗し、golden にあって実在しない行は更新で消える。golden を手で書き換えて ADR を足す変更は、この段では止めず（`human-review.sh` の一覧で版ごとに読む）、指摘にしない。このタスクは 1 commit にする（段と golden だけを先に入れると、削除 23 件が「追加」で落ちる）。前回の試行は `task/retire-superseded-adrs`（e3038a7）にあり、削除・文書の変更は流用できる。「日本語の変換中は、置換ルールの一致を表示しない」は ADR 0029 を新しい ADR で置き換えることを完了条件にしているので、利用者に確かめて、テストで確かめる形に改める。参照と ADR の追加をそれぞれ mutation で示したら完了とする。
 
-- [ ] 文書のリンクの先と見出しを検査する
+- [x] 文書のリンクの先と見出しを検査する
 
   設計の「横断 E」と M14。Markdown の相対リンクの先のファイルと、`#` の後の見出しが存在することを検査する段 `docs-links` を足す。今の `verify-formal-input-panel/SKILL.md` の 7 か所の壊れた見出しへのリンクを直す。baseline の SKILL.md で 7 件失敗し、直した後に 0 件になることを示したら完了とする。設計の `.git-blame-ignore-revs` の検査と backlog の見出しの検査（M16）は入れない。`.git-blame-ignore-revs` の hash は今回 1 回だけ確かめる。backlog の見出しは、版でない見出しも、名前のない版の見出しもあってよく、検査しない。設計のこの 2 つの記述（`adr-comment-removal.md` の 213・415 行付近と M16 の行）は、このタスクで消し、M16 は検査では防げないと「検査にできないもの」の表に書く。前回の試行は `task/docs-links`（846433f）にあり、リンクの検査と SKILL.md の直しは流用できるが、backlog の骨格の検査と `.git-blame-ignore-revs` の検査は外す。
 
