@@ -557,7 +557,7 @@ class CatalogTests(unittest.TestCase):
                                '    "B" : {\n      "x" : "é"\n    }\n  }\n}')
 
     def test_check_runs_every_gate_and_fails_when_any_one_fails(self):
-        for failing in ('helper-tests', 'formal', 'build', 'package-tests', 'app-tests'):
+        for failing in ('helper-tests', 'debug-id', 'formal', 'build', 'package-tests', 'app-tests'):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
                 invoked = []
 
@@ -569,6 +569,7 @@ class CatalogTests(unittest.TestCase):
                     return Mock(returncode=1 if step == failing else 0)
 
                 with patch.object(verify, 'ROOT', Path(directory)), \
+                     patch.object(verify, 'debug_id', return_value={'success': failing != 'debug-id'}), \
                      patch.object(verify, 'formal', return_value={'success': failing != 'formal'}), \
                      patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                      patch.object(sys, 'stdout', io.StringIO()), \
@@ -615,6 +616,7 @@ class CatalogTests(unittest.TestCase):
         for failing, count, problems in cases:
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory, \
                  patch.object(verify, 'ROOT', Path(directory)), \
+                 patch.object(verify, 'debug_id', return_value={'success': True}), \
                  patch.object(verify, 'formal', return_value={'success': True}), \
                  patch.object(verify, 'module_boundary_problems', return_value=problems), \
                  patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
@@ -634,6 +636,7 @@ class CatalogTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(verify, 'ROOT', Path(directory)), \
+             patch.object(verify, 'debug_id', return_value={'success': True}), \
              patch.object(verify, 'formal', return_value={'success': True}), \
              patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
              patch.object(sys, 'stdout', io.StringIO()), \
@@ -641,6 +644,34 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as exit_result:
                 verify.main()
         self.assertEqual(exit_result.exception.code, 0)
+
+    def test_debug_id_requires_distinct_comparable_app_bundle_ids(self):
+        release_id = 'com.example.Koecho'
+        project = {'rootObject': 'project', 'objects': {
+            'project': {'targets': ['app']},
+            'app': {'name': 'Koecho', 'productType': 'com.apple.product-type.application',
+                    'buildConfigurationList': 'app-configurations'},
+            'app-configurations': {'buildConfigurations': ['debug', 'release']},
+            'debug': {'name': 'Debug', 'buildSettings': {}},
+            'release': {'name': 'Release', 'buildSettings': {'PRODUCT_BUNDLE_IDENTIFIER': release_id}},
+        }}
+        cases = [(release_id + '.Debug', None),
+                 (release_id, f'Debug and Release use the same bundle ID: {release_id}'),
+                 ('$(inherited)', 'must be a literal bundle ID'),
+                 (None, 'Could not compare the Koecho Debug and Release bundle IDs')]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'project.pbxproj'
+            for debug_id, error in cases:
+                with self.subTest(debug_id=debug_id):
+                    project['objects']['debug']['buildSettings'] = (
+                        {} if debug_id is None else {'PRODUCT_BUNDLE_IDENTIFIER': debug_id})
+                    path.write_bytes(plistlib.dumps(project))
+                    result = verify.debug_id(path)
+                    if error is None:
+                        self.assertTrue(result['success'], result)
+                    else:
+                        self.assertFalse(result['success'], result)
+                        self.assertIn(error, result['message'])
 
 
 if __name__ == '__main__':

@@ -8,5 +8,6 @@
 | code・test・設定・helper を変えたら、変更の種類から gate を選ばず全段を通す（選んだ gate だけでは通ってしまう変更があった）。 | `scripts/verify.py check` |
 | 撮影用ヘルパーは、所有を照合した専用 PID だけを対象に、AX の窓一覧・常駐メニューの列挙と窓を開く操作を提供する。 | [verify-koecho の UI ヘルパー](../.agents/skills/verify-koecho/scripts/ui.py) と [macOS 操作](../.agents/skills/verify-koecho/scripts/ui.swift) |
 | Swift の警告を残さない（差分 build では既存の警告が再表示されず埋もれる）。 | Debug の `SWIFT_TREAT_WARNINGS_AS_ERRORS`（`Koecho.xcodeproj`）と `Packages/KoechoKit/Package.swift` の `treatAllWarnings(as: .error)` |
+| Koecho アプリの Debug と Release は別の bundle ID を使う。ID を比較できない場合も検査に失敗する。 | `scripts/verify.py check` の `debug-id` |
 | `KoechoCore` は Foundation・CoreFoundation・Observation・os・Synchronization だけを import する。どの module も `@_exported import` しない（[ADR 0033](../decisions/0033-core-platform-module-boundaries.md)）。 | `scripts/verify.py check` の `module-boundaries` |
 | テストは引数を省いた `Settings()` や `AppState()` で `UserDefaults.standard` に設定を書かない（`.standard` を明示した場合は防げない）。 | `Settings(defaults:)` に既定値が無く、`AppState` は `Settings` を受け取る init だけを持つ（`Settings()` と `AppState()` は compile エラー） |

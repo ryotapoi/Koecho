@@ -29,7 +29,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の「環境の固定 > Xcode の版」。`.xcode-version`（`27.3`）を置き、`scripts/verify.py` の xcodebuild・`swift` を使う action と verify-koecho の `build_launch.py build` が、最初に `xcodebuild -version` と比べる。ファイルが無いとき・版が違うときの 2 つで失敗し、それぞれを mutation で示す。`docs/xcode.md` の版の選び方を、`.xcode-version` の版を `DEVELOPER_DIR` で選ぶ 1 行に改め、照合が届かない範囲（Xcode の MCP、`ui.py` の `xcrun swiftc`）を設計に書いたとおりに残したら完了とする。
 
-- [ ] Debug 構成の bundle ID を `com.ryotapoi.Koecho.Debug` に分ける
+- [x] Debug 構成の bundle ID を `com.ryotapoi.Koecho.Debug` に分ける
 
   設計の「環境の固定 > 検証・Debug 用の bundle ID」と、利用者の決定 1。Debug 構成の `PRODUCT_BUNDLE_IDENTIFIER` を `com.ryotapoi.Koecho.Debug`、表示名を `Koecho Debug` にし、Debug 構成だけメニューの先頭に `Koecho Debug` と出す。Release は今のままにする。verify-koecho の `.Verification` と `history-ui-tests` の `.HistoryUITest` が今の ID のまま作られ、`verify.py check` が通ることを確かめる。Debug と Release の ID が同じなら失敗する検査 `debug-id` を足し、0699e44^ と今の HEAD の設定で失敗することを示したら完了とする。
 

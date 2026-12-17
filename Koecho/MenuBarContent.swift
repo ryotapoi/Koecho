@@ -14,6 +14,10 @@ struct MenuBarContent: View {
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
+    #if DEBUG
+      Text(verbatim: "Koecho Debug")
+    #endif
+
     if appState.isInputPanelVisible {
       Button("Cancel Input", action: onCancelInput)
     } else {

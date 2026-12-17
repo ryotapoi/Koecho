@@ -425,6 +425,40 @@ def module_boundary_problems(root):
     return problems
 
 
+def debug_id(project_path):
+    started = time.monotonic()
+    command = ['/usr/bin/plutil', '-convert', 'xml1', '-o', '-', str(project_path)]
+    result = {'success': False, 'project': str(project_path)}
+    try:
+        converted = subprocess.run(command, capture_output=True, check=True, timeout=30)
+        project = plistlib.loads(converted.stdout)
+        objects = project['objects']
+        targets = (objects[target] for target in objects[project['rootObject']]['targets'])
+        app, = (target for target in targets if target['name'] == 'Koecho'
+                and target.get('productType') == 'com.apple.product-type.application')
+        configurations = [objects[configuration]
+                          for configuration in objects[app['buildConfigurationList']]['buildConfigurations']]
+        identifiers = {}
+        for name in ('Debug', 'Release'):
+            configuration, = (item for item in configurations if item['name'] == name)
+            identifier = configuration['buildSettings']['PRODUCT_BUNDLE_IDENTIFIER']
+            if not re.fullmatch(r'[A-Za-z0-9.-]+', identifier):
+                raise ValueError(f'{name} PRODUCT_BUNDLE_IDENTIFIER must be a literal bundle ID: {identifier!r}')
+            identifiers[name] = identifier
+        result['bundle_identifiers'] = identifiers
+        if identifiers['Debug'] == identifiers['Release']:
+            result['message'] = f'Debug and Release use the same bundle ID: {identifiers["Debug"]}'
+        else:
+            result['success'] = True
+    except subprocess.CalledProcessError as error:
+        diagnostic = (error.stderr or error.stdout).decode(errors='replace').strip()
+        result['message'] = f'Could not read the Xcode project: {diagnostic or error}'
+    except (OSError, subprocess.TimeoutExpired, plistlib.InvalidFileException, KeyError, TypeError, ValueError) as error:
+        result['message'] = f'Could not compare the Koecho Debug and Release bundle IDs: {error}'
+    result['duration_seconds'] = round(time.monotonic() - started, 3)
+    return result
+
+
 def formal_inputs():
     directory = ROOT / FORMAL_INPUTS
     tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', '.'], cwd=directory)
@@ -497,6 +531,7 @@ def check(run, timeout):
                       'log': str(log), 'tests_ran': ran, 'success': completed.returncode == 0 and ran})
     boundaries = module_boundary_problems(ROOT)
     steps.append({'step': 'module-boundaries', 'problems': boundaries, 'success': not boundaries})
+    steps.append({'step': 'debug-id', **debug_id(ROOT / 'Koecho.xcodeproj/project.pbxproj')})
     formal_evidence = evidence / 'formal'
     formal_evidence.mkdir()
     steps.append({'step': 'formal', **formal(formal_evidence, FORMAL_TIMEOUT)})
