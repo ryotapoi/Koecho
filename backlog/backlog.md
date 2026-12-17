@@ -43,19 +43,19 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
 - [ ] コメントの行数に上限を置き、消してよいコメントを消す
 
-  設計の「横断 B」。上の 2 つの構文木の規則のタスクと、形式検査の 2 つのタスクの後に行う（Swift のコメントを数えるのに SwiftSyntax を使い、TLA のコメントを消すと形式検査が要る）。ファイルごとの上限を `comment-budget.golden` に置き、超過・下回った時の未更新・更新モードでの引き上げの 3 つで失敗させる。TLA は増やさないためだけに上限を置く（利用者の決定 3）。分類 D1〜D4 のコメント（約 300 行）を分類ごとの commit で消して上限を下げ、`docs/information-management.md` の「Why not はコードコメントに書く」を、名前・型・検査の失敗文・commit の本文に書く形に改めたら完了とする。
+  設計の「横断 B」。上の 2 つの構文木の規則のタスクと、形式検査の 2 つのタスクの後に行う（Swift のコメントを数えるのに SwiftSyntax を使い、TLA のコメントを消すと形式検査が要る）。ファイルごとの上限を `comment-budget.golden` に置き、超過・下回った時の未更新・更新モードでの引き上げの 3 つで失敗させる。TLA は増やさないためだけに上限を置く（利用者の決定 3）。shell のコメントは字句解析せず、1 行目の shebang を除き `#` を含む行をすべて数える（文字列・here-document・`$#`・`${x#y}` の中も数える。過大に数えることは仕様で、指摘にしない）。基準値はこの数え方で測る。分類 D1〜D4 のコメント（実績 247 行、約 300 行は目安）を分類ごとの commit で消して上限を下げる。消すのは理想で、消してよいと言い切れないコメントは無理に消さず残す。前回の試行は `task/comment-budget`（489e7c2）にあり、shell 以外の計数・3 つの guard・削除は評価で指摘が出ていない。`docs/information-management.md` の「Why not はコードコメントに書く」を、名前・型・検査の失敗文・commit の本文に書く形に改めたら完了とする。
 
 - [x] 外から見える面を golden に固定し、版ごとに読む一覧を作る
 
   設計の「横断 A」。`build-settings.golden` と `script-interface.golden` を置いて `verify.py check` で比べ、`scripts/human-review.sh <前の tag>` を作る（`persistence-surface.golden` は設定キーの enum のタスクで足す）。`Package.swift` の tools version（6.2）と ADR 0030 の「6.0 を維持」のずれは、golden に今の値を固定して解く。golden を変える mutation で検査が失敗し、v2.2.1 から今までの一覧が出たら完了とする。
 
-- [ ] 設定のキーを 1 つの enum にし、全キーで読めない値を書いても消えないことを確かめる
+- [ ] 設定のキーを 1 つの enum にし、全キーで読めない値を書いたときの処置を確かめる
 
-  設計の R07 の節。キー名の正本（直書きの文字列と `SettingsLoadFailure.rawValue`）を `CaseIterable` な enum 1 つにし、各 `*Settings` の書き込みを型ごとに 1 つにする。全キーに型の違う値と壊れた JSON を書いてから読み込み、値が残り失敗が報告される表のテストを作る。79eb586 と bcd4463 の修正を今のコードで戻すとテストが落ちることを示し、`persistence-surface.golden` を足したら完了とする。
+  設計の R07 の節。キー名の正本（直書きの文字列と `SettingsLoadFailure.rawValue`）を `CaseIterable` な enum 1 つにし、各 `*Settings` の書き込みを型ごとに 1 つにする。現行要件（`docs/requirements.md`）の処置は変えない。読めない単一値は報告して既定値を保存し、一覧と履歴の制限は保持する（設計と前の文面の「全キーで値が残る」は採らない）。全キーに型の違う値と壊れた JSON を書いてから読み込み、全キーで報告され、種類ごとの処置になる表のテストを作る。`builtinScriptsRegistered` は単一値として扱う。一覧が読めるときは自動登録を見送り、1 回通知して `true` を保存する。一覧が保護中のときは触らず、通知は一覧のリセットだけを案内する。「現在のスクリプトを保持」の操作、言語の自動補正の変更、要件の書き換えは入れない。一覧と登録状況の 4 通りの組み合わせで、通知が画面にある操作だけを案内することを 1 つの表のテストで確かめる。79eb586 と bcd4463 の修正を今のコードで戻すとテストが落ちること（前者は報告漏れ、後者は保護漏れ）を示し、`persistence-surface.golden` を足したら完了とする。前回の試行は `task/settings-key-enum`（9c29f95）にあり、`SettingsKey`・`persistence-surface.golden`・probe・`surfaces.py` の接続は流用できる。新しい run は main から始める。
 
 - [ ] 履歴の変更を保存の入口だけに限る
 
-  設計の R07 の節と SR2。`HistoryStore` の `entries` の変更を `saveAndPublish` と `load` だけに限る規則（2 guard）を入れる。ed08a05^ と 26149e7^ の `HistoryStore.swift` に当てるとミスの行に診断が出て、直した commit の同じ箇所では出ないことを示したら完了とする。書き込みの失敗のテストは既にある。
+  設計の R07 の節と SR2。構文木の規則（SR2）は作らない。名前の列挙では閉じず、3 回続けて別の形が見つかったため。代わりに `entries` の実体を `HistoryStore` の中の `private struct` に移し、struct は `private(set) var entries` と、読み込みの init、保存の関数 1 つだけを持つ。`HistoryStore` の `entries` は読み取り専用の計算プロパティにする。今の HEAD で `add`・`deleteEntry`・`purge`・`clear` に過去の直接変更（ed08a05^ と 26149e7^ の形）を戻すと compile が通らないことを示したら完了とする。設計の SR2 の行（`adr-comment-removal.md` の 263・398・424 行付近）を compiler の手段に書き換え、struct 自身の中に保存しない変更口を足すことは止まらない、という限界を書く。製品コード（履歴の保存経路）を変えるので、`scripts/verify.py check` に加えて `history-ui-tests` が要るかを着手時に決める。書き込みの失敗のテストは既にある。前回の試行は `task/history-entry-rules`（f2ab056）にあるが、規則 3 ファイルと `docs/enforced-rules.md` の SR2 の行は使わない。
 
 - [x] `/bin/ps` の呼び出しを、ロケールを固定する 1 つの helper に限る
 
@@ -63,11 +63,11 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
 - [ ] superseded の ADR を消し、ADR が増えたり参照されたりしないようにする
 
-  設計の「ADR と参照の整理」と、利用者の決定 2。superseded の 23 件を消し、current が引いている箇所は、内容を引いているなら current 側に写し、経緯だけなら消す。`AGENTS.md` の superseded の ADR への案内を改める。ADR の番号と `decisions/` への参照をコード・文書で拒否する段 `adr-references`（この版では superseded の番号だけ。`backlog/` は対象にしない）と、`decisions/` の一覧を減る方向にしか更新できない golden を足す。「日本語の変換中は、置換ルールの一致を表示しない」は ADR 0029 を新しい ADR で置き換えることを完了条件にしているので、利用者に確かめて、テストで確かめる形に改める。参照と ADR の追加をそれぞれ mutation で示したら完了とする。
+  設計の「ADR と参照の整理」と、利用者の決定 2。superseded の 23 件を消し、current が引いている箇所は、内容を引いているなら current 側に写し、経緯だけなら消す。`AGENTS.md` の superseded の ADR への案内を改める。ADR の番号と `decisions/` への参照をコード・文書で拒否する段 `adr-references`（この版では superseded の番号だけ。`backlog/` は対象にしない）と、`decisions/` の一覧を減る方向にしか更新できない golden を足す。一覧の基準は golden だけにし、git 履歴や固定 commit は基準にしない。実在する ADR が golden に無ければ通常・更新の両方で失敗し、golden にあって実在しない行は更新で消える。golden を手で書き換えて ADR を足す変更は、この段では止めず（`human-review.sh` の一覧で版ごとに読む）、指摘にしない。このタスクは 1 commit にする（段と golden だけを先に入れると、削除 23 件が「追加」で落ちる）。前回の試行は `task/retire-superseded-adrs`（e3038a7）にあり、削除・文書の変更は流用できる。「日本語の変換中は、置換ルールの一致を表示しない」は ADR 0029 を新しい ADR で置き換えることを完了条件にしているので、利用者に確かめて、テストで確かめる形に改める。参照と ADR の追加をそれぞれ mutation で示したら完了とする。
 
-- [ ] 文書のリンクと backlog の見出しの形を検査する
+- [ ] 文書のリンクの先と見出しを検査する
 
-  設計の「横断 E」と M14・M16。Markdown の相対リンクの先と見出し、`.git-blame-ignore-revs` の hash が HEAD の祖先であることを検査する段 `docs-links` を足す。今の `verify-formal-input-panel/SKILL.md` の 7 か所の壊れた見出しへのリンクを直す。backlog のタスクが `###` 見出しの中にあり、版の見出しが `### vX.Y.Z 名前` の形であることを検査する。fdd6a80^ の `.git-blame-ignore-revs` と、2026-10-03・10-11 に実際に崩れた形の fixture で失敗したら完了とする。
+  設計の「横断 E」と M14。Markdown の相対リンクの先のファイルと、`#` の後の見出しが存在することを検査する段 `docs-links` を足す。今の `verify-formal-input-panel/SKILL.md` の 7 か所の壊れた見出しへのリンクを直す。baseline の SKILL.md で 7 件失敗し、直した後に 0 件になることを示したら完了とする。設計の `.git-blame-ignore-revs` の検査と backlog の見出しの検査（M16）は入れない。`.git-blame-ignore-revs` の hash は今回 1 回だけ確かめる。backlog の見出しは、版でない見出しも、名前のない版の見出しもあってよく、検査しない。設計のこの 2 つの記述（`adr-comment-removal.md` の 213・415 行付近と M16 の行）は、このタスクで消し、M16 は検査では防げないと「検査にできないもの」の表に書く。前回の試行は `task/docs-links`（846433f）にあり、リンクの検査と SKILL.md の直しは流用できるが、backlog の骨格の検査と `.git-blame-ignore-revs` の検査は外す。
 
 - [x] Preview でも、設定と履歴を一時の場所に分ける
 
