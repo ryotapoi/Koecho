@@ -1,4 +1,5 @@
 """Regression checks for false passes, truncation and owned timeout cleanup."""
+from contextlib import nullcontext
 import io
 import json
 import os
@@ -12,6 +13,90 @@ import subprocess
 import uuid
 
 import verify
+
+
+def invoke_without_xcode_check():
+    with patch.object(verify, 'require_xcode_version'):
+        verify.main()
+
+
+class XcodeVersionTests(unittest.TestCase):
+    def test_targeted_actions_reject_missing_and_mismatched_versions_before_work(self):
+        for action in ('check', 'build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
+                       'package-tests', 'package-list'):
+            for version in (None, '27.2'):
+                with self.subTest(action=action, version=version), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    if version is not None:
+                        (root / '.xcode-version').write_text(version + '\n')
+                    stdout = io.StringIO()
+                    with patch.object(verify, 'ROOT', root), patch.object(sys, 'stdout', stdout), \
+                         patch.object(sys, 'argv', ['verify.py', action, '--run', 'blocked']), \
+                         patch.object(verify.subprocess, 'check_output', return_value='Xcode 27.3\n') as probe, \
+                         patch.object(verify.subprocess, 'run') as other_command:
+                        with self.assertRaises(SystemExit) as exit_result:
+                            verify.main()
+                    self.assertEqual(stdout.getvalue(), '')
+                    self.assertFalse((root / '.tmp').exists())
+                    other_command.assert_not_called()
+                    self.assertIn('.xcode-version', str(exit_result.exception))
+                    if version is None:
+                        probe.assert_not_called()
+                    else:
+                        self.assertEqual(probe.call_args.args[0], ['xcodebuild', '-version'])
+                        self.assertIn('Xcode 27.2', str(exit_result.exception))
+                        self.assertIn('DEVELOPER_DIR=/Applications/', str(exit_result.exception))
+
+    def test_matching_first_line_allows_work_with_any_build_number(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.xcode-version').write_text('27.3\n')
+            with patch.object(verify, 'ROOT', root), patch.object(sys, 'stdout', io.StringIO()), \
+                 patch.object(sys, 'argv', ['verify.py', 'strings']), \
+                 patch.object(verify.subprocess, 'check_output', return_value='Xcode 27.3\nBuild version other\n'), \
+                 patch.object(verify, 'check_catalog', return_value={'success': True}):
+                with self.assertRaises(SystemExit) as exit_result:
+                    verify.main()
+            self.assertEqual(exit_result.exception.code, 0)
+
+    def test_nonmatching_first_line_or_failed_version_command_stops_verification(self):
+        for output in ('Xcode 27.3 \n', 'Xcode 27.3.0\n', '\nXcode 27.3\n',
+                       subprocess.CalledProcessError(1, ['xcodebuild', '-version'], output='Xcode 27.3\n')):
+            with self.subTest(output=output), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / '.xcode-version').write_text('27.3\n')
+                with patch.object(verify, 'ROOT', root), \
+                     patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'blocked']), \
+                     patch.object(verify.subprocess, 'check_output', side_effect=[output]), \
+                     self.assertRaises(SystemExit):
+                    verify.main()
+                self.assertFalse((root / '.tmp').exists())
+
+    def test_non_xcode_actions_can_run_without_version_file(self):
+        for action, arguments, operation in (
+            ('formal', ['--run', 'formal'], 'formal'),
+            ('results', ['--path', 'unused'], 'xcresult'),
+            ('cleanup-hosted-defaults', ['--record', 'unused'], 'cleanup_hosted_defaults'),
+            ('log', ['--path', 'log.txt'], None),
+        ):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'log.txt').write_text('error: fixture\n')
+                if action == 'log':
+                    arguments = ['--path', str(root / 'log.txt')]
+                stdout = io.StringIO()
+                handler = patch.object(verify, operation, return_value={'success': True}) if operation else nullcontext()
+                with patch.object(verify, 'ROOT', root), patch.object(sys, 'stdout', stdout), \
+                     patch.object(sys, 'argv', ['verify.py', action, *arguments]), \
+                     patch.object(verify.subprocess, 'check_output') as probe, handler:
+                    if action in ('formal', 'cleanup-hosted-defaults'):
+                        with self.assertRaises(SystemExit) as exit_result:
+                            verify.main()
+                        self.assertEqual(exit_result.exception.code, 0)
+                    else:
+                        verify.main()
+                probe.assert_not_called()
+                self.assertTrue(json.loads(stdout.getvalue()))
 
 
 class VerificationTests(unittest.TestCase):
@@ -55,7 +140,7 @@ class VerificationTests(unittest.TestCase):
                      patch.object(verify.time, 'sleep', side_effect=finish_grace_period), \
                      patch.object(verify.os, 'kill', side_effect=terminate):
                     with self.assertRaises(SystemExit) as exit_result:
-                        verify.main()
+                        invoke_without_xcode_check()
                 self.assertEqual(exit_result.exception.code, 1)
                 self.assertFalse(running)
                 for name in ('command-result.json', 'result.json'):
@@ -238,7 +323,7 @@ class VerificationTests(unittest.TestCase):
                      patch.object(verify, 'cleanup_hosted_defaults', return_value={'success': recovered}), \
                      patch.object(verify, 'xcresult', side_effect=[totals, details]):
                     with self.assertRaises(SystemExit) as result:
-                        verify.main()
+                        invoke_without_xcode_check()
                 self.assertEqual(result.exception.code, expected_exit)
                 report = json.loads((evidence / 'result.json').read_text())
                 self.assertEqual(report['success'], expected_exit == 0)
@@ -400,7 +485,7 @@ class FormalTests(unittest.TestCase):
     def invoke(self, action, run, *args):
         with patch.object(sys, 'argv', ['verify.py', action, '--run', run, *args]), \
              patch.object(sys, 'stdout', io.StringIO()), self.assertRaises(SystemExit) as exit_result:
-            verify.main()
+            invoke_without_xcode_check()
         result = json.loads((self.root / '.tmp/verification/cli' / run / 'result.json').read_text())
         self.assertEqual(exit_result.exception.code, 0 if result['success'] else 1)
         if action == 'check':
@@ -515,7 +600,7 @@ class CatalogTests(unittest.TestCase):
                      patch.object(verify.subprocess, 'check_output', return_value=json.dumps(settings)) as query, \
                      patch.object(verify.subprocess, 'run') as sync:
                     with self.assertRaises(SystemExit) as result:
-                        verify.main()
+                        invoke_without_xcode_check()
                     self.assertEqual(result.exception.code, 0)
                     sync.assert_called_once()
                     command = sync.call_args.args[0]
@@ -584,7 +669,7 @@ class CatalogTests(unittest.TestCase):
                      patch.object(sys, 'stdout', io.StringIO()), \
                      patch.object(verify.subprocess, 'run', side_effect=run_step):
                     with self.assertRaises(SystemExit) as exit_result:
-                        verify.main()
+                        invoke_without_xcode_check()
                 self.assertEqual(exit_result.exception.code, 1)
                 self.assertEqual(sorted(set(invoked)), ['app-tests', 'build', 'helper-tests', 'package-tests'])
                 self.assertEqual(invoked.count('helper-tests'), len(verify.HELPER_TEST_DIRECTORIES))
@@ -642,7 +727,7 @@ class CatalogTests(unittest.TestCase):
                  patch.object(sys, 'stdout', io.StringIO()), \
                  patch.object(verify.subprocess, 'run', side_effect=run_step(count)):
                 with self.assertRaises(SystemExit) as exit_result:
-                    verify.main()
+                    invoke_without_xcode_check()
                 self.assertEqual(exit_result.exception.code, 1)
                 result = json.loads((Path(directory) / '.tmp/verification/cli/all/result.json').read_text())
                 self.assertEqual(set(result['failed_steps']), {failing})
@@ -663,7 +748,7 @@ class CatalogTests(unittest.TestCase):
              patch.object(sys, 'stdout', io.StringIO()), \
              patch.object(verify.subprocess, 'run', side_effect=run_step):
             with self.assertRaises(SystemExit) as exit_result:
-                verify.main()
+                invoke_without_xcode_check()
         self.assertEqual(exit_result.exception.code, 0)
 
     def test_debug_id_requires_distinct_comparable_app_bundle_ids(self):

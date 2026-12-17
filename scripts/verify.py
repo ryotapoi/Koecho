@@ -22,6 +22,26 @@ from source_rules.check_python import RULE_ID as PYTHON_SOURCE_RULE
 from surfaces import check_surfaces
 
 ROOT = Path(__file__).resolve().parents[1]
+XCODE_ACTIONS = ('check', 'build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
+                 'package-tests', 'package-list')
+
+
+def require_xcode_version():
+    version_file = ROOT / '.xcode-version'
+    try:
+        version = version_file.read_text().removesuffix('\n')
+    except OSError as error:
+        raise SystemExit(f'Cannot read {version_file}: {error.strerror}') from None
+    try:
+        output = subprocess.check_output(['xcodebuild', '-version'], text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(f'Cannot determine Xcode version with xcodebuild -version: {error}') from None
+    actual = output.partition('\n')[0]
+    expected = f'Xcode {version}'
+    if actual != expected:
+        raise SystemExit(f'Expected {expected} from {version_file.name}, got {actual!r}. '
+                         f'Select {expected} with DEVELOPER_DIR=/Applications/<app-name>.app/Contents/Developer '
+                         '(use the installed app name).')
 
 
 def save(path, value):
@@ -590,9 +610,7 @@ def check(run, timeout):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['check', 'build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
-                                         'package-tests', 'package-list', 'formal', 'results', 'log',
-                                         'cleanup-hosted-defaults'])
+    parser.add_argument('action', choices=[*XCODE_ACTIONS, 'formal', 'results', 'log', 'cleanup-hosted-defaults'])
     parser.add_argument('--record', type=Path, action='append', default=[])
     parser.add_argument('--run')
     parser.add_argument('--only', action='append', default=[])
@@ -603,6 +621,8 @@ def main():
     parser.add_argument('--pattern', default=r'error:|warning:|failed|failure|timed out')
     parser.add_argument('--limit', type=int, default=30)
     ns = parser.parse_args()
+    if ns.action in XCODE_ACTIONS:
+        require_xcode_version()
     if ns.timeout is None:
         ns.timeout = FORMAL_TIMEOUT if ns.action == 'formal' else 600
     if ns.action == 'cleanup-hosted-defaults':

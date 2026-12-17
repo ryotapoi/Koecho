@@ -25,7 +25,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の「横断 D」。通ったときのモデルの入力の hash を `specs/input-panel/verified-inputs.sha256` に記録し、`verify.py check` の段 `formal` が毎回比べる。一致すれば省略、未コミットの変更があれば TLC を走らせて記録を更新、commit 済みで一致しなければ「通した記録が無い」で失敗する。`formal` 専用の timeout（40 分）を置く。3 つの分岐をそれぞれ mutation で示し、`docs/verification.md` の形式検査の行を改めたら完了とする。
 
-- [ ] Xcode の版を `.xcode-version` で固定し、検証の前に照合する
+- [x] Xcode の版を `.xcode-version` で固定し、検証の前に照合する
 
   設計の「環境の固定 > Xcode の版」。`.xcode-version`（`27.3`）を置き、`scripts/verify.py` の xcodebuild・`swift` を使う action と verify-koecho の `build_launch.py build` が、最初に `xcodebuild -version` と比べる。ファイルが無いとき・版が違うときの 2 つで失敗し、それぞれを mutation で示す。`docs/xcode.md` の版の選び方を、`.xcode-version` の版を `DEVELOPER_DIR` で選ぶ 1 行に改め、照合が届かない範囲（Xcode の MCP、`ui.py` の `xcrun swiftc`）を設計に書いたとおりに残したら完了とする。
 
