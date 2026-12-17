@@ -49,12 +49,14 @@ class SurfaceTests(unittest.TestCase):
     def test_missing_and_changed_goldens_fail_until_explicitly_updated(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch('surfaces.build_settings', return_value=['current build']), \
-                patch('surfaces.script_interface', return_value=['current environment']):
+                patch('surfaces.script_interface', return_value=['current environment']), \
+                patch('surfaces.persistence_surface', return_value=['current persistence']):
             root = Path(directory)
             (root / GOLDENS).mkdir(parents=True)
             build = root / GOLDENS / 'build-settings.golden'
             script = root / GOLDENS / 'script-interface.golden'
-            other = root / GOLDENS / 'persistence-surface.golden'
+            persistence = root / GOLDENS / 'persistence-surface.golden'
+            other = root / GOLDENS / 'unrelated.golden'
             build.write_text('old build\n')
             other.write_text('untouched\n')
 
@@ -65,12 +67,15 @@ class SurfaceTests(unittest.TestCase):
             self.assertIn('Missing golden', result['goldens'][script.name]['message'])
             self.assertEqual(build.read_text(), 'old build\n')
             self.assertFalse(script.exists())
+            self.assertIn('Missing golden', result['goldens'][persistence.name]['message'])
+            self.assertFalse(persistence.exists())
 
             with patch.dict(os.environ, {'KOECHO_UPDATE_GOLDEN': '1'}):
                 self.assertTrue(check_surfaces(root, root, 30)['success'])
             self.assertEqual(build.read_text(), 'current build\n')
             self.assertEqual(script.read_text(), 'current environment\n')
             self.assertEqual(other.read_text(), 'untouched\n')
+            self.assertEqual(persistence.read_text(), 'current persistence\n')
 
             with patch.dict(os.environ, {'KOECHO_UPDATE_GOLDEN': '0'}):
                 self.assertTrue(check_surfaces(root, root, 30)['success'])

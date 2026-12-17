@@ -6,7 +6,7 @@ import os
 public final class VoiceInputSettings {
   private let defaults: UserDefaults
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "VoiceInputSettings")
-  public private(set) var loadFailures: Set<SettingsLoadFailure> = []
+  public private(set) var loadFailures: Set<SettingsKey> = []
 
   private var _voiceInputShortcutKey: ShortcutKey?
   public var voiceInputShortcutKey: ShortcutKey? {
@@ -81,7 +81,7 @@ public final class VoiceInputSettings {
     _audioInputDeviceName = reader.read(.audioInputDeviceName) { $0 as? String }
     loadFailures = reader.failures
 
-    if let storedShortcut = defaults.object(forKey: "voiceInputShortcut") {
+    if let storedShortcut = defaults.object(forKey: SettingsKey.voiceInputShortcut.rawValue) {
       if let data = storedShortcut as? Data {
         do {
           _voiceInputShortcutKey = try ShortcutKey.decodeOptional(from: data)
@@ -96,7 +96,7 @@ public final class VoiceInputSettings {
       _voiceInputShortcutKey = ShortcutKey(modifiers: [.control], character: "v")!
     }
 
-    if let storedShortcut = defaults.object(forKey: "nextLanguageShortcut") {
+    if let storedShortcut = defaults.object(forKey: SettingsKey.nextLanguageShortcut.rawValue) {
       if let data = storedShortcut as? Data {
         do {
           _nextLanguageShortcutKey = try ShortcutKey.decodeOptional(from: data)
@@ -123,26 +123,26 @@ public final class VoiceInputSettings {
 
   private func save() {
     do {
-      defaults.set(try ShortcutKey.encodeOptional(_voiceInputShortcutKey), forKey: "voiceInputShortcut")
+      defaults.set(try ShortcutKey.encodeOptional(_voiceInputShortcutKey), forKey: SettingsKey.voiceInputShortcut.rawValue)
     } catch {
       logger.error("Failed to encode voiceInputShortcut: \(error.localizedDescription)")
     }
     do {
-      defaults.set(try ShortcutKey.encodeOptional(_nextLanguageShortcutKey), forKey: "nextLanguageShortcut")
+      defaults.set(try ShortcutKey.encodeOptional(_nextLanguageShortcutKey), forKey: SettingsKey.nextLanguageShortcut.rawValue)
     } catch {
       logger.error("Failed to encode nextLanguageShortcut: \(error.localizedDescription)")
     }
-    defaults.set(_isVoiceInputEnabled ? "on" : "off", forKey: SettingsLoadFailure.voiceInputMode.rawValue)
-    defaults.set(_speechAnalyzerLocale, forKey: SettingsLoadFailure.speechAnalyzerLocale.rawValue)
+    defaults.set(_isVoiceInputEnabled ? "on" : "off", forKey: SettingsKey.voiceInputMode.rawValue)
+    defaults.set(_speechAnalyzerLocale, forKey: SettingsKey.speechAnalyzerLocale.rawValue)
     if let uid = _audioInputDeviceUID {
-      defaults.set(uid, forKey: SettingsLoadFailure.audioInputDeviceUID.rawValue)
+      defaults.set(uid, forKey: SettingsKey.audioInputDeviceUID.rawValue)
     } else {
-      defaults.removeObject(forKey: SettingsLoadFailure.audioInputDeviceUID.rawValue)
+      defaults.removeObject(forKey: SettingsKey.audioInputDeviceUID.rawValue)
     }
     if let name = _audioInputDeviceName {
-      defaults.set(name, forKey: SettingsLoadFailure.audioInputDeviceName.rawValue)
+      defaults.set(name, forKey: SettingsKey.audioInputDeviceName.rawValue)
     } else {
-      defaults.removeObject(forKey: SettingsLoadFailure.audioInputDeviceName.rawValue)
+      defaults.removeObject(forKey: SettingsKey.audioInputDeviceName.rawValue)
     }
   }
 }

@@ -7,10 +7,10 @@ public final class HistorySettings {
   public static let defaultRetentionDays = 30
 
   private let defaults: UserDefaults
-  public let loadFailures: Set<SettingsLoadFailure>
+  public let loadFailures: Set<SettingsKey>
 
   public var isHistoryEnabled: Bool {
-    didSet { defaults.set(isHistoryEnabled, forKey: SettingsLoadFailure.isHistoryEnabled.rawValue) }
+    didSet { save([.isHistoryEnabled]) }
   }
 
   private var maxCountLimit: Int?
@@ -19,7 +19,7 @@ public final class HistorySettings {
     set {
       guard let newValue else { return }
       maxCountLimit = max(1, newValue)
-      defaults.set(maxCountLimit, forKey: SettingsLoadFailure.historyMaxCount.rawValue)
+      save([.historyMaxCount])
     }
   }
 
@@ -29,7 +29,7 @@ public final class HistorySettings {
     set {
       guard let newValue else { return }
       retentionDaysLimit = max(1, newValue)
-      defaults.set(retentionDaysLimit, forKey: SettingsLoadFailure.historyRetentionDays.rawValue)
+      save([.historyRetentionDays])
     }
   }
 
@@ -42,12 +42,18 @@ public final class HistorySettings {
     retentionDaysLimit = reader.integer(.historyRetentionDays, whenMissing: Self.defaultRetentionDays).map { max(1, $0) }
     loadFailures = reader.failures
 
-    defaults.set(isHistoryEnabled, forKey: SettingsLoadFailure.isHistoryEnabled.rawValue)
-    if let maxCountLimit {
-      defaults.set(maxCountLimit, forKey: SettingsLoadFailure.historyMaxCount.rawValue)
+    save([.isHistoryEnabled, .historyMaxCount, .historyRetentionDays])
+  }
+
+  private func save(_ keys: Set<SettingsKey>) {
+    if keys.contains(.isHistoryEnabled) {
+      defaults.set(isHistoryEnabled, forKey: SettingsKey.isHistoryEnabled.rawValue)
     }
-    if let retentionDaysLimit {
-      defaults.set(retentionDaysLimit, forKey: SettingsLoadFailure.historyRetentionDays.rawValue)
+    if keys.contains(.historyMaxCount), let maxCountLimit {
+      defaults.set(maxCountLimit, forKey: SettingsKey.historyMaxCount.rawValue)
+    }
+    if keys.contains(.historyRetentionDays), let retentionDaysLimit {
+      defaults.set(retentionDaysLimit, forKey: SettingsKey.historyRetentionDays.rawValue)
     }
   }
 }

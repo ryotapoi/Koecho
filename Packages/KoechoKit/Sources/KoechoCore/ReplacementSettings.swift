@@ -16,7 +16,7 @@ public final class ReplacementSettings {
   private let defaults: UserDefaults
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "ReplacementSettings")
 
-  public private(set) var loadFailures: Set<SettingsLoadFailure> = []
+  public private(set) var loadFailures: Set<SettingsKey> = []
   public private(set) var isReplacementRulesProtected = false
 
   private var _replacementRules: [ReplacementRule]
@@ -47,13 +47,21 @@ public final class ReplacementSettings {
     }
   }
 
+  private var _nextReplacementCandidateShortcutKey: ShortcutKey?
   public var nextReplacementCandidateShortcutKey: ShortcutKey? {
-    didSet { saveCandidateShortcut(nextReplacementCandidateShortcutKey, for: .nextReplacementCandidateShortcut) }
+    get { _nextReplacementCandidateShortcutKey }
+    set {
+      _nextReplacementCandidateShortcutKey = newValue
+      save()
+    }
   }
 
+  private var _previousReplacementCandidateShortcutKey: ShortcutKey?
   public var previousReplacementCandidateShortcutKey: ShortcutKey? {
-    didSet {
-      saveCandidateShortcut(previousReplacementCandidateShortcutKey, for: .previousReplacementCandidateShortcut)
+    get { _previousReplacementCandidateShortcutKey }
+    set {
+      _previousReplacementCandidateShortcutKey = newValue
+      save()
     }
   }
 
@@ -75,12 +83,12 @@ public final class ReplacementSettings {
     _isAutoReplacementEnabled = reader.boolean(.isAutoReplacementEnabled) ?? false
     loadFailures = reader.failures
 
-    nextReplacementCandidateShortcutKey = loadCandidateShortcut(
+    _nextReplacementCandidateShortcutKey = loadCandidateShortcut(
       .nextReplacementCandidateShortcut, default: Self.defaultNextReplacementCandidateShortcutKey)
-    previousReplacementCandidateShortcutKey = loadCandidateShortcut(
+    _previousReplacementCandidateShortcutKey = loadCandidateShortcut(
       .previousReplacementCandidateShortcut, default: Self.defaultPreviousReplacementCandidateShortcutKey)
 
-    if let storedRules = defaults.object(forKey: "replacementRules") {
+    if let storedRules = defaults.object(forKey: SettingsKey.replacementRules.rawValue) {
       if let data = storedRules as? Data {
         do {
           let rules = try JSONDecoder().decode([ReplacementRule].self, from: data)
@@ -101,7 +109,7 @@ public final class ReplacementSettings {
       }
     }
 
-    if let storedShortcut = defaults.object(forKey: "replacementShortcut") {
+    if let storedShortcut = defaults.object(forKey: SettingsKey.replacementShortcut.rawValue) {
       if let data = storedShortcut as? Data {
         do {
           _replacementShortcutKey = try ShortcutKey.decodeOptional(from: data)
@@ -118,7 +126,7 @@ public final class ReplacementSettings {
       _replacementShortcutKey = Self.defaultReplacementShortcutKey
     }
 
-    if let storedShortcut = defaults.object(forKey: "replacementAllShortcut") {
+    if let storedShortcut = defaults.object(forKey: SettingsKey.replacementAllShortcut.rawValue) {
       if let data = storedShortcut as? Data {
         do {
           _replacementAllShortcutKey = try ShortcutKey.decodeOptional(from: data)
@@ -136,8 +144,6 @@ public final class ReplacementSettings {
     }
 
     save()
-    saveCandidateShortcut(nextReplacementCandidateShortcutKey, for: .nextReplacementCandidateShortcut)
-    saveCandidateShortcut(previousReplacementCandidateShortcutKey, for: .previousReplacementCandidateShortcut)
   }
 
   @discardableResult
@@ -171,7 +177,7 @@ public final class ReplacementSettings {
     save()
   }
 
-  private func loadCandidateShortcut(_ setting: SettingsLoadFailure, default fallback: ShortcutKey) -> ShortcutKey? {
+  private func loadCandidateShortcut(_ setting: SettingsKey, default fallback: ShortcutKey) -> ShortcutKey? {
     guard let stored = defaults.object(forKey: setting.rawValue) else { return fallback }
     if let data = stored as? Data {
       do {
@@ -184,35 +190,28 @@ public final class ReplacementSettings {
     return fallback
   }
 
-  private func saveCandidateShortcut(_ shortcut: ShortcutKey?, for setting: SettingsLoadFailure) {
-    do {
-      defaults.set(try ShortcutKey.encodeOptional(shortcut), forKey: setting.rawValue)
-    } catch {
-      logger.error("Failed to encode \(setting.rawValue): \(error.localizedDescription)")
-    }
-  }
-
   private func save() {
     if !isReplacementRulesProtected {
       do {
         let data = try JSONEncoder().encode(_replacementRules)
-        defaults.set(data, forKey: "replacementRules")
+        defaults.set(data, forKey: SettingsKey.replacementRules.rawValue)
       } catch {
         logger.error("Failed to encode replacement rules: \(error.localizedDescription)")
       }
     }
-    do {
-      let data = try ShortcutKey.encodeOptional(_replacementShortcutKey)
-      defaults.set(data, forKey: "replacementShortcut")
-    } catch {
-      logger.error("Failed to encode replacementShortcut: \(error.localizedDescription)")
+    let shortcuts: [(SettingsKey, ShortcutKey?)] = [
+      (.replacementShortcut, _replacementShortcutKey),
+      (.replacementAllShortcut, _replacementAllShortcutKey),
+      (.nextReplacementCandidateShortcut, nextReplacementCandidateShortcutKey),
+      (.previousReplacementCandidateShortcut, previousReplacementCandidateShortcutKey),
+    ]
+    for (key, shortcut) in shortcuts {
+      do {
+        defaults.set(try ShortcutKey.encodeOptional(shortcut), forKey: key.rawValue)
+      } catch {
+        logger.error("Failed to encode \(key.rawValue): \(error.localizedDescription)")
+      }
     }
-    do {
-      let data = try ShortcutKey.encodeOptional(_replacementAllShortcutKey)
-      defaults.set(data, forKey: "replacementAllShortcut")
-    } catch {
-      logger.error("Failed to encode replacementAllShortcut: \(error.localizedDescription)")
-    }
-    defaults.set(_isAutoReplacementEnabled, forKey: SettingsLoadFailure.isAutoReplacementEnabled.rawValue)
+    defaults.set(_isAutoReplacementEnabled, forKey: SettingsKey.isAutoReplacementEnabled.rawValue)
   }
 }

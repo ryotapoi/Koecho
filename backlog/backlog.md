@@ -49,7 +49,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の「横断 A」。`build-settings.golden` と `script-interface.golden` を置いて `verify.py check` で比べ、`scripts/human-review.sh <前の tag>` を作る（`persistence-surface.golden` は設定キーの enum のタスクで足す）。`Package.swift` の tools version（6.2）と ADR 0030 の「6.0 を維持」のずれは、golden に今の値を固定して解く。golden を変える mutation で検査が失敗し、v2.2.1 から今までの一覧が出たら完了とする。
 
-- [ ] 設定のキーを 1 つの enum にし、全キーで読めない値を書いたときの処置を確かめる
+- [x] 設定のキーを 1 つの enum にし、全キーで読めない値を書いたときの処置を確かめる
 
   設計の R07 の節。キー名の正本（直書きの文字列と `SettingsLoadFailure.rawValue`）を `CaseIterable` な enum 1 つにし、各 `*Settings` の書き込みを型ごとに 1 つにする。現行要件（`docs/requirements.md`）の処置は変えない。読めない単一値は報告して既定値を保存し、一覧と履歴の制限は保持する（設計と前の文面の「全キーで値が残る」は採らない）。全キーに型の違う値と壊れた JSON を書いてから読み込み、全キーで報告され、種類ごとの処置になる表のテストを作る。`builtinScriptsRegistered` は単一値として扱う。一覧が読めるときは自動登録を見送り、1 回通知して `true` を保存する。一覧が保護中のときは触らず、通知は一覧のリセットだけを案内する。「現在のスクリプトを保持」の操作、言語の自動補正の変更、要件の書き換えは入れない。一覧と登録状況の 4 通りの組み合わせで、通知が画面にある操作だけを案内することを 1 つの表のテストで確かめる。79eb586 と bcd4463 の修正を今のコードで戻すとテストが落ちること（前者は報告漏れ、後者は保護漏れ）を示し、`persistence-surface.golden` を足したら完了とする。前回の試行は `task/settings-key-enum`（9c29f95）にあり、`SettingsKey`・`persistence-surface.golden`・probe・`surfaces.py` の接続は流用できる。新しい run は main から始める。
 

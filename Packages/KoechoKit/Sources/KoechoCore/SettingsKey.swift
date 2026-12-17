@@ -1,4 +1,4 @@
-public enum SettingsLoadFailure: String, CaseIterable, Hashable, Sendable {
+public enum SettingsKey: String, CaseIterable, Hashable, Sendable {
   case scripts
   case autoRunScriptId
   case autoRunShortcut
@@ -23,4 +23,5 @@ public enum SettingsLoadFailure: String, CaseIterable, Hashable, Sendable {
   case speechAnalyzerLocale
   case audioInputDeviceUID
   case audioInputDeviceName
+  case builtinScriptsRegistered
 }

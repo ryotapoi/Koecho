@@ -12,7 +12,7 @@ public final class Settings {
   public let paste: PasteSettings
   public let volumeDucking: VolumeDuckingSettings
 
-  public var loadFailures: Set<SettingsLoadFailure> {
+  public var loadFailures: Set<SettingsKey> {
     script.loadFailures
       .union(replacement.loadFailures)
       .union(voiceInput.loadFailures)
@@ -22,9 +22,9 @@ public final class Settings {
       .union(volumeDucking.loadFailures)
   }
 
-  public var orderedLoadFailures: [SettingsLoadFailure] {
+  public var orderedLoadFailures: [SettingsKey] {
     let failures = loadFailures
-    return SettingsLoadFailure.allCases.filter { failures.contains($0) }
+    return SettingsKey.allCases.filter { failures.contains($0) }
   }
 
   public init(defaults: UserDefaults) {

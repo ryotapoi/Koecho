@@ -1,0 +1,26 @@
+History history.json = [{id: UUID string, text: string, timestamp: ISO 8601 string}]
+UserDefaults audioInputDeviceName = string; nil = absent key
+UserDefaults audioInputDeviceUID = string; nil = absent key
+UserDefaults autoRunScriptId = UUID string; nil = absent key
+UserDefaults autoRunShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
+UserDefaults builtinScriptsRegistered = boolean
+UserDefaults historyMaxCount = integer
+UserDefaults historyRetentionDays = integer
+UserDefaults hotkeyConfig = JSON Data {modifierKey: string, side: string, tapMode: string}
+UserDefaults isAutoReplacementEnabled = boolean
+UserDefaults isHistoryEnabled = boolean
+UserDefaults isVolumeDuckingEnabled = boolean
+UserDefaults nextLanguageShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
+UserDefaults nextReplacementCandidateShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
+UserDefaults pasteDelay = real
+UserDefaults pinsApplicationAtInputStart = boolean
+UserDefaults previousReplacementCandidateShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
+UserDefaults replacementAllShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
+UserDefaults replacementRules = JSON Data [{id: UUID string, matchesWholeWord: boolean, patterns: [string], replacement: string, usesRegularExpression: boolean}]
+UserDefaults replacementShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
+UserDefaults scriptTimeout = real
+UserDefaults scripts = JSON Data [{builtinFeature: string, display: {name: string, symbolName: string}, id: UUID string, indentationWidth: integer, kind: string} | {builtinFeature: string, id: UUID string, indentationWidth: integer, kind: string} | {builtinFeature: string, id: UUID string, kind: string} | {id: UUID string, kind: string, name: string, requiresPrompt: boolean, scriptPath: string, shortcutKey: {character: string, modifiers: [string]}}]
+UserDefaults speechAnalyzerLocale = string
+UserDefaults voiceInputMode = string; enabled = on; disabled = off
+UserDefaults voiceInputShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
+UserDefaults volumeDuckingLevel = real

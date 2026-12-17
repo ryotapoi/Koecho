@@ -126,6 +126,25 @@ def script_interface(root, evidence, timeout):
     return lines
 
 
+def persistence_surface(root, evidence, timeout):
+    sources = root / PACKAGE / 'Sources'
+    binary = evidence / 'persistence-surface'
+    compiler = ['xcrun', 'swiftc', '-swift-version', '6', '-warnings-as-errors',
+                '-module-cache-path', str(evidence / 'module-cache')]
+    command_output(
+        [*compiler, '-emit-library', '-emit-module', '-module-name', 'KoechoCore',
+         '-emit-module-path', str(evidence / 'KoechoCore.swiftmodule'),
+         '-Xlinker', '-install_name', '-Xlinker', '@rpath/libKoechoCore.dylib',
+         *map(str, sorted((sources / 'KoechoCore').glob('*.swift'))),
+         '-o', str(evidence / 'libKoechoCore.dylib')], timeout)
+    command_output(
+        [*compiler, '-I', str(evidence), '-L', str(evidence), '-lKoechoCore',
+         '-Xlinker', '-rpath', '-Xlinker', str(evidence),
+         str(sources / 'KoechoPlatform/HistoryStore.swift'),
+         str(root / 'scripts/persistence_surface_probe.swift'), '-o', str(binary)], timeout)
+    return command_output([str(binary)], timeout).decode().splitlines()
+
+
 def compare_golden(path, lines, update):
     actual = '\n'.join(sorted(lines)) + '\n'
     if update:
@@ -153,6 +172,7 @@ def check_surfaces(root, evidence, timeout):
         snapshots = {
             'build-settings.golden': build_settings(root, timeout),
             'script-interface.golden': script_interface(root, evidence, timeout),
+            'persistence-surface.golden': persistence_surface(root, evidence, timeout),
         }
         result['goldens'] = {
             name: compare_golden(root / GOLDENS / name, lines, update)

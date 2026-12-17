@@ -124,7 +124,8 @@ struct ViewPureLogicTests {
   }
 
   @Test(arguments: [
-    (SettingsLoadFailure.scripts, "Scripts are protected"),
+    (SettingsKey.scripts, "Scripts are protected"),
+    (.builtinScriptsRegistered, "built-in script registration status"),
     (.replacementRules, "Replacement rules are protected"),
     (.autoRunScriptId, "Auto-run on Confirm was cleared"),
     (.autoRunShortcut, "Auto-run cycle"),
@@ -149,7 +150,7 @@ struct ViewPureLogicTests {
     (.audioInputDeviceUID, "Microphone was reset to System Default"),
     (.audioInputDeviceName, "The saved Microphone name was cleared"),
   ])
-  func loadFailureDescriptionsNameEachSetting(failure: SettingsLoadFailure, name: String) throws {
+  func loadFailureDescriptionsNameEachSetting(failure: SettingsKey, name: String) throws {
     let descriptions = KoechoApp.loadFailureDescriptions(
       settingsFailures: [failure], historyIsUnavailable: false
     )

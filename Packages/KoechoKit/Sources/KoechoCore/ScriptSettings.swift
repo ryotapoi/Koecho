@@ -4,12 +4,10 @@ import os
 
 @MainActor @Observable
 public final class ScriptSettings {
-  private static let builtinScriptsRegisteredKey = "builtinScriptsRegistered"
-
   private let defaults: UserDefaults
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "ScriptSettings")
 
-  public private(set) var loadFailures: Set<SettingsLoadFailure> = []
+  public private(set) var loadFailures: Set<SettingsKey> = []
   public private(set) var isScriptsProtected = false
 
   private var _scripts: [Script]
@@ -65,9 +63,8 @@ public final class ScriptSettings {
     _autoRunShortcutKey = nil
     var reader = SettingsValueReader(defaults: defaults)
     _scriptTimeout = max(1, reader.finiteDouble(.scriptTimeout) ?? 30.0)
-    loadFailures = reader.failures
 
-    if let storedScripts = defaults.object(forKey: "scripts") {
+    if let storedScripts = defaults.object(forKey: SettingsKey.scripts.rawValue) {
       if let data = storedScripts as? Data {
         do {
           _scripts = try JSONDecoder().decode([Script].self, from: data)
@@ -86,15 +83,16 @@ public final class ScriptSettings {
       _scripts = []
     }
 
-    if !isScriptsProtected && !defaults.bool(forKey: Self.builtinScriptsRegisteredKey) {
-      _scripts.append(contentsOf: Script.defaultBuiltins)
-      defaults.set(true, forKey: Self.builtinScriptsRegisteredKey)
-    }
     if !isScriptsProtected {
+      let registered = reader.boolean(.builtinScriptsRegistered)
+      if registered != true && !reader.failures.contains(.builtinScriptsRegistered) {
+        _scripts.append(contentsOf: Script.defaultBuiltins)
+      }
       _scripts = Self.deduplicatingBuiltinScripts(_scripts)
     }
+    loadFailures.formUnion(reader.failures)
 
-    if let storedID = defaults.object(forKey: "autoRunScriptId") {
+    if let storedID = defaults.object(forKey: SettingsKey.autoRunScriptId.rawValue) {
       if let uuidString = storedID as? String, let id = UUID(uuidString: uuidString) {
         _autoRunScriptId = id
       } else {
@@ -105,7 +103,7 @@ public final class ScriptSettings {
       _autoRunScriptId = nil
     }
 
-    if let storedShortcut = defaults.object(forKey: "autoRunShortcut") {
+    if let storedShortcut = defaults.object(forKey: SettingsKey.autoRunShortcut.rawValue) {
       if let data = storedShortcut as? Data {
         do {
           _autoRunShortcutKey = try ShortcutKey.decodeOptional(from: data)
@@ -153,31 +151,31 @@ public final class ScriptSettings {
   public func resetScripts() {
     _scripts = []
     isScriptsProtected = false
-    defaults.set(true, forKey: Self.builtinScriptsRegisteredKey)
     save()
   }
 
   private func save() {
-    defaults.set(_scriptTimeout, forKey: SettingsLoadFailure.scriptTimeout.rawValue)
+    defaults.set(_scriptTimeout, forKey: SettingsKey.scriptTimeout.rawValue)
     if !isScriptsProtected {
       if _autoRunScriptId != nil && autoRunScript == nil {
         _autoRunScriptId = nil
       }
       do {
         let data = try JSONEncoder().encode(_scripts)
-        defaults.set(data, forKey: "scripts")
+        defaults.set(data, forKey: SettingsKey.scripts.rawValue)
+        defaults.set(true, forKey: SettingsKey.builtinScriptsRegistered.rawValue)
       } catch {
         logger.error("Failed to encode scripts: \(error.localizedDescription)")
       }
     }
     if let id = _autoRunScriptId {
-      defaults.set(id.uuidString, forKey: "autoRunScriptId")
+      defaults.set(id.uuidString, forKey: SettingsKey.autoRunScriptId.rawValue)
     } else {
-      defaults.removeObject(forKey: "autoRunScriptId")
+      defaults.removeObject(forKey: SettingsKey.autoRunScriptId.rawValue)
     }
     do {
       let data = try ShortcutKey.encodeOptional(_autoRunShortcutKey)
-      defaults.set(data, forKey: "autoRunShortcut")
+      defaults.set(data, forKey: SettingsKey.autoRunShortcut.rawValue)
     } catch {
       logger.error("Failed to encode autoRunShortcut: \(error.localizedDescription)")
     }

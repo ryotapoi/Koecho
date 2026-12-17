@@ -3,10 +3,10 @@ import Foundation
 
 struct SettingsValueReader {
   let defaults: UserDefaults
-  private(set) var failures: Set<SettingsLoadFailure> = []
+  private(set) var failures: Set<SettingsKey> = []
 
   mutating func read<Value>(
-    _ setting: SettingsLoadFailure,
+    _ setting: SettingsKey,
     whenMissing: Value? = nil,
     decode: (Any) -> Value?
   ) -> Value? {
@@ -18,20 +18,20 @@ struct SettingsValueReader {
     return value
   }
 
-  mutating func boolean(_ setting: SettingsLoadFailure) -> Bool? {
+  mutating func boolean(_ setting: SettingsKey) -> Bool? {
     read(setting) { value in
       guard CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() else { return nil }
       return value as? Bool
     }
   }
 
-  mutating func integer(_ setting: SettingsLoadFailure, whenMissing: Int) -> Int? {
+  mutating func integer(_ setting: SettingsKey, whenMissing: Int) -> Int? {
     read(setting, whenMissing: whenMissing) { value in
       Self.number(from: value) as? Int
     }
   }
 
-  mutating func finiteDouble(_ setting: SettingsLoadFailure) -> Double? {
+  mutating func finiteDouble(_ setting: SettingsKey) -> Double? {
     read(setting) { value in
       guard let number = Self.number(from: value)?.doubleValue, number.isFinite else { return nil }
       return number

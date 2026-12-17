@@ -368,6 +368,57 @@ struct AppStartupSettingsTests {
     #expect(HistoryStore(directoryURL: directory).entries.map(\.id) == [entries[0].id])
   }
 
+  @Test(arguments: [false, true], [false, true])
+  func startupScriptNoticeMatchesAvailableRecovery(scriptsUnreadable: Bool, registrationUnreadable: Bool) throws {
+    let suite = "koecho-startup-scripts-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let unreadableScripts = Data("[".utf8)
+    defaults.set(scriptsUnreadable ? unreadableScripts : Data("[]".utf8), forKey: SettingsKey.scripts.rawValue)
+    if registrationUnreadable {
+      defaults.set(123, forKey: SettingsKey.builtinScriptsRegistered.rawValue)
+    } else {
+      defaults.set(true, forKey: SettingsKey.builtinScriptsRegistered.rawValue)
+    }
+
+    let resetNotice = ["Scripts are protected until you reset them."]
+    let skippedNotice = ["Koecho could not read the built-in script registration status and skipped automatic registration."]
+    let expected: [String]
+    switch (scriptsUnreadable, registrationUnreadable) {
+    case (true, _): expected = resetNotice
+    case (false, true): expected = skippedNotice
+    case (false, false): expected = []
+    }
+    func startupSettings() -> KoechoCore.Settings {
+      KoechoApp.makeInitialAppState(startupMode: .normal, normalDefaults: defaults).settings
+    }
+    func notices(for settings: KoechoCore.Settings) -> [String] {
+      KoechoApp.loadFailureDescriptions(settingsFailures: settings.orderedLoadFailures, historyIsUnavailable: false)
+    }
+
+    let settings = startupSettings()
+    #expect(notices(for: settings) == expected)
+    #expect(settings.script.isScriptsProtected == scriptsUnreadable)
+    #expect(settings.script.scripts.isEmpty)
+    #expect(notices(for: startupSettings()) == (scriptsUnreadable ? resetNotice : []))
+
+    if scriptsUnreadable {
+      settings.script.scriptTimeout = 31
+      #expect(defaults.data(forKey: SettingsKey.scripts.rawValue) == unreadableScripts)
+      if registrationUnreadable {
+        #expect(defaults.object(forKey: SettingsKey.builtinScriptsRegistered.rawValue) as? Int == 123)
+      } else {
+        #expect(defaults.object(forKey: SettingsKey.builtinScriptsRegistered.rawValue) as? Bool == true)
+      }
+      settings.script.resetScripts()
+      #expect(defaults.data(forKey: SettingsKey.scripts.rawValue) == Data("[]".utf8))
+      #expect(defaults.object(forKey: SettingsKey.builtinScriptsRegistered.rawValue) as? Bool == true)
+      let reloaded = startupSettings()
+      #expect(notices(for: reloaded).isEmpty)
+      #expect(reloaded.script.scripts.isEmpty)
+    }
+  }
+
   @Test func normalStartupRetainsSettingsAndNormalization() throws {
     let suiteName = "koecho-startup-normal-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suiteName))

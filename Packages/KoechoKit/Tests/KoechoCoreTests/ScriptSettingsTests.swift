@@ -25,6 +25,22 @@ struct ScriptSettingsTests {
     #expect(settings.autoRunScript == nil)
   }
 
+  @Test func explicitUnregisteredFlagStillRegistersBuiltins() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(false, forKey: "builtinScriptsRegistered")
+
+    let settings = ScriptSettings(defaults: defaults)
+    #expect(settings.loadFailures.isEmpty)
+    #expect(settings.scripts == Script.defaultBuiltins)
+    #expect(defaults.object(forKey: "builtinScriptsRegistered") as? Bool == true)
+
+    let reloaded = ScriptSettings(defaults: defaults)
+    #expect(reloaded.loadFailures.isEmpty)
+    #expect(reloaded.scripts == settings.scripts)
+  }
+
   @Test func legacyDisplayRemainsUnsetAcrossAutomaticSave() throws {
     let defaults = makeDefaults()
     let id = UUID()

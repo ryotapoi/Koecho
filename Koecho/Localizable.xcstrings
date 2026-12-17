@@ -832,6 +832,16 @@
         }
       }
     },
+    "Koecho could not read the built-in script registration status and skipped automatic registration." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "組み込みスクリプトの登録状況を読み込めなかったため、自動登録を見送りました。"
+          }
+        }
+      }
+    },
     "Koecho restored the default values for %@." : {
       "comment" : "The placeholder lists the names of settings reset to their default values.",
       "localizations" : {

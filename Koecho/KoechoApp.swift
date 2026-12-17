@@ -213,7 +213,7 @@ struct KoechoApp: App {
   }
 
   static func loadFailureDescriptions(
-    settingsFailures: [SettingsLoadFailure],
+    settingsFailures: [SettingsKey],
     historyIsUnavailable: Bool
   ) -> [String] {
     var descriptions: [String] = []
@@ -248,6 +248,8 @@ struct KoechoApp: App {
     }
     if settingsFailures.contains(.scripts) {
       descriptions.append(String(localized: "Scripts are protected until you reset them."))
+    } else if settingsFailures.contains(.builtinScriptsRegistered) {
+      descriptions.append(String(localized: "Koecho could not read the built-in script registration status and skipped automatic registration."))
     }
     if settingsFailures.contains(.replacementRules) {
       descriptions.append(String(localized: "Replacement rules are protected until you reset them."))
@@ -258,7 +260,7 @@ struct KoechoApp: App {
     return descriptions
   }
 
-  private static func defaultedSettingName(_ failure: SettingsLoadFailure) -> String? {
+  private static func defaultedSettingName(_ failure: SettingsKey) -> String? {
     switch failure {
     case .scriptTimeout: String(localized: "Timeout in Script Settings")
     case .replacementAllShortcut: String(localized: .replaceAllShortcut)
@@ -275,13 +277,13 @@ struct KoechoApp: App {
     case .volumeDuckingLevel: String(localized: "Target volume")
     case .voiceInputMode: String(localized: "Enable voice input")
     case .speechAnalyzerLocale: String(localized: "Language")
-    case .scripts, .replacementRules, .autoRunScriptId, .autoRunShortcut, .nextLanguageShortcut,
+    case .scripts, .builtinScriptsRegistered, .replacementRules, .autoRunScriptId, .autoRunShortcut, .nextLanguageShortcut,
       .voiceInputShortcut, .historyMaxCount, .historyRetentionDays, .audioInputDeviceUID, .audioInputDeviceName:
       nil
     }
   }
 
-  private static func unassignedShortcutName(_ failure: SettingsLoadFailure) -> String? {
+  private static func unassignedShortcutName(_ failure: SettingsKey) -> String? {
     switch failure {
     case .autoRunShortcut: String(localized: "Auto-run cycle shortcut")
     case .nextLanguageShortcut: String(localized: "Switch to next language")
@@ -290,7 +292,7 @@ struct KoechoApp: App {
     }
   }
 
-  private static func historyLimitName(_ failure: SettingsLoadFailure) -> String? {
+  private static func historyLimitName(_ failure: SettingsKey) -> String? {
     switch failure {
     case .historyMaxCount: String(localized: "Max entries")
     case .historyRetentionDays: String(localized: "Retention days")
