@@ -21,12 +21,19 @@
 | --- | --- |
 | ドキュメントだけ | build / test / 実行確認は不要。変更した参照・パス・コマンドを repository の実態と照合する。 |
 | それ以外のすべての変更（code、test、resource、entitlement、Xcode project / scheme、`Package.swift`、`scripts/`、skill の helper） | `scripts/verify.py check --run <run>` |
+| `specs/input-panel/` のモデル入力 | 上の `check` に含まれる `formal` 段を確認し、更新された `specs/input-panel/verified-inputs.sha256` を入力と同じコミットに含める。 |
 | 履歴保護の `KoechoUITests` | 上の gate に加え `scripts/verify.py history-ui-tests --run <run>` |
 | SwiftUI の表示・レイアウト | 該当する上記 gate に加え、適切な `#Preview` があり `RenderPreview` を使える場合は描画を確認する。局所確認に限られる場合は未確認の見た目を報告する。 |
 
 振る舞いの変更や bug fix に unit test / regression test を追加できない場合は、理由と未検証範囲を報告する。必須 gate を実行できず、代替証拠でも裏付けられない High-risk 変更は完了扱いにしない。
 
 High-risk にはディクテーション制御、テキスト編集・確定の lifecycle、UserDefaults の永続化・マイグレーション、OS との接続部、外部スクリプト実行、並行性の変更を含む。
+
+## 形式検査の記録を更新する
+
+`check` の `formal` 段は、追跡されている入力のパスと作業ツリーの内容を、全件検査に成功したときのハッシュと照合する。新しい入力は先に Git の追跡対象に加える。記録と一致すると TLC を省略し、`result.json` に「通した入力と同じ」と残す。不一致で `specs/input-panel/` に未コミットの変更があれば、自動で全件を検査して記録を更新する。
+
+コミット済みの入力で「通した記録が無い」と出た場合は、`scripts/verify.py formal --run <未使用のrun名>` で全件を検査して記録を更新する。その後に `check` を再実行する。全件検査の上限は既定で 40 分。失敗、時間切れ、実行中の入力変更があった場合は、原因を解消してから再実行する。
 
 ## 実画面と OS 連携
 

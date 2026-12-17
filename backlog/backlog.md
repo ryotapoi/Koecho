@@ -21,7 +21,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   `specs/input-panel/verify.py` は java の heap を 1200 MB に固定しており、`panel-two-rounds` が 12-08 以降、毎回メモリ不足で止まる（設計の「検査の所要時間」）。12-05 に通った回は、環境変数で 3 GB を足していた。heap の指定を `verify.py` に入れ、追加の環境変数なしで全件が通り、所要時間を設計の表に書いたら完了とする。今のモデルで違反が見つかった場合は、`maintain-formal-verification-skill` でモデルのずれかコードの不具合かを分け、タスクを足す。
 
-- [ ] 形式検査を、モデルの入力を変えたときだけ `check` で走らせる
+- [x] 形式検査を、モデルの入力を変えたときだけ `check` で走らせる
 
   設計の「横断 D」。通ったときのモデルの入力の hash を `specs/input-panel/verified-inputs.sha256` に記録し、`verify.py check` の段 `formal` が毎回比べる。一致すれば省略、未コミットの変更があれば TLC を走らせて記録を更新、commit 済みで一致しなければ「通した記録が無い」で失敗する。`formal` 専用の timeout（40 分）を置く。3 つの分岐をそれぞれ mutation で示し、`docs/verification.md` の形式検査の行を改めたら完了とする。
 

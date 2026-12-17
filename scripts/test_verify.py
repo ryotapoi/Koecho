@@ -361,6 +361,118 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual(failed['exit_code'], 7)
 
 
+class FormalTests(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.inputs = self.root / 'specs/input-panel'
+        self.inputs.mkdir(parents=True)
+        self.model = self.inputs / 'Model.tla'
+        self.model.write_text('original\n')
+        (self.inputs / 'verify.py').write_text('fixture runner\n')
+        self.record = self.inputs / 'verified-inputs.sha256'
+        self.git('init', '-q')
+        self.git('add', 'specs/input-panel')
+        for name, value in (('ROOT', self.root), ('HELPER_TEST_DIRECTORIES', ()), ('CHECK_GATES', ())):
+            patcher = patch.object(verify, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.runner = Mock(return_value={'success': True})
+        patcher = patch.object(verify, 'run_logged', self.runner)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.invoke('formal', 'initial')
+        self.git('add', 'specs/input-panel')
+        self.commit()
+        self.original_record = self.record.read_text()
+        self.runner.reset_mock()
+
+    def git(self, *args):
+        subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                        '-c', 'commit.gpgsign=false', *args], cwd=self.root, check=True)
+
+    def commit(self):
+        self.git('commit', '-qm', 'fixture')
+
+    def invoke(self, action, run, *args):
+        with patch.object(sys, 'argv', ['verify.py', action, '--run', run, *args]), \
+             patch.object(sys, 'stdout', io.StringIO()), self.assertRaises(SystemExit) as exit_result:
+            verify.main()
+        result = json.loads((self.root / '.tmp/verification/cli' / run / 'result.json').read_text())
+        self.assertEqual(exit_result.exception.code, 0 if result['success'] else 1)
+        if action == 'check':
+            return next(step for step in result['steps'] if step['step'] == 'formal')
+        return result
+
+    def test_matching_inputs_skip_even_if_working_tree_is_dirty(self):
+        self.assertTrue(self.invoke('check', 'clean')['success'])
+        (self.inputs / 'untracked.tla').write_text('untracked\n')
+        result = self.invoke('check', 'dirty')
+        self.assertTrue(result['success'])
+        self.assertEqual(result['message'], '通した入力と同じ')
+        self.runner.assert_not_called()
+        self.assertEqual(self.record.read_text(), self.original_record)
+
+    def test_dirty_mismatch_runs_suite_then_skips_on_repeat(self):
+        self.model.write_text('working tree edit\n')
+
+        def verify_snapshot(command, evidence, timeout):
+            self.assertEqual(timeout, 2400)
+            self.assertEqual(Path(command[-1]).with_name('Model.tla').read_text(), 'working tree edit\n')
+            return {'success': True}
+
+        self.runner.side_effect = verify_snapshot
+        result = self.invoke('check', 'dirty', '--timeout', '1')
+        self.assertTrue(result['success'])
+        self.assertEqual(self.record.read_text(), result['inputs_sha256'] + '\n')
+        self.assertNotEqual(self.record.read_text(), self.original_record)
+        self.assertTrue(self.invoke('check', 'repeat')['success'])
+        self.runner.assert_called_once()
+
+    def test_clean_mismatch_fails_until_explicitly_verified(self):
+        self.git('mv', 'specs/input-panel/Model.tla', 'specs/input-panel/Renamed.tla')
+        self.commit()
+        result = self.invoke('check', 'clean-mismatch')
+        self.assertFalse(result['success'])
+        self.assertIn('通した記録が無い', result['message'])
+        self.assertEqual(self.record.read_text(), self.original_record)
+        self.runner.assert_not_called()
+
+        result = self.invoke('formal', 'recovery')
+        self.assertTrue(result['success'])
+        self.assertEqual(self.runner.call_args.args[2], 2400)
+        self.assertEqual(self.record.read_text(), result['inputs_sha256'] + '\n')
+        self.assertNotEqual(self.record.read_text(), self.original_record)
+        self.assertTrue(self.invoke('check', 'after-recovery')['success'])
+        self.runner.assert_called_once()
+        self.assertTrue(self.invoke('formal', 'force-matching', '--timeout', '7')['success'])
+        self.assertEqual(self.runner.call_args.args[2], 7)
+        self.assertEqual(self.runner.call_count, 2)
+
+    def test_failure_or_timeout_preserves_record(self):
+        self.model.write_text('working tree edit\n')
+        for timed_out in (False, True):
+            with self.subTest(timed_out=timed_out):
+                self.runner.return_value = {'success': False, 'timeout': timed_out}
+                result = self.invoke('check', f'failure-{timed_out}')
+                self.assertFalse(result['success'])
+                self.assertEqual(result['verification']['timeout'], timed_out)
+                self.assertEqual(self.record.read_text(), self.original_record)
+
+    def test_edit_during_successful_run_preserves_record(self):
+        self.model.write_text('first edit\n')
+
+        def edit_during_run(command, evidence, timeout):
+            self.model.write_text('second edit\n')
+            self.assertEqual(Path(command[-1]).with_name('Model.tla').read_text(), 'first edit\n')
+            return {'success': True}
+
+        self.runner.side_effect = edit_during_run
+        self.assertFalse(self.invoke('check', 'edit-during-run')['success'])
+        self.assertEqual(self.record.read_text(), self.original_record)
+
+
 class CatalogTests(unittest.TestCase):
     def test_build_and_strings_sync_only_the_resolved_koecho_extraction(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -445,7 +557,7 @@ class CatalogTests(unittest.TestCase):
                                '    "B" : {\n      "x" : "é"\n    }\n  }\n}')
 
     def test_check_runs_every_gate_and_fails_when_any_one_fails(self):
-        for failing in ('helper-tests', 'build', 'package-tests', 'app-tests'):
+        for failing in ('helper-tests', 'formal', 'build', 'package-tests', 'app-tests'):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
                 invoked = []
 
@@ -457,6 +569,7 @@ class CatalogTests(unittest.TestCase):
                     return Mock(returncode=1 if step == failing else 0)
 
                 with patch.object(verify, 'ROOT', Path(directory)), \
+                     patch.object(verify, 'formal', return_value={'success': failing != 'formal'}), \
                      patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                      patch.object(sys, 'stdout', io.StringIO()), \
                      patch.object(verify.subprocess, 'run', side_effect=run_step):
@@ -502,6 +615,7 @@ class CatalogTests(unittest.TestCase):
         for failing, count, problems in cases:
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory, \
                  patch.object(verify, 'ROOT', Path(directory)), \
+                 patch.object(verify, 'formal', return_value={'success': True}), \
                  patch.object(verify, 'module_boundary_problems', return_value=problems), \
                  patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                  patch.object(sys, 'stdout', io.StringIO()), \
@@ -520,6 +634,7 @@ class CatalogTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(verify, 'ROOT', Path(directory)), \
+             patch.object(verify, 'formal', return_value={'success': True}), \
              patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
              patch.object(sys, 'stdout', io.StringIO()), \
              patch.object(verify.subprocess, 'run', side_effect=run_step):

@@ -3,6 +3,7 @@
 import argparse
 from contextlib import suppress
 import ctypes
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -393,6 +394,9 @@ def check_catalog(build_command, timeout):
 
 HELPER_TEST_DIRECTORIES = ('scripts', '.agents/skills/verify-koecho/scripts')
 CHECK_GATES = ('build', 'package-tests', 'app-tests')
+FORMAL_INPUTS = 'specs/input-panel'
+FORMAL_RECORD = 'verified-inputs.sha256'
+FORMAL_TIMEOUT = 2400
 PACKAGE_SOURCES = 'Packages/KoechoKit/Sources'
 # decisions/0033: Core stays free of macOS I/O frameworks; such code belongs in KoechoPlatform.
 CORE_IMPORTS = {'Foundation', 'CoreFoundation', 'Observation', 'os', 'Synchronization'}
@@ -421,6 +425,62 @@ def module_boundary_problems(root):
     return problems
 
 
+def formal_inputs():
+    directory = ROOT / FORMAL_INPUTS
+    tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', '.'], cwd=directory)
+    names = set(tracked.split(b'\0')) - {b'', os.fsencode(FORMAL_RECORD)}
+    return {name: (directory / os.fsdecode(name)).read_bytes() for name in sorted(names)}
+
+
+def formal_digest(inputs):
+    digest = hashlib.sha256()
+    for name, content in inputs.items():
+        digest.update(name + b'\0')
+        digest.update(hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+
+def formal(evidence, timeout, *, force=False):
+    started = time.monotonic()
+    result = {'success': False}
+    record = ROOT / FORMAL_INPUTS / FORMAL_RECORD
+    try:
+        inputs = formal_inputs()
+        digest = formal_digest(inputs)
+        result['inputs_sha256'] = digest
+        recorded = None
+        with suppress(FileNotFoundError):
+            recorded = record.read_bytes().strip()
+        if not force and recorded == digest.encode('ascii'):
+            result.update(success=True, message='通した入力と同じ')
+        elif not force and not subprocess.check_output(
+                ['git', 'status', '--porcelain', '--', FORMAL_INPUTS], cwd=ROOT):
+            result['message'] = '通した記録が無い。scripts/verify.py formal --run <run> で全件を検査してください。'
+        else:
+            with tempfile.TemporaryDirectory(prefix='koecho-formal-inputs-') as directory:
+                snapshot = Path(directory)
+                for name, content in inputs.items():
+                    path = snapshot / os.fsdecode(name)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(content)
+                result['verification'] = run_logged(
+                    [sys.executable, '-B', str(snapshot / 'verify.py')], evidence, timeout)
+            if not result['verification']['success']:
+                result['message'] = '形式検査が失敗したため記録を更新しませんでした。'
+            elif formal_inputs() != inputs:
+                result['message'] = '検査中に入力が変わりました。入力を確定してから再実行してください。'
+            else:
+                with tempfile.TemporaryDirectory(dir=record.parent) as directory:
+                    updated = Path(directory) / record.name
+                    updated.write_text(digest + '\n', encoding='ascii')
+                    updated.replace(record)
+                result.update(success=True, message='全件を検査し、記録を更新しました。')
+    except (OSError, subprocess.SubprocessError) as error:
+        result['message'] = str(error)
+    result['duration_seconds'] = round(time.monotonic() - started, 3)
+    return result
+
+
 def check(run, timeout):
     """Run every automatic gate so a change never depends on choosing the right subset."""
     evidence = ROOT / '.tmp/verification/cli' / run
@@ -437,6 +497,9 @@ def check(run, timeout):
                       'log': str(log), 'tests_ran': ran, 'success': completed.returncode == 0 and ran})
     boundaries = module_boundary_problems(ROOT)
     steps.append({'step': 'module-boundaries', 'problems': boundaries, 'success': not boundaries})
+    formal_evidence = evidence / 'formal'
+    formal_evidence.mkdir()
+    steps.append({'step': 'formal', **formal(formal_evidence, FORMAL_TIMEOUT)})
     for gate in CHECK_GATES:
         gate_run = f'{run}-{gate}'
         completed = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), gate,
@@ -454,18 +517,20 @@ def check(run, timeout):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['check', 'build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
-                                         'package-tests', 'package-list', 'results', 'log',
+                                         'package-tests', 'package-list', 'formal', 'results', 'log',
                                          'cleanup-hosted-defaults'])
     parser.add_argument('--record', type=Path, action='append', default=[])
     parser.add_argument('--run')
     parser.add_argument('--only', action='append', default=[])
     parser.add_argument('--filter')
-    parser.add_argument('--timeout', type=float, default=600)
+    parser.add_argument('--timeout', type=float)
     parser.add_argument('--path', type=Path)
     parser.add_argument('--test-id')
     parser.add_argument('--pattern', default=r'error:|warning:|failed|failure|timed out')
     parser.add_argument('--limit', type=int, default=30)
     ns = parser.parse_args()
+    if ns.timeout is None:
+        ns.timeout = FORMAL_TIMEOUT if ns.action == 'formal' else 600
     if ns.action == 'cleanup-hosted-defaults':
         if not ns.record:
             parser.error('--record must explicitly name each launch ownership JSON')
@@ -503,6 +568,11 @@ def main():
         raise SystemExit(0 if result['success'] else 1)
     evidence = ROOT / '.tmp/verification/cli' / ns.run
     evidence.mkdir(parents=True, exist_ok=False)
+    if ns.action == 'formal':
+        result = formal(evidence, ns.timeout, force=True)
+        save(evidence / 'result.json', result)
+        print(json.dumps(result, indent=2))
+        raise SystemExit(0 if result['success'] else 1)
     if ns.action.startswith('package'):
         command = ['xcrun', 'swift', 'test', '--package-path', str(ROOT / 'Packages/KoechoKit')]
         if ns.action == 'package-list':
