@@ -6,8 +6,6 @@ import Testing
 struct ModifierTapDetectorTests {
   let fnKeyCode = UInt16(63)
 
-  // MARK: - Single Tap (adapted from Bool → TapResult)
-
   @Test func otherModifierKeyDoesNotFire() {
     var detector = ModifierTapDetector()
     detector.targetKeyCode = 55  // Left Command

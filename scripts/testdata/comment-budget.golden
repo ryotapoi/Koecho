@@ -54,7 +54,7 @@
   "Packages/KoechoKit/Sources/KoechoPlatform/SpeechAudioCapture.swift": 2,
   "Packages/KoechoKit/Sources/KoechoPlatform/SpeechModelVerificationCache.swift": 12,
   "Packages/KoechoKit/Sources/KoechoPlatform/TaskTimeout.swift": 1,
-  "Packages/KoechoKit/Tests/KoechoCoreTests/ModifierTapDetectorTests.swift": 3,
+  "Packages/KoechoKit/Tests/KoechoCoreTests/ModifierTapDetectorTests.swift": 2,
   "Packages/KoechoKit/Tests/KoechoCoreTests/ReplacementSettingsTests.swift": 1,
   "Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift": 3,
   "Packages/KoechoKit/Tests/KoechoPlatformTests/AudioDeviceSelectionTests.swift": 1,
