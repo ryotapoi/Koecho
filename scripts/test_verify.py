@@ -559,8 +559,8 @@ class CatalogTests(unittest.TestCase):
                                '    "B" : {\n      "x" : "é"\n    }\n  }\n}')
 
     def test_check_runs_every_gate_and_fails_when_any_one_fails(self):
-        for failing in ('helper-tests', 'debug-id', 'surfaces', 'formal', 'source-rules-compile', 'source-rules-run',
-                        'build', 'package-tests', 'app-tests'):
+        for failing in ('helper-tests', 'debug-id', 'surfaces', 'formal', 'source-rules-python',
+                        'source-rules-compile', 'source-rules-run', 'build', 'package-tests', 'app-tests'):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
                 invoked = []
 
@@ -590,6 +590,7 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(invoked.count('helper-tests'), len(verify.HELPER_TEST_DIRECTORIES))
                 result = json.loads((Path(directory) / '.tmp/verification/cli/all/result.json').read_text())
                 source_rules = next(step for step in result['steps'] if step['step'] == 'source-rules')
+                self.assertEqual(source_rules['python']['success'], failing != 'source-rules-python')
                 self.assertEqual(source_rules['compile']['success'], failing != 'source-rules-compile')
                 if failing == 'source-rules-compile':
                     self.assertNotIn('run', source_rules)

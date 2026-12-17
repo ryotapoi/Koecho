@@ -203,7 +203,9 @@ extension SourceRule {
   }
 }
 
-func checkSourceRules(_ rules: [SourceRule], root: URL) throws -> [String] {
+func checkSourceRules(_ rules: [SourceRule], root: URL, externalFixtureRules: Set<String>) throws
+  -> [String]
+{
   let fixtures = root.appendingPathComponent("scripts/testdata/source-rule-violations")
   let ruleIDs = Set(rules.map(\.id))
   guard ruleIDs.count == rules.count else {
@@ -216,7 +218,10 @@ func checkSourceRules(_ rules: [SourceRule], root: URL) throws -> [String] {
     let fixtureRules = try directories.filter {
       try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
     }
-    let unregistered = Set(fixtureRules.map(\.lastPathComponent)).subtracting(ruleIDs).sorted()
+    let registeredFixtureRules = ruleIDs.union(externalFixtureRules)
+    let unregistered = Set(fixtureRules.map(\.lastPathComponent)).subtracting(
+      registeredFixtureRules
+    ).sorted()
     guard unregistered.isEmpty else {
       throw SourceRuleFailure(
         "Fixture directories without a registered rule: \(unregistered.joined(separator: ", "))")

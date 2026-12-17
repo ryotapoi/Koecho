@@ -10,10 +10,14 @@ import plistlib
 import signal
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from process_listing import ps_output
+
 SCRATCH = ROOT / '.tmp/verify-koecho'
 APP = SCRATCH / 'DerivedData/Build/Products/Debug/Koecho.app'
 EXE = APP / 'Contents/MacOS/Koecho'
@@ -28,9 +32,7 @@ def call(*args):
 
 def processes():
     rows = {}
-    # lstart follows the locale; the C locale gives the five fields parsed here and in adopt.
-    listing = subprocess.check_output(['/bin/ps', '-axo', 'pid=,lstart=,command='], text=True,
-                                      stderr=subprocess.STDOUT, env={**os.environ, 'LC_ALL': 'C'})
+    listing = ps_output('pid=,lstart=,command=', stderr=subprocess.STDOUT)
     for row in listing.splitlines():
         parts = row.split(None, 6)
         if len(parts) == 7 and (parts[6] == str(EXE) or parts[6].startswith(str(EXE) + ' ')):

@@ -1,0 +1,7 @@
+[
+  {
+    "guardID": "direct-ps",
+    "mutation": "disable-direct-ps",
+    "fixture": "DirectPS.py.fixture"
+  }
+]

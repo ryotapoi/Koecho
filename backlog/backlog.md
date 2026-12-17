@@ -57,7 +57,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の R07 の節と SR2。`HistoryStore` の `entries` の変更を `saveAndPublish` と `load` だけに限る規則（2 guard）を入れる。ed08a05^ と 26149e7^ の `HistoryStore.swift` に当てるとミスの行に診断が出て、直した commit の同じ箇所では出ないことを示したら完了とする。書き込みの失敗のテストは既にある。
 
-- [ ] `/bin/ps` の呼び出しを、ロケールを固定する 1 つの helper に限る
+- [x] `/bin/ps` の呼び出しを、ロケールを固定する 1 つの helper に限る
 
   設計の SR4。今の `session.py:32` と `verify.py:29` の 2 か所を helper にまとめ、`session.py:33` の `LC_ALL=C` も helper に寄せてから規則を入れる。59d937b と ea789dc の間の版の 2 ファイルに当てると診断が出ることを示したら完了とする。
 

@@ -17,6 +17,8 @@ import tempfile
 import time
 import uuid
 
+from process_listing import ps_output
+from source_rules.check_python import RULE_ID as PYTHON_SOURCE_RULE
 from surfaces import check_surfaces
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,10 +29,7 @@ def save(path, value):
 
 
 def processes():
-    # The plain C locale makes macOS ps escape non-ASCII command text.
-    rows = subprocess.check_output(
-        ['/bin/ps', '-axo', 'pid=,pgid=,lstart=,command='], encoding='utf-8',
-        env={**os.environ, 'LC_ALL': 'C.UTF-8'})
+    rows = ps_output('pid=,pgid=,lstart=,command=')
     result = {}
     for row in rows.splitlines():
         fields = row.split(None, 7)
@@ -521,6 +520,11 @@ def source_rules(evidence, timeout):
     started = time.monotonic()
     result = {'success': False}
     try:
+        python_evidence = evidence / 'python'
+        python_evidence.mkdir()
+        result['python'] = run_logged(
+            [sys.executable, '-B', str(ROOT / 'scripts/source_rules/check_python.py'), str(ROOT)],
+            python_evidence, timeout)
         swiftc = Path(subprocess.check_output(
             ['xcrun', '--find', 'swiftc'], text=True, timeout=timeout).strip())
         modules = swiftc.parent.parent / 'lib/swift/host'
@@ -536,8 +540,8 @@ def source_rules(evidence, timeout):
         if result['compile']['success']:
             run_evidence = evidence / 'run'
             run_evidence.mkdir()
-            result['run'] = run_logged([str(binary), str(ROOT)], run_evidence, timeout)
-            result['success'] = result['run']['success']
+            result['run'] = run_logged([str(binary), str(ROOT), PYTHON_SOURCE_RULE], run_evidence, timeout)
+            result['success'] = result['python']['success'] and result['run']['success']
     except (OSError, subprocess.SubprocessError) as error:
         result['message'] = str(error)
     result['duration_seconds'] = round(time.monotonic() - started, 3)
