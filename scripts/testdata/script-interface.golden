@@ -1,0 +1,20 @@
+changed parent HOME = "/koecho-test/another-home"
+changed parent KOECHO_PROMPT = "sample prompt"
+changed parent KOECHO_SELECTION = "b"
+changed parent KOECHO_SELECTION_END = "4"
+changed parent KOECHO_SELECTION_START = "3"
+changed parent PATH = "/bin:/usr/bin"
+echo-env.sh KOECHO_PROMPT: sample prompt
+echo-env.sh KOECHO_SELECTION: b
+echo-env.sh KOECHO_SELECTION_END: 4
+echo-env.sh KOECHO_SELECTION_START: 3
+empty parent KOECHO_PROMPT = ""
+empty parent KOECHO_SELECTION = ""
+empty parent KOECHO_SELECTION_END = ""
+empty parent KOECHO_SELECTION_START = ""
+provided HOME = "/koecho-test/home"
+provided KOECHO_PROMPT = "sample prompt"
+provided KOECHO_SELECTION = "b"
+provided KOECHO_SELECTION_END = "4"
+provided KOECHO_SELECTION_START = "3"
+provided PATH = "/usr/bin:/bin"

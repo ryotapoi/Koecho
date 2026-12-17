@@ -1,7 +1,8 @@
 from pathlib import Path
 import shutil
-import subprocess
 import unittest
+
+from surfaces import echo_env
 
 
 class EchoEnvTests(unittest.TestCase):
@@ -36,14 +37,8 @@ class EchoEnvTests(unittest.TestCase):
         for shell in shells:
             for payload in inputs:
                 with self.subTest(shell=shell, payload=payload):
-                    result = subprocess.run(
-                        [shell, str(script)],
-                        input=payload,
-                        env=environment,
-                        capture_output=True,
-                        check=True,
-                    )
+                    output = echo_env(script, environment, payload, shell=shell)
                     self.assertEqual(
-                        result.stdout,
+                        output,
                         b"=== Input (stdin) ===\n" + payload + b"\n\n" + environment_output,
                     )

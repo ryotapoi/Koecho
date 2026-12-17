@@ -17,6 +17,8 @@ import tempfile
 import time
 import uuid
 
+from surfaces import check_surfaces
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -559,6 +561,9 @@ def check(run, timeout):
     boundaries = module_boundary_problems(ROOT)
     steps.append({'step': 'module-boundaries', 'problems': boundaries, 'success': not boundaries})
     steps.append({'step': 'debug-id', **debug_id(ROOT / 'Koecho.xcodeproj/project.pbxproj')})
+    surfaces_evidence = evidence / 'surfaces'
+    surfaces_evidence.mkdir()
+    steps.append({'step': 'surfaces', **check_surfaces(ROOT, surfaces_evidence, timeout)})
     formal_evidence = evidence / 'formal'
     formal_evidence.mkdir()
     steps.append({'step': 'formal', **formal(formal_evidence, FORMAL_TIMEOUT)})
