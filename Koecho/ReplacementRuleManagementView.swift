@@ -183,8 +183,6 @@ enum ReplacementRuleManagementViewLogic {
   }
 }
 
-// MARK: - Previews
-
 #Preview("With Rules") {
   let defaults = UserDefaults(suiteName: "preview-replacementMgmt-withRules")!
   let settings = ReplacementSettings(defaults: defaults)

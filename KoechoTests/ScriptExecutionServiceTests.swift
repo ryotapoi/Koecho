@@ -168,8 +168,6 @@ import Testing
     #expect(engine.startCallCount == 0)
   }
 
-  // MARK: - Prompt flow
-
   @Test func executeWithPromptSetsPromptScript() async {
     let (service, appState, _, _) = makeService(inputText: "hello")
     let script = Script(name: "Test", scriptPath: "cat", requiresPrompt: true)
@@ -208,8 +206,6 @@ import Testing
     #expect(appState.inputText == "make short")
     #expect(appState.volatilePromptText == "")
   }
-
-  // MARK: - Voice insertion point
 
   @Test func executeBuiltinFinalizesVolatileAndSynchronizesTextSelectionAndVoiceInsertion() async {
     let (service, appState, textView, coordinator) = makeService(inputText: "stale")
@@ -337,8 +333,6 @@ import Testing
     #expect(appState.scriptUndoText == nil)
   }
 
-  // MARK: - Concurrent execution guard
-
   @Test func executeSkipsWhenAlreadyRunning() async {
     let (service, appState, _, _) = makeService(inputText: "hello")
     beginTestManualScript(in: appState)
@@ -348,8 +342,6 @@ import Testing
 
     #expect(appState.inputText == "hello")
   }
-
-  // MARK: - Panel visibility guard
 
   @Test func executeSkipsWhenNotVisible() async {
     let (service, appState, _, _) = makeService(
@@ -395,8 +387,6 @@ import Testing
     #expect(appState.promptScript == promptScript)
   }
 
-  // MARK: - runAutoScript
-
   @Test func runAutoScriptPassesEmptySelection() async throws {
     let scriptPath = try makeScript(
       "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
@@ -411,8 +401,6 @@ import Testing
 
     #expect(result == "sel= start= end=")
   }
-
-  // MARK: - cycleAutoRunScript
 
   @Test func cycleAutoRunScriptCycles() {
     let (service, appState, _, _) = makeService()
@@ -450,8 +438,6 @@ import Testing
 
     #expect(appState.settings.script.autoRunScriptId == nil)
   }
-
-  // MARK: - Panel selection context
 
   @Test func executePassesPanelSelection() async throws {
     let scriptPath = try makeScript(
@@ -540,8 +526,6 @@ import Testing
       service.scriptErrorMessage(for: ScriptRunnerError.emptyOutput, script: script)
         == String(localized: "Script '\(script.name)' produced empty output."))
   }
-
-  // MARK: - cancelPrompt
 
   @Test func cancelPromptResetsState() {
     let (service, appState, _, _) = makeService()

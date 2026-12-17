@@ -15,8 +15,6 @@ public struct AudioInputDevice: Identifiable, Equatable, Sendable {
 }
 
 public enum AudioDeviceListing {
-  // MARK: - Public
-
   public static func resolveDeviceID(forUID uid: String) -> AudioDeviceID? {
     var address = AudioObjectPropertyAddress(
       mSelector: kAudioHardwarePropertyDeviceForUID,
@@ -60,8 +58,6 @@ public enum AudioDeviceListing {
     else { return nil }
     return deviceID
   }
-
-  // MARK: - Internal
 
   static func enumerateInputDevices() -> [AudioInputDevice] {
     var address = AudioObjectPropertyAddress(
@@ -113,8 +109,6 @@ public enum AudioDeviceListing {
     }
     return settable.boolValue
   }
-
-  // MARK: - Private
 
   private static func isAggregateDevice(_ deviceID: AudioDeviceID) -> Bool {
     var address = AudioObjectPropertyAddress(

@@ -6,8 +6,6 @@ import Testing
 
 @MainActor
 struct ShortcutKeyPlatformTests {
-  // MARK: - modifiers(from:)
-
   @Test func modifiersFromFlags() {
     let flags: NSEvent.ModifierFlags = [.control, .shift]
     let result = ShortcutKey.modifiers(from: flags)
@@ -24,8 +22,6 @@ struct ShortcutKeyPlatformTests {
     let result = ShortcutKey.modifiers(from: [])
     #expect(result.isEmpty)
   }
-
-  // MARK: - Modifier flags
 
   @Test func modifierFlags() {
     #expect(Modifier.control.flag == .control)

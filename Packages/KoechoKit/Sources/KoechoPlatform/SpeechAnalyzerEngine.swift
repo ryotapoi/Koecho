@@ -187,8 +187,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     delegate?.voiceInput(didUpdateStatus: nil)
   }
 
-  // MARK: - Private
-
   private static func configureAudioInput(
     _ audioEngine: AVAudioEngine, _ deviceUID: String?
   ) throws -> AudioInputConfiguration {

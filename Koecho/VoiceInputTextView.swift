@@ -63,8 +63,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     self.isEditable = isEditable
   }
 
-  // MARK: - TextViewOperating
-
   /// Commits an active IME composition before an operation that may discard it.
   func commitMarkedTextIfNeeded() {
     guard hasMarkedText() else { return }
@@ -144,8 +142,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   func makeFirstResponder(in panel: InputPanel) {
     panel.makeFirstResponder(self)
   }
-
-  // MARK: - Volatile text
 
   /// Set volatile text at the given insertion point (UTF-16 offset).
   /// Replaces any previous volatile text.
@@ -290,8 +286,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     isSuppressingCallbacks = wasSuppressingCallbacks
   }
 
-  // MARK: - Replacement previews
-
   func showReplacementPreviews(_ matches: [ReplacementMatch]) {
     resetCaretReplacementPreview()
     previewMatches = matches
@@ -337,8 +331,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     navigatedCandidate = (string, rules, candidate)
     refreshCaretReplacementPreview()
   }
-
-  // MARK: - Caret replacement preview
 
   private func caretPreviewSnapshot() -> CaretReplacementPreview.Snapshot? {
     guard isEditable, !isHiddenOrHasHiddenAncestor,
@@ -496,8 +488,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     label.draw(with: rect.insetBy(dx: 8, dy: 6), options: [.usesLineFragmentOrigin, .usesFontLeading])
   }
 
-  // MARK: - Underline drawing
-
   override func draw(_ dirtyRect: NSRect) {
     // Keep wantsUpdateLayer false: layer updates bypass this underline drawing path.
     super.draw(dirtyRect)
@@ -546,8 +536,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     }
   }
 
-  // MARK: - Text change callbacks
-
   override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool
   {
     if !isSuppressingCallbacks {
@@ -556,7 +544,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
       guard acceptsEdit?(deletesSpeech ? .deleteSpeech : .edit) != false else { return false }
     }
     resetCaretReplacementPreview()
-    // Finalize volatile text before keyboard input so it becomes confirmed text.
     if let range = volatileRange, !isSuppressingCallbacks {
       if let storage = textStorage, range.location + range.length <= storage.length {
         finalizeVolatileText()
@@ -596,8 +583,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     }
   }
 
-  // MARK: - Cursor movement
-
   override func setSelectedRanges(
     _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool
   ) {
@@ -630,8 +615,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     super.keyDown(with: event)
     if hadNavigationTarget { refreshCaretReplacementPreview() }
   }
-
-  // MARK: - Context menu
 
   override func menu(for event: NSEvent) -> NSMenu? {
     // AppKit may select the clicked word while building its standard menu.

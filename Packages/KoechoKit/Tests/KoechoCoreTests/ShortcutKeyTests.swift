@@ -5,22 +5,16 @@ import Testing
 
 @MainActor
 struct ShortcutKeyTests {
-  // MARK: - displayName
-
   @Test func displayNameAllModifiers() {
     let shortcut = ShortcutKey(modifiers: [.command, .shift, .option, .control], character: "a")!
     #expect(shortcut.displayName == "⌃⌥⇧⌘A")
   }
-
-  // MARK: - Character normalization
 
   @Test func characterNormalizedToLowercase() {
     let shortcut = ShortcutKey(modifiers: [.command], character: "C")!
     #expect(shortcut.character == "c")
     #expect(shortcut.displayName == "⌘C")
   }
-
-  // MARK: - Optional persistence data
 
   @Test func optionalPersistenceDataRoundTrip() throws {
     let original = ShortcutKey(modifiers: [.command, .shift], character: "c")!

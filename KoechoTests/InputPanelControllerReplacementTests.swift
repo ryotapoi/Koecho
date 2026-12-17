@@ -6,8 +6,6 @@ import Testing
 
 @testable import Koecho
 
-// MARK: - Replacement Rules on Confirm
-
 extension InputPanelControllerTests {
   @Test(arguments: [true, false])
   func confirmHonorsAutoReplacement(isAutomatic: Bool) async {
@@ -87,8 +85,6 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedTexts == ["hello world"])
     #expect(ctx.historyStore.entries.map(\.text) == ["hello world"])
   }
-
-  // MARK: - Replacement shortcuts
 
   @Test(arguments: [false, true])
   func replacementShortcutsKeepTheBodyIntactWhilePromptIsOpen(replaceAll: Bool) async throws {
@@ -373,8 +369,6 @@ extension InputPanelControllerTests {
     await ctx.controller.shortcutScriptTask?.value
     #expect(ctx.appState.inputText == "script output")
   }
-
-  // MARK: - Auto Replacement
 
   @Test func autoReplacementDisabledDoesNotTrigger() {
     let ctx = makeController()

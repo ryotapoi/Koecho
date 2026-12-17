@@ -90,8 +90,6 @@ struct ModifierTapDetectorTests {
     #expect(detector.expireDoubleTapWindow() == .singleTap)
   }
 
-  // MARK: - Double Tap
-
   @Test func doubleTapDetected() {
     var detector = ModifierTapDetector()
 

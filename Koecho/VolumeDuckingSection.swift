@@ -34,8 +34,6 @@ struct VolumeDuckingSection: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Enabled") {
   let defaults = UserDefaults(suiteName: "preview-ducking-enabled")!
   let settings = VolumeDuckingSettings(defaults: defaults)

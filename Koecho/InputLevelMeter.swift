@@ -60,8 +60,6 @@ enum InputLevelMeterLevelColor: Equatable {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Active") {
   InputLevelMeter(level: 0.6)
     .frame(width: 200, height: 20)

@@ -93,8 +93,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Default") {
   let defaults = UserDefaults(suiteName: "preview-settings-default")!
   let settings = KoechoCore.Settings(defaults: defaults)

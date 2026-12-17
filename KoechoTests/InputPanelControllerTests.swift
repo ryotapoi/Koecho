@@ -17,8 +17,6 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct InputPanelControllerTests {
-  // MARK: - Show / Cancel lifecycle
-
   @Test func swiftUIRefreshPreservesActiveJapaneseComposition() throws {
     var editorUpdates = 0
     var editorTextView: VoiceInputTextView?
@@ -227,8 +225,6 @@ struct InputPanelControllerTests {
     #expect(ctx.controller.panel.isVisible)
   }
 
-  // MARK: - Language switching
-
   @Test(arguments: [false, true])
   func escapeDuringLanguageSwitchDiscardsLateStop(reopen: Bool) async throws {
     var engines: [MockVoiceInputEngine] = []
@@ -346,8 +342,6 @@ struct InputPanelControllerTests {
     #expect(locales.last == "en-US")
   }
 
-  // MARK: - Selected Text as Initial Input
-
   @Test func showPanelWithSelectedTextSetsInputText() async throws {
     let mockReader = MockSelectedTextReader()
     mockReader.resultToReturn = SelectedTextResult(text: "selected text")
@@ -375,8 +369,6 @@ struct InputPanelControllerTests {
     #expect(ctx.appState.isInputPanelVisible == false)
   }
 
-  // MARK: - Volume Ducking
-
   @Test func cancelCallsRestore() {
     let ducker = MockVolumeDucker()
     let ctx = makeController(ducker: ducker)
@@ -393,8 +385,6 @@ struct InputPanelControllerTests {
     ctx.controller.showPanel()
     #expect(ducker.duckCallCount == 1)
   }
-
-  // MARK: - Voice Input Off Mode
 
   @Test(arguments: [true, false])
   func recognitionSettingsChangeTheOpenPanel(fromSettings: Bool) async throws {

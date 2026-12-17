@@ -5,8 +5,6 @@ import Testing
 
 @MainActor
 struct ReplacementRuleTests {
-  // MARK: - Plain text search
-
   @Test func plainTextReplacement() {
     let rules = [
       ReplacementRule(pattern: "えーと", replacement: "")
@@ -30,8 +28,6 @@ struct ReplacementRuleTests {
     let result = applyReplacementRules(rules, to: "the other the")
     #expect(result == "X oXr X")
   }
-
-  // MARK: - Regex mode
 
   @Test func regexBasicReplacement() {
     let rules = [
@@ -57,8 +53,6 @@ struct ReplacementRuleTests {
     #expect(result == "hello")
   }
 
-  // MARK: - Plain text with regex metacharacters
-
   @Test func plainTextEscapesMetacharacters() {
     let rules = [
       ReplacementRule(pattern: "$100", replacement: "100 dollars")
@@ -75,8 +69,6 @@ struct ReplacementRuleTests {
     #expect(result == "The $100 is here")
   }
 
-  // MARK: - Multiple rules
-
   @Test func multipleRulesAppliedInOrder() {
     let rules = [
       ReplacementRule(pattern: "A", replacement: "B"),
@@ -85,8 +77,6 @@ struct ReplacementRuleTests {
     let result = applyReplacementRules(rules, to: "A")
     #expect(result == "C")
   }
-
-  // MARK: - Regex mode ignores matchesWholeWord
 
   @Test func regexModeIgnoresMatchesWholeWord() {
     let rules = [
@@ -100,8 +90,6 @@ struct ReplacementRuleTests {
     let result = applyReplacementRules(rules, to: "the other the")
     #expect(result == "X oXr X")
   }
-
-  // MARK: - findReplacementMatches
 
   @Test func findMatchesSingleRuleMultipleMatches() {
     let rules = [ReplacementRule(pattern: "えーと", replacement: "")]
@@ -302,8 +290,6 @@ struct ReplacementRuleTests {
       matches[0] == ReplacementMatch(range: NSRange(location: 4, length: 5), replacement: "$100"))
   }
 
-  // MARK: - validate
-
   @Test func validateRegexEmptyPatternReturnsNil() {
     let rule = ReplacementRule(pattern: "", usesRegularExpression: true)
     #expect(rule.validate() == nil)
@@ -323,8 +309,6 @@ struct ReplacementRuleTests {
     let rule = ReplacementRule(pattern: "[invalid")
     #expect(rule.validate() == nil)
   }
-
-  // MARK: - Codable
 
   @Test func decodeLegacySinglePatternFormatFails() {
     let json = """
@@ -397,8 +381,6 @@ struct ReplacementRuleTests {
     #expect(rule.patternTexts == [""])
   }
 
-  // MARK: - pattern computed property
-
   @Test func patternComputedPropertySetUpdatesFirst() {
     var rule = ReplacementRule(patterns: ["a", "b"], replacement: "c")
     let firstPatternID = rule.patterns[0].id
@@ -407,14 +389,10 @@ struct ReplacementRuleTests {
     #expect(rule.patterns[0].id == firstPatternID)
   }
 
-  // MARK: - empty array prevention
-
   @Test func initWithEmptyPatternsArrayFallsBack() {
     let rule = ReplacementRule(patterns: [], replacement: "x")
     #expect(rule.patternTexts == [""])
   }
-
-  // MARK: - stable pattern identity
 
   @Test func replacementPatternIDsAreUniquePerElement() {
     let rule = ReplacementRule(patterns: ["same", "same"], replacement: "x")
@@ -429,14 +407,10 @@ struct ReplacementRuleTests {
     #expect(lhs.patterns.map(\.id) != rhs.patterns.map(\.id))
   }
 
-  // MARK: - displayName with all-empty patterns
-
   @Test func displayNameAllEmptyPatterns() {
     let rule = ReplacementRule(patterns: ["", ""], replacement: "x")
     #expect(rule.displayName == nil)
   }
-
-  // MARK: - Multiple patterns (plain text mode)
 
   @Test func multiplePatternsBasicReplacement() {
     let rules = [
@@ -500,8 +474,6 @@ struct ReplacementRuleTests {
     #expect(result == "abc N ignored")
   }
 
-  // MARK: - findReplacementMatches with multiple patterns
-
   @Test func findMatchesMultiplePatterns() {
     let rules = [
       ReplacementRule(patterns: ["GitHブ", "ギットHub"], replacement: "GitHub")
@@ -511,8 +483,6 @@ struct ReplacementRuleTests {
     #expect(matches[0].replacement == "GitHub")
     #expect(matches[1].replacement == "GitHub")
   }
-
-  // MARK: - displayName with multiple non-empty patterns
 
   @Test func displayNameMultiplePatterns() {
     let rule = ReplacementRule(

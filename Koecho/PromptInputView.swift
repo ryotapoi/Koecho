@@ -92,8 +92,6 @@ struct PromptInputView: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Empty") {
   struct Wrapper: View {
     @FocusState var isFocused: Bool

@@ -113,8 +113,6 @@ struct MenuBarContent: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Default") {
   let defaults = UserDefaults(suiteName: "preview-menuBar-default")!
   let settings = KoechoCore.Settings(defaults: defaults)

@@ -84,8 +84,6 @@ struct AddReplacementRuleView: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Default") {
   AddReplacementRuleView(
     pattern: "えーと",

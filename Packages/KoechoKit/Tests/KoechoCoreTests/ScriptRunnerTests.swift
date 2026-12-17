@@ -15,8 +15,6 @@ nonisolated struct ScriptRunnerTests {
     return path
   }
 
-  // MARK: - Success
-
   @Test func trimsWhitespace() async throws {
     let path = try makeScript("echo '  trimmed  '")
     defer { try? FileManager.default.removeItem(atPath: path) }
@@ -171,8 +169,6 @@ nonisolated struct ScriptRunnerTests {
     }
   }
 
-  // MARK: - Environment Variables
-
   @Test func passesKoechoEnvironmentVariables() async throws {
     let path = try makeScript(
       "echo \"$KOECHO_SELECTION|$KOECHO_SELECTION_START|$KOECHO_SELECTION_END|$KOECHO_PROMPT\""
@@ -233,8 +229,6 @@ nonisolated struct ScriptRunnerTests {
     #expect(childEnvironment["HOME"] == "/koecho-test/home")
   }
 
-  // MARK: - Errors
-
   @Test func scriptNotFound() async throws {
     let runner = ScriptRunner()
 
@@ -291,8 +285,6 @@ nonisolated struct ScriptRunnerTests {
       try await runner.run(scriptPath: path, input: "")
     }
   }
-
-  // MARK: - Cancellation
 
   @Test func cancellationBeforeLaunchDoesNotRunCommand() async throws {
     let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -424,8 +416,6 @@ nonisolated struct ScriptRunnerTests {
     }
   }
 
-  // MARK: - Timeout
-
   @Test(arguments: [
     "sleep 2 & printf done",
     "sleep 2 >&2 & printf done; while :; do :; done",
@@ -452,8 +442,6 @@ nonisolated struct ScriptRunnerTests {
       try await runner.run(scriptPath: path, input: "")
     }
   }
-
-  // MARK: - Edge Cases
 
   @Test func multilineInput() async throws {
     let path = try makeScript("cat")

@@ -23,8 +23,6 @@ public final class AudioDeviceManager {
   @ObservationIgnored private let configureVolumeMonitoring:
     (AudioDeviceManager, AudioDeviceID) -> Void
 
-  // MARK: - Private state
-
   private var monitoringState = AudioDeviceSelection.MonitoringState()
   private var monitoredDeviceID: AudioDeviceID {
     monitoringState.target?.deviceID ?? kAudioObjectUnknown
@@ -38,8 +36,6 @@ public final class AudioDeviceManager {
     kAudioObjectUnknown
   @ObservationIgnored private var volumeListenerElement: AudioObjectPropertyElement =
     kAudioObjectPropertyElementMain
-
-  // MARK: - Init / Deinit
 
   public convenience init() {
     self.init(
@@ -96,8 +92,6 @@ public final class AudioDeviceManager {
     }
     removeVolumeListener()
   }
-
-  // MARK: - Public API
 
   public func refreshDevices() {
     inputDevices = enumerateDevices()
@@ -185,8 +179,6 @@ public final class AudioDeviceManager {
     }
   }
 
-  // MARK: - Volume monitoring
-
   private func setupVolumeMonitoring(for deviceID: AudioDeviceID) {
     removeVolumeListener()
 
@@ -220,8 +212,6 @@ public final class AudioDeviceManager {
     }
     return volume
   }
-
-  // MARK: - CoreAudio listeners
 
   private func installDeviceListListener() {
     var address = AudioObjectPropertyAddress(

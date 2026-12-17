@@ -25,8 +25,6 @@ struct AutoRunScriptMenuContent: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("With Scripts") {
   let defaults = UserDefaults(suiteName: "preview-autoRun-withScripts")!
   let settings = ScriptSettings(defaults: defaults)

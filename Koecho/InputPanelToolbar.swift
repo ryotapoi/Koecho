@@ -258,8 +258,6 @@ extension HotkeyConfig {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Voice button widths") {
   let defaults = UserDefaults(suiteName: "preview-toolbar-voice-widths")!
   let scriptSettings = ScriptSettings(defaults: defaults)

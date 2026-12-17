@@ -7,8 +7,6 @@ import Testing
 
 @testable import Koecho
 
-// MARK: - confirm
-
 extension InputPanelControllerTests {
   enum SpeechBeforeEmptyFinal: CaseIterable {
     case untouched, incorporated, edited, deleted, noFinal
@@ -1978,8 +1976,6 @@ extension InputPanelControllerTests {
 
     #expect(paster.restoreClipboardCallCount == 1)
   }
-
-  // MARK: - History
 
   @Test func confirmDoesNotRecordWhenDisabled() async {
     let paster = MockPaster()

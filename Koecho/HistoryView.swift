@@ -155,8 +155,6 @@ enum HistoryViewLogic {
   }
 }
 
-// MARK: - Previews
-
 #Preview("With Entries") {
   let dir = FileManager.default.temporaryDirectory
     .appendingPathComponent("preview-history-withEntries")

@@ -114,8 +114,6 @@ final class InputPanelController {
     )
   }
 
-  // MARK: - Panel lifecycle
-
   func showPanel() {
     switch appState.inputPanel {
     case .pasting:
@@ -330,8 +328,6 @@ final class InputPanelController {
     await changeRecognition(.enabled(!appState.settings.voiceInput.isVoiceInputEnabled))
   }
 
-  // MARK: - Text editing
-
   func handleTextChanged(_ text: String) {
     guard appState.advanceInputPanel(.discardRestoredInput(ifChangedTo: nil)) != nil else { return }
     if let textView, !textView.hasMarkedText() {
@@ -353,8 +349,6 @@ final class InputPanelController {
   func undoLastScript() {
     scriptService.undoLastScript()
   }
-
-  // MARK: - Private
 
   private func configureContentView() {
     let hostingView = NSHostingView(

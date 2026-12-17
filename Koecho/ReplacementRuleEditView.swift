@@ -37,8 +37,6 @@ struct ReplacementRuleEditView: View {
     .frame(maxHeight: .infinity, alignment: .top)
   }
 
-  // MARK: - Regex mode: single pattern
-
   private var regexPatternSection: some View {
     Group {
       TextField("Pattern", text: $rule.pattern)
@@ -49,8 +47,6 @@ struct ReplacementRuleEditView: View {
       }
     }
   }
-
-  // MARK: - Plain text mode: multiple patterns
 
   @ViewBuilder
   private var plainPatternSection: some View {
@@ -82,8 +78,6 @@ struct ReplacementRuleEditView: View {
     }
   }
 }
-
-// MARK: - Previews
 
 #Preview("Plain Text") {
   @Previewable @State var rule = ReplacementRule(

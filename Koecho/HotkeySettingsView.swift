@@ -72,8 +72,6 @@ struct HotkeySettingsView: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Default") {
   let defaults = UserDefaults(suiteName: "preview-hotkey-default")!
   let settings = KoechoCore.Settings(defaults: defaults)

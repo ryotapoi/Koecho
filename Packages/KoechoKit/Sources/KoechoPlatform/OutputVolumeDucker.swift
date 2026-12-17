@@ -73,8 +73,6 @@ public final class OutputVolumeDucker: VolumeDucking {
     restore()
   }
 
-  // MARK: - Public API
-
   public func duck() {
     guard settings.isVolumeDuckingEnabled, !isDucked else { return }
 
@@ -90,8 +88,6 @@ public final class OutputVolumeDucker: VolumeDucking {
     removeOutputDeviceListener()
     isDucked = false
   }
-
-  // MARK: - Device change handling
 
   func handleOutputDeviceChanged() {
     guard isDucked else { return }
@@ -147,8 +143,6 @@ public final class OutputVolumeDucker: VolumeDucking {
     }
     savedVolumes.removeAll()
   }
-
-  // MARK: - CoreAudio helpers
 
   private func defaultOutputDeviceID() -> AudioDeviceID? {
     if let coreAudio {
@@ -258,8 +252,6 @@ public final class OutputVolumeDucker: VolumeDucking {
       UInt32(MemoryLayout<Float32>.size), &value
     )
   }
-
-  // MARK: - Listener management
 
   private func installOutputDeviceListener() {
     guard defaultOutputDeviceListener == nil else { return }

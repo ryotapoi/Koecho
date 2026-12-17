@@ -176,8 +176,6 @@ private struct ScriptListProtectionNotice: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("With Scripts") {
   let defaults = UserDefaults(suiteName: "preview-scriptMgmt-withScripts")!
   let settings = ScriptSettings(defaults: defaults)

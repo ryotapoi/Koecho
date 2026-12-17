@@ -285,8 +285,6 @@ struct ScriptSettingsTests {
     #expect(reloaded.scriptTimeout == 45)
   }
 
-  // MARK: - CRUD Methods
-
   @Test func allowsBuiltinFeatureConfigurationsAndCustomNameCollisions() {
     let settings = makeEmptySettings()
     let twoSpaces = Script(
@@ -475,8 +473,6 @@ struct ScriptSettingsTests {
     #expect(reloaded.scripts.isEmpty)
   }
 
-  // MARK: - Auto-Run Script
-
   @Test func requiringPromptClearsAutoRunSelectionUntilReselected() throws {
     let suite = "test-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -578,8 +574,6 @@ struct ScriptSettingsTests {
     settings.addScript(script)
     #expect(settings.autoRunScript == nil)
   }
-
-  // MARK: - Eligible Auto-Run Scripts
 
   @Test func eligibleAutoRunScriptsFiltersMixed() {
     let settings = makeEmptySettings()

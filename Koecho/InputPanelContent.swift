@@ -204,8 +204,6 @@ struct InputPanelContent: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("With Text") {
   let defaults = UserDefaults(suiteName: "preview-panel-withText")!
   let settings = KoechoCore.Settings(defaults: defaults)

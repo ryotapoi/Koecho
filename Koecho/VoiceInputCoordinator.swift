@@ -88,8 +88,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     self.engine.delegate = self
   }
 
-  // MARK: - Engine lifecycle
-
   func startEngine() {
     guard appState.inputPanel.isEditing, appState.settings.voiceInput.isVoiceInputEnabled else { return }
     engine.start()
@@ -170,8 +168,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     moveVoiceInsertionPoint(toEndOf: appState.inputText)
   }
 
-  // MARK: - Voice insertion point
-
   /// Move the voice insertion point, keeping it within the bounds of `text`.
   func moveVoiceInsertionPoint(to point: Int, in text: String) {
     voiceInsertionPoint = max(0, min(point, (text as NSString).length))
@@ -231,8 +227,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     if appState.isInputPanelVisible { appState.setInputText(textView.finalizedString) }
   }
 
-  // MARK: - Text editing hooks
-
   func handleCursorMoved(_ position: Int, didMove: Bool = true) {
     voiceInsertionPoint = position
     if let textView, textView.volatileRange != nil {
@@ -266,8 +260,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     recognition.transition(.protectPreview(sessionID))
     restartTranscriberTask?.cancel()
   }
-
-  // MARK: - VoiceInputDelegate
 
   func voiceInput(didFinalize text: String) {
     switch appState.advanceInputPanel(.deliverSpeech) {
@@ -386,8 +378,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     }
   }
 
-  // MARK: - Display message conversion
-
   private func displayMessage(for error: VoiceInputEngineError) -> String {
     switch error {
     case .microphoneAccessDenied:
@@ -419,8 +409,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       String(localized: "Downloading speech model...")
     }
   }
-
-  // MARK: - Private helpers
 
   private func regenerateEngine() {
     recognition = VoiceSessionState()

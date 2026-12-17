@@ -236,8 +236,6 @@ private struct ScriptIconGroup: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Filled") {
   @Previewable @State var script = Script(
     name: "Format Text",

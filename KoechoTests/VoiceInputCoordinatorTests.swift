@@ -87,8 +87,6 @@ import Testing
     #expect(appState.voiceInputNotice == nil)
   }
 
-  // MARK: - Engine lifecycle
-
   @Test func finalizedVoiceEditInvalidatesScriptUndo() {
     let (coordinator, appState, _, _) = makeCoordinator(inputText: "after")
     coordinator.moveVoiceInsertionPoint(toEndOf: "after")
@@ -146,8 +144,6 @@ import Testing
     #expect(mockEngine.cancelCallCount == 1)
   }
 
-  // MARK: - prepareForShow
-
   @Test func prepareForShowResetsState() {
     let (coordinator, appState, view, _) = makeCoordinator(inputText: "hello")
     coordinator.handleCursorMoved(3)
@@ -162,8 +158,6 @@ import Testing
     #expect(view.setVolatileTextCalls.count == 1)
   }
 
-  // MARK: - switchEngine
-
   @Test func switchEngineSyncsAppStateInputText() async {
     let (coordinator, appState, mockTV, _) = makeCoordinator(inputText: "hello")
     appState.advanceInputPanel(.openWithHotkey(UUID()))
@@ -175,8 +169,6 @@ import Testing
     #expect(appState.inputText == "hello world")
     #expect(coordinator.voiceInsertionPoint == 11)
   }
-
-  // MARK: - disableEngine
 
   @Test func reenabledSessionSurvivesPreviousDisableCompletion() async {
     let suiteName = "test-\(UUID().uuidString)"
@@ -270,8 +262,6 @@ import Testing
     #expect(engine.restartTranscriberCallCount == 2)
   }
 
-  // MARK: - resetState
-
   @Test func resetStateClearsLocalFinalization() {
     let (coordinator, _, view, _) = makeCoordinator()
     coordinator.recordLocalFinalization()
@@ -282,8 +272,6 @@ import Testing
     coordinator.voiceInput(didUpdateVolatile: "fresh")
     #expect(view.setVolatileTextCalls.count == 1)
   }
-
-  // MARK: - VoiceInputDelegate: didFinalize
 
   @Test func didFinalizeInsertsText() {
     let (coordinator, appState, mockTV, _) = makeCoordinator(inputText: "")
@@ -372,8 +360,6 @@ import Testing
     #expect(appState.inputText == "そうですそうです")
   }
 
-  // MARK: - VoiceInputDelegate: didUpdateVolatile
-
   @Test func visibleVolatileVoiceTextInvalidatesScriptUndoBeforeFinalization() {
     let (coordinator, appState, _, _) = makeCoordinator(inputText: "after")
     let textView = VoiceInputTextView()
@@ -390,8 +376,6 @@ import Testing
     #expect(appState.scriptUndoText == nil)
   }
 
-  // MARK: - handleCursorMoved
-
   @Test func handleCursorMovedFinalizesVolatile() {
     let (coordinator, _, mockTV, _) = makeCoordinator(inputText: "hello")
     mockTV.volatileRange = NSRange(location: 5, length: 6)
@@ -404,8 +388,6 @@ import Testing
     #expect(mockTV.finalizeVolatileTextCallCount == 1)
 
   }
-
-  // MARK: - Volatile updates around a transcriber restart
 
   @Test func handleCursorMovedThenVolatileIsSuppressed() {
     let (coordinator, _, mockTV, _) = makeCoordinator(inputText: "hello")

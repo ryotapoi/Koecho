@@ -34,8 +34,6 @@ struct GeneralSettingsView: View {
   }
 }
 
-// MARK: - Previews
-
 #Preview("Default") {
   let defaults = UserDefaults(suiteName: "preview-general-default")!
   let settings = KoechoCore.Settings(defaults: defaults)

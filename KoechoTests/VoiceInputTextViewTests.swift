@@ -223,8 +223,6 @@ struct VoiceInputTextViewTests {
     return receivedPattern
   }
 
-  // MARK: - Volatile text tests
-
   @Test func setVolatileTextInsertsAtPosition() {
     let textView = makeTextView()
     textView.string = "hello"
@@ -335,8 +333,6 @@ struct VoiceInputTextViewTests {
     #expect(textView.volatileRange == NSRange(location: 6, length: 10))
   }
 
-  // MARK: - Finalized text insertion
-
   @Test func insertFinalizedTextInsertsAtClampedPositionWithoutCallbacks() {
     let textView = makeTextView()
     textView.string = "hi"
@@ -369,8 +365,6 @@ struct VoiceInputTextViewTests {
     #expect(insertedText == "o world")
     #expect(textView.string == "helloo world")
   }
-
-  // MARK: - Edge case tests
 
   @Test func shouldChangeTextFinalizesVolatile() {
     let textView = makeTextView()

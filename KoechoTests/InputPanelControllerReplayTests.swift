@@ -131,8 +131,6 @@ extension InputPanelControllerTests {
     #expect(view.string.isEmpty)
   }
 
-  // MARK: - Speech after local finalization
-
   @Test func completedMouseSelectionFinalizesVolatileAndMovesFollowingSpeech() async throws {
     let engine = MockRestartableVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })

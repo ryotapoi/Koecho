@@ -50,8 +50,6 @@ struct VoiceInputSection: View {
   }
 }
 
-// MARK: - SpeechAnalyzerLanguageSection
-
 private struct SpeechAnalyzerLanguageSection: View {
   @Binding var selection: String
   let isSelectionDisabled: Bool
@@ -163,8 +161,6 @@ func updateSpeechAnalyzerSelection(
   selection.wrappedValue = corrected
 }
 
-// MARK: - LanguageManagementSheet
-
 private struct LanguageManagementSheet: View {
   private enum LanguageOperation: Equatable {
     case downloading
@@ -250,8 +246,6 @@ private struct LanguageManagementSheet: View {
   }
 }
 
-// MARK: - AudioInputDeviceSection
-
 private struct AudioInputDeviceSection: View {
   @Binding var deviceUID: String?
   @Binding var deviceName: String?
@@ -323,8 +317,6 @@ private struct AudioInputDeviceSection: View {
       .onDisappear { deviceManager.stopMonitoring() }
   }
 }
-
-// MARK: - Previews
 
 #Preview("Enabled") {
   let defaults = UserDefaults(suiteName: "preview-voiceInput-enabled")!

@@ -47,7 +47,6 @@ public struct ModifierTapDetector: Sendable {
         // Duplicate press (e.g. global + local monitor both fire) — ignore
         return .none
       }
-      // Released
       let elapsed = now - pressTime
       if elapsed < maxHoldDuration {
         state = .waitingForSecondTap(firstTapTime: now)
@@ -62,11 +61,9 @@ public struct ModifierTapDetector: Sendable {
         // Delayed release from global/local monitor overlap — ignore
         return .none
       }
-      // Second press
       if now - firstTapTime <= doubleTapInterval {
         state = .waitingForSecondRelease(pressTime: now)
       } else {
-        // Too slow — start a new single tap attempt
         state = .waitingForRelease(pressTime: now)
       }
       return .none
@@ -76,13 +73,11 @@ public struct ModifierTapDetector: Sendable {
         // Duplicate press (global + local) — ignore
         return .none
       }
-      // Released
       let elapsed = now - pressTime
       if elapsed < maxHoldDuration {
         state = .idle
         return .doubleTap
       } else {
-        // Held too long — double tap failed
         state = .idle
         return .none
       }

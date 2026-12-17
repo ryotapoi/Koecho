@@ -6,8 +6,6 @@ import Testing
 
 @testable import Koecho
 
-// MARK: - Script controller connections
-
 extension InputPanelControllerTests {
   @Test(arguments: [false, true])
   func cancelEntirePanelClosesWithoutRunningAutoScriptOrPasting(promptIsOpen: Bool) async throws {
@@ -584,8 +582,6 @@ extension InputPanelControllerTests {
     #expect(view.string == ctx.appState.inputText)
   }
 
-  // MARK: - Script shortcuts
-
   @Test func cmdShiftShortcutExecutesScript() async throws {
     let scriptPath = try makeScript("echo 'cmd-shift output'")
     let cmdShiftC = ShortcutKey(modifiers: [.command, .shift], character: "c")!
@@ -647,8 +643,6 @@ extension InputPanelControllerTests {
     #expect(handled == false)
     #expect(ctx.appState.inputText == "original")
   }
-
-  // MARK: - Auto-Run Script
 
   enum ConfirmedSpeech: CaseIterable {
     case displayed, unseen, locallyFinalized, locallyFinalizedWithUnicodeReplacement

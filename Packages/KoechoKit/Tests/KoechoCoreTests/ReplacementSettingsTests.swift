@@ -424,8 +424,6 @@ struct ReplacementSettingsTests {
     #expect(reloaded.isAutoReplacementEnabled == enabled)
   }
 
-  // MARK: - Legacy format rejection
-
   @Test func doesNotMigrateLegacyFormatToPatterns() throws {
     let defaults = makeDefaults()
     let legacyJSON = """

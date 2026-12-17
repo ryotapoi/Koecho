@@ -49,8 +49,6 @@ import Testing
     #expect(appState.inputText == "a a")
   }
 
-  // MARK: - applyOrPreview
-
   @Test func applyOrPreviewTransformsText() {
     let (service, appState, mockTV, _) = makeService(inputText: "えーと天気")
     appState.settings.replacement.addReplacementRule(
@@ -85,7 +83,6 @@ import Testing
 
     service.applyOrPreview()
 
-    // "えーと" (3 chars) removed before insertion point, so 5 - 3 = 2
     #expect(coordinator.voiceInsertionPoint == 2)
   }
 
@@ -138,8 +135,6 @@ import Testing
     #expect(mockTV.replaceTextSelectingCalls.isEmpty)
   }
 
-  // MARK: - applyRules(to:)
-
   @Test func applyRulesTransformsWithoutTouchingVoiceInsertionPoint() {
     let (service, appState, _, coordinator) = makeService(inputText: "えーと天気")
     coordinator.handleCursorMoved(5)
@@ -150,7 +145,7 @@ import Testing
     let result = service.applyRules(to: "えーと天気")
 
     #expect(result == "天気")
-    #expect(coordinator.voiceInsertionPoint == 5)  // unchanged
+    #expect(coordinator.voiceInsertionPoint == 5)
   }
 
   @Test func applyOrPreviewSuppressesWhenVolatilePresent() {
@@ -163,7 +158,7 @@ import Testing
     service.applyOrPreview()
 
     #expect(mockTV.clearReplacementPreviewsCallCount == 1)
-    #expect(appState.inputText == "hello")  // no replacement applied
+    #expect(appState.inputText == "hello")
   }
 
   @Test func applyOrPreviewShowsPreviewWhenMarkedText() {
@@ -293,8 +288,6 @@ import Testing
     #expect(coordinator.voiceInsertionPoint == 1)
     #expect(textView.replaceTextSelectingCalls.isEmpty)
   }
-
-  // MARK: - addRule
 
   @Test func addingRuleFromPanelKeepsDraftOpenWhileSavedRulesAreProtected() {
     let suite = "test-\(UUID().uuidString)"

@@ -101,8 +101,6 @@ public struct ReplacementRule: Identifiable, Equatable, Sendable {
   }
 }
 
-// MARK: - Codable
-
 extension ReplacementRule: Codable {
   private enum CodingKeys: String, CodingKey {
     case id, patterns, replacement, usesRegularExpression, matchesWholeWord

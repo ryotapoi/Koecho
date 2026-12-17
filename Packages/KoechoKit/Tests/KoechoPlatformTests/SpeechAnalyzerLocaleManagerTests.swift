@@ -368,8 +368,6 @@ struct SpeechAnalyzerLocaleManagerTests {
     #expect(manager.nextSelection(currentSelection: "en-US", items: []) == nil)
   }
 
-  // MARK: - correctSelection
-
   @Test func correctSelectionWhenSelectionInAll() {
     let manager = SpeechAnalyzerLocaleManager()
     let items = [

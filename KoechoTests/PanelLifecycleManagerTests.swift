@@ -30,8 +30,6 @@ import Testing
     return (manager, appState, reader, ducker, panel)
   }
 
-  // MARK: - show
-
   @Test func showReadsSelectedText() {
     let result = SelectedTextResult(text: "hello")
     let (manager, appState, _, _, _) = makeManager(selectedTextResult: result)
@@ -74,8 +72,6 @@ import Testing
 
     #expect(appState.errorMessage == nil)
   }
-
-  // MARK: - clearState
 
   @Test func clearStateResetsPanelContentAndStatus() {
     let (manager, appState, _, _, _) = makeManager()

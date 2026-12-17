@@ -3,7 +3,6 @@
 
 FILE_PATH=$(jq -r '.tool_input.file_path' < /dev/stdin)
 
-# Swift files only
 if [[ "$FILE_PATH" != *.swift ]]; then
   exit 0
 fi
