@@ -6,6 +6,7 @@ struct SourceRule {
   enum Target: CustomStringConvertible {
     case path(String)
     case name(String, paths: [String])
+    case swiftFiles(in: [String])
 
     var description: String {
       switch self {
@@ -13,19 +14,26 @@ struct SourceRule {
         "path \(path)"
       case .name(let name, let paths):
         "name \(name) in \(paths.joined(separator: ", "))"
+      case .swiftFiles(let directories):
+        "Swift files in \(directories.joined(separator: ", "))"
       }
     }
 
-    var paths: [String] {
+    func paths(in root: URL) throws -> [String] {
+      let fileManager = FileManager.default
       switch self {
-      case .path(let path): [path]
-      case .name(_, let paths): paths
+      case .path(let path):
+        return fileManager.fileExists(atPath: root.appendingPathComponent(path).path) ? [path] : []
+      case .name(_, let paths):
+        return paths.filter { fileManager.fileExists(atPath: root.appendingPathComponent($0).path) }
+      case .swiftFiles(let directories):
+        return try directories.flatMap { try swiftPaths(below: $0, in: root) }.sorted()
       }
     }
 
     func matches(in tree: SourceFileSyntax) -> [Syntax] {
       switch self {
-      case .path:
+      case .path, .swiftFiles:
         [Syntax(tree)]
       case .name(let name, _):
         NamedDeclarations(name: name).find(in: tree)
@@ -41,7 +49,25 @@ struct SourceRule {
 struct SourceGuard {
   let id: String
   let message: String
-  let violations: (Syntax) -> [Syntax]
+  let violations: (_ tree: Syntax, _ relativePath: String) -> [Syntax]
+}
+
+private func swiftPaths(below path: String, in root: URL) throws -> [String] {
+  let directory = root.appendingPathComponent(path)
+  var isDirectory: ObjCBool = false
+  guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+    isDirectory.boolValue
+  else { return [] }
+  let entries = try FileManager.default.contentsOfDirectory(
+    at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey])
+  return try entries.flatMap { entry -> [String] in
+    let relativePath = "\(path)/\(entry.lastPathComponent)"
+    let properties = try entry.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+    if properties.isDirectory == true {
+      return try swiftPaths(below: relativePath, in: root)
+    }
+    return properties.isRegularFile == true && entry.pathExtension == "swift" ? [relativePath] : []
+  }
 }
 
 private final class NamedDeclarations: SyntaxAnyVisitor {
@@ -77,8 +103,11 @@ private struct SourceRuleFailure: Error, CustomStringConvertible {
 private struct SourceRuleInput {
   let tree: SourceFileSyntax
   let locations: SourceLocationConverter
+  let relativePath: String
 
-  init(_ file: URL) throws {
+  init(_ relativePath: String, in root: URL) throws {
+    self.relativePath = relativePath
+    let file = root.appendingPathComponent(relativePath)
     tree = Parser.parse(source: try String(contentsOf: file, encoding: .utf8))
     guard !tree.hasError else {
       throw SourceRuleFailure("\(file.path): could not parse Swift source")
@@ -101,7 +130,7 @@ extension SourceRule {
       matched = matched || !matches.isEmpty
       for match in matches {
         for check in guards {
-          for node in check.violations(match) {
+          for node in check.violations(match, input.relativePath) {
             let location = input.locations.location(for: node.positionAfterSkippingLeadingTrivia)
             findings.append(
               SourceViolation(
@@ -152,7 +181,7 @@ extension SourceRule {
     var problems: [String] = []
     for row in rows {
       do {
-        let input = try SourceRuleInput(directory.appendingPathComponent(row.fixture))
+        let input = try SourceRuleInput(row.fixture, in: directory)
         let detected = Set(try violations(in: [input]).map(\.guardID))
         if detected == [row.guardID] {
           verified.insert(row.guardID)
@@ -197,9 +226,7 @@ func checkSourceRules(_ rules: [SourceRule], root: URL) throws -> [String] {
   var problems: [String] = []
   for rule in rules {
     problems += try rule.verifyFixtures(in: fixtures.appendingPathComponent(rule.id))
-    let sources = rule.target.paths.map { root.appendingPathComponent($0) }
-    let existing = sources.filter { fileManager.fileExists(atPath: $0.path) }
-    let inputs = try existing.map(SourceRuleInput.init)
+    let inputs = try rule.target.paths(in: root).map { try SourceRuleInput($0, in: root) }
     problems += try rule.violations(in: inputs).map(\.diagnostic)
   }
   return problems

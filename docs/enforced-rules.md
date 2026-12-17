@@ -10,4 +10,4 @@
 | Swift の警告を残さない（差分 build では既存の警告が再表示されず埋もれる）。 | Debug の `SWIFT_TREAT_WARNINGS_AS_ERRORS`（`Koecho.xcodeproj`）と `Packages/KoechoKit/Package.swift` の `treatAllWarnings(as: .error)` |
 | Koecho アプリの Debug と Release は別の bundle ID を使う。ID を比較できない場合も検査に失敗する。 | `scripts/verify.py check` の `debug-id` |
 | `KoechoCore` は Foundation・CoreFoundation・Observation・os・Synchronization だけを import する。どの module も `@_exported import` しない（[ADR 0033](../decisions/0033-core-platform-module-boundaries.md)）。 | `scripts/verify.py check` の `module-boundaries` |
-| テストは引数を省いた `Settings()` や `AppState()` で `UserDefaults.standard` に設定を書かない（`.standard` を明示した場合は防げない）。 | `Settings(defaults:)` に既定値が無く、`AppState` は `Settings` を受け取る init だけを持つ（`Settings()` と `AppState()` は compile エラー） |
+| 設定は注入し、通常の設定と窓枠の自動保存はアプリの組み立て箇所で扱う。製品コードの保存先は実行時の bundle ID から導く。 | コンパイラは `Settings(defaults:)` と `AppState(settings:)` の引数を要求する。`scripts/verify.py check` の `source-rules`（SR1）は製品とテストで `UserDefaults.standard`、引数の既定値や呼び出しの引数の `.standard`、`setFrameAutosaveName` を検査し、製品では固定の `com.ryotapoi` リテラルも検査する。例外は `Koecho/KoechoApp.swift`、`Koecho/HostedTestDefaults.swift` と `LoggerSubsystem.swift` のサブシステム名リテラル。 |

@@ -263,9 +263,24 @@ struct KoechoApp: App {
       paster: appTermination.paster,
       historyStore: historyStore,
       languages: inputPanelLanguages
-    )
+    ) { panel in
+      if Self.shouldCenterInputPanel(registerAutosaveName: { panel.setFrameAutosaveName($0) }) {
+        panel.center()
+      }
+    }
     panelController = controller
     return controller
+  }
+
+  static func shouldCenterInputPanel(
+    isTesting: Bool = isTesting,
+    registerAutosaveName: (NSWindow.FrameAutosaveName) -> Void,
+    normalDefaults: @autoclosure () -> UserDefaults = .standard
+  ) -> Bool {
+    guard !isTesting else { return true }
+    let name = "InputPanel"
+    registerAutosaveName(name)
+    return normalDefaults().string(forKey: "NSWindow Frame \(name)") == nil
   }
 
   private func handleSingleTap() {

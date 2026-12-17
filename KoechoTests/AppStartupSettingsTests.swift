@@ -148,6 +148,48 @@ struct AppStartupSettingsTests {
     #expect(preserved["voiceInputShortcut"] is Data)
   }
 
+  @Test func hostedPanelSkipsFrameAutosaveAndNormalDefaults() throws {
+    #expect(KoechoApp.isTesting)
+    let suite = "koecho-panel-hosted-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    func normalDefaults() -> UserDefaults {
+      Issue.record("Hosted panel read normal defaults")
+      return defaults
+    }
+
+    let shouldCenter = KoechoApp.shouldCenterInputPanel(
+      registerAutosaveName: { _ in Issue.record("Hosted panel registered an autosave name") },
+      normalDefaults: normalDefaults()
+    )
+    #expect(shouldCenter)
+  }
+
+  @Test func normalPanelCentersOnlyWithoutASavedFrame() throws {
+    let suite = "koecho-panel-normal-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var registeredNames: [NSWindow.FrameAutosaveName] = []
+
+    let firstLaunch = KoechoApp.shouldCenterInputPanel(
+      isTesting: false, registerAutosaveName: { registeredNames.append($0) },
+      normalDefaults: defaults
+    )
+    #expect(firstLaunch)
+
+    let subsequentLaunch = KoechoApp.shouldCenterInputPanel(
+      isTesting: false,
+      registerAutosaveName: {
+        registeredNames.append($0)
+        defaults.set("120 180 460 320 0 0 1920 1080", forKey: "NSWindow Frame InputPanel")
+      },
+      normalDefaults: defaults
+    )
+    #expect(!subsequentLaunch)
+    #expect(registeredNames == ["InputPanel", "InputPanel"])
+  }
+
   @Test func historySettingsFieldsApplyLimitsOnlyAfterEditingEnds() throws {
     let suite = "koecho-history-field-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))

@@ -95,8 +95,7 @@ struct InputPanelControllerTests {
   @Test func minimumFrameRemainsReachableWithHostedContent() async throws {
     let ctx = makeController()
     let panel = ctx.controller.panel
-    // Keep this resize from writing the standard domain's saved frame.
-    panel.setFrameAutosaveName("")
+    #expect(panel.frameAutosaveName.isEmpty)
     panel.setFrame(NSRect(x: 0, y: 0, width: 320, height: 180), display: false)
     ctx.controller.showPanel()
     await Task.yield()

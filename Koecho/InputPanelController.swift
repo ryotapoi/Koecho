@@ -38,7 +38,8 @@ final class InputPanelController {
     makeEngine: (() -> any VoiceInputEngine)? = nil,
     historyStore: HistoryStore,
     ducker: any VolumeDucking,
-    languages: InputPanelLanguages = InputPanelLanguages()
+    languages: InputPanelLanguages = InputPanelLanguages(),
+    configureInitialFrame: (InputPanel) -> Void
   ) {
     self.appState = appState
     self.foregroundApplications = foregroundApplications
@@ -91,16 +92,14 @@ final class InputPanelController {
     configureContentView()
     configurePanelCallbacks()
 
-    panel.setFrameAutosaveName("InputPanel")
-    if UserDefaults.standard.string(forKey: "NSWindow Frame InputPanel") == nil {
-      panel.center()
-    }
+    configureInitialFrame(panel)
     logger.info("InputPanelController initialized")
   }
 
   convenience init(
     appState: AppState, foregroundApplications: ForegroundApplications, paster: any Pasting,
-    historyStore: HistoryStore, languages: InputPanelLanguages
+    historyStore: HistoryStore, languages: InputPanelLanguages,
+    configureInitialFrame: (InputPanel) -> Void
   ) {
     self.init(
       appState: appState,
@@ -110,7 +109,8 @@ final class InputPanelController {
       makeScriptRunner: { ScriptRunner(timeout: appState.settings.script.scriptTimeout) },
       historyStore: historyStore,
       ducker: OutputVolumeDucker(settings: appState.settings.volumeDucking),
-      languages: languages
+      languages: languages,
+      configureInitialFrame: configureInitialFrame
     )
   }
 

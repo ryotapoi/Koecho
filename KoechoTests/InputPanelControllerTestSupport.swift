@@ -63,7 +63,7 @@ func makeController(
     makeEngine: makeEngine ?? { MockVoiceInputEngine() },
     historyStore: historyStore,
     ducker: d
-  )
+  ) { $0.center() }
   return TestContext(
     controller: controller,
     appState: appState,

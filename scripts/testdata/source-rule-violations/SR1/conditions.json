@@ -1,0 +1,27 @@
+[
+  {
+    "guardID": "explicit-standard",
+    "mutation": "disable-explicit-standard",
+    "fixture": "ExplicitStandard.swift"
+  },
+  {
+    "guardID": "default-standard",
+    "mutation": "disable-default-standard",
+    "fixture": "DefaultStandard.swift"
+  },
+  {
+    "guardID": "argument-standard",
+    "mutation": "disable-argument-standard",
+    "fixture": "ArgumentStandard.swift"
+  },
+  {
+    "guardID": "fixed-identity",
+    "mutation": "disable-fixed-identity",
+    "fixture": "FixedIdentity.swift"
+  },
+  {
+    "guardID": "frame-autosave",
+    "mutation": "disable-frame-autosave",
+    "fixture": "FrameAutosave.swift"
+  }
+]
