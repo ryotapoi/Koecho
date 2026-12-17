@@ -15,7 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 VERSION = "1.7.4"
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
-PANEL_TWO_ROUND_TIMEOUT = 900
+PANEL_TWO_ROUND_TIMEOUT = 1800
 
 INVARIANTS = """
 TypeOK SpeechPreserved PreviousRoundIsolated PasteTargetAtConfirm CancellationHonored
@@ -231,7 +231,7 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
     (case / "Check.cfg").write_text("\n".join(config) + "\n", encoding="utf-8")
 
     command = ["java", "-Djava.rmi.server.hostname=127.0.0.1", "-XX:+UseParallelGC",
-               "-Xmx1200m", "-cp", str(jar), "tlc2.TLC", "-workers", "2",
+               "-Xmx3g", "-cp", str(jar), "tlc2.TLC", "-workers", "2",
                "-fp", "0", "-seed", "1", "-lncheck", "final"]
     start = time.monotonic()
     log_path = case / "tlc.log"
@@ -275,8 +275,10 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
 def run_suite(work, jar):
     check(work, jar, "panel-two-rounds", "InputPanel", (2, 1, 2),
           invariants=INVARIANTS, properties=PROPERTIES, timeout=PANEL_TWO_ROUND_TIMEOUT)
-    for label, bounds in (("panel-retry", (1, 2, 2)), ("panel-combined-input", (1, 1, 3))):
-        check(work, jar, label, "InputPanel", bounds, invariants=INVARIANTS, properties=PROPERTIES)
+    check(work, jar, "panel-retry", "InputPanel", (1, 2, 2),
+          invariants=INVARIANTS, properties=PROPERTIES)
+    check(work, jar, "panel-combined-input", "InputPanel", (1, 1, 3),
+          invariants=INVARIANTS, properties=PROPERTIES, timeout=300)
     check(work, jar, "clipboard", "Pasteboard", (2, 2),
           invariants=("TypeOK",), properties=(CLIPBOARD_RULE,))
 
@@ -299,7 +301,7 @@ def run_suite(work, jar):
         label = f"fault-{fault}-{rule}" if fault_counts[fault] > 1 else f"fault-{fault}"
         bounds = (1, 1, 3) if fault == "manual-skips-switch-stop" else (2 if fault in two_round_faults else 1, 1)
         if fault == "drop-deferred-open":
-            options["timeout"] = PANEL_TWO_ROUND_TIMEOUT
+            options["timeout"] = 900
         check(work, jar, label, "InputPanel", bounds,
               fault=fault, **options)
     for rounds in (1, 2):

@@ -47,10 +47,9 @@ M4 Pro（14 コア）で、ほかの build・test を重ねずに測った。
 | うち `app-tests` | 64 秒 | 同上。過去の成功 10 回の中央値は 66 秒 |
 | 差分 build だけ | 中央値 5 秒 | `.tmp/verification/cli` の過去の成功 10 回 |
 | `history-ui-tests` | build 13 秒 + test 48 秒（中央値） | 過去の成功 3 回・6 回。実行中はデスクトップを操作する |
-| TLC（`specs/input-panel/verify.py` 全件） | 12 分 38 秒で失敗 | 最初のケース `panel-two-rounds` が、`verify.py` の既定の heap（`-Xmx1200m`）で `OutOfMemoryError`。過去の記録では、最後まで走った既定の heap の 4 回（12-08 に 3 回、12-16）がすべて同じ失敗。通った記録は 12-05 の 4 回で、どれも `_JAVA_OPTIONS=-Xmx3g` を付けた実行（`panel-two-rounds` だけで 9〜24 分）。12-08 に 3 GB で走らせた 1 回は完了前に中断している |
+| TLC（`specs/input-panel/verify.py` 全件、既定の `-Xmx3g`） | 1,477 秒 | 2026-12-17、run `formal-default-heap-defaults` を `time` で 1 回測った。Java オプションや `TLAPLUS_JAR` の上書きなしで、正常検査 5 件・違反検出 86 件・到達確認 83 件が期待どおりに終了 |
+| TLC（旧既定の `-Xmx1200m`） | 12 分 38 秒で失敗 | 2026-12-16、最初のケース `panel-two-rounds` が `OutOfMemoryError` で停止。12-08 の 3 回も同じ失敗。12-05 に通った 4 回は `_JAVA_OPTIONS=-Xmx3g` を指定していた（`panel-two-rounds` だけで 9〜24 分）。12-08 に 3 GB で走らせた 1 回は完了前に中断した |
 | SwiftSyntax の規則の compile | 2.3 秒 | 上の試作の `swiftc`。走らせる時間は 1 ファイルで 1 秒未満 |
-
-**今の HEAD で、形式検査の全件は `verify.py` の既定のままでは最後まで通らない**。`specs/input-panel/verify.py:233-234` が heap を 1200 MB に固定し（97a9641 から変わっていない）、通すには環境変数で heap を足す必要がある。3 GB を指定する手順はどこにも書かれていない。12-05 以降にモデルが変わった後（12-09 まで）、全件が通ったかは記録に無い。
 
 ### ADR とコメントの量（調査）
 
@@ -199,8 +198,7 @@ Koecho はすでに `KoechoCore`（Foundation などだけを import）と `Koec
   - 一致せず、`git status --porcelain -- specs/input-panel` が空でない（未コミットの変更がある）ときだけ TLC を走らせ、通れば記録を更新する。
   - 一致せず、未コミットの変更も無い（モデルを `check` を回さずに commit した）ときは、TLC を走らせずに「通した記録が無い」で失敗する。直すには `verify.py formal` を明示して走らせる。
   - `check` の既定の段ごとの timeout（600 秒、`scripts/verify.py:463`）では全件が終わらないので、`formal` には専用の timeout（40 分）を置く。全件が 30 分を超えたら、探索の範囲（bounds）を見直すタスクを立てる。TLC は `.tla` と `verify.py` だけを読み、Swift を読まないので、コードの変更で走らせてもモデルとコードのずれは見つからない。ずれは R11 の対応表が持つ。
-- 前提として、全件が今は通らない（メモリ不足）。heap の指定を直して全件が通る状態に戻すのを、この段を入れる前のタスクにする。
-- 計測: 全件は 13 分以上（上の表）。`check` の残り（134 秒）に比べて重いので、毎回は走らせない。
+- `formal` を足す前に、旧既定の heap でメモリ不足だった全件検査が既定の設定で完走することを確認した（上の表）。`check` の残り（134 秒）に比べて重いので、毎回は走らせない。
 - `history-ui-tests`（約 1 分、デスクトップを操作する）の条件は今の `docs/verification.md` のまま変えない。
 
 #### E. lint
