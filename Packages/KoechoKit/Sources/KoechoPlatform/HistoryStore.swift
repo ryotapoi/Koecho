@@ -8,7 +8,8 @@ import os
 public final class HistoryStore {
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "HistoryStore")
   private let fileURL: URL
-  public private(set) var entries: [HistoryEntry] = []
+  private var savedHistory = SavedHistory()
+  public var entries: [HistoryEntry] { savedHistory.entries }
   public private(set) var isUnavailable = false
 
   public init(directoryURL: URL, legacyDirectoryURL: URL? = nil) {
@@ -17,7 +18,10 @@ public final class HistoryStore {
       if let legacyDirectoryURL {
         try migrateLegacyHistory(from: legacyDirectoryURL.appendingPathComponent("history.json"))
       }
-      load()
+      savedHistory = SavedHistory(loadingFrom: fileURL) { error in
+        logger.warning("Failed to load history: \(error.localizedDescription)")
+        isUnavailable = true
+      }
     } catch {
       logger.warning("Failed to migrate history: \(error.localizedDescription)")
       isUnavailable = true
@@ -109,40 +113,47 @@ public final class HistoryStore {
     return retained
   }
 
-  private func load() {
+  @discardableResult
+  private func saveAndPublish(_ savedEntries: [HistoryEntry]) -> Bool {
     do {
-      let data = try Data(contentsOf: fileURL)
-      let decoder = JSONDecoder()
-      decoder.dateDecodingStrategy = .iso8601
-      entries = try decoder.decode([HistoryEntry].self, from: data)
+      savedHistory = try savedHistory.saving(savedEntries, to: fileURL)
+      return true
     } catch {
-      if let cocoaError = error as? CocoaError,
-        cocoaError.code == .fileNoSuchFile || cocoaError.code == .fileReadNoSuchFile
-      {
-        entries = []
-        return
-      }
-      logger.warning("Failed to load history: \(error.localizedDescription)")
-      entries = []
-      isUnavailable = true
+      logger.error("Failed to save history: \(error.localizedDescription)")
+      return false
     }
   }
 
-  @discardableResult
-  private func saveAndPublish(_ savedEntries: [HistoryEntry]) -> Bool {
-    let directory = fileURL.deletingLastPathComponent()
-    do {
+  private struct SavedHistory: Equatable {
+    private(set) var entries: [HistoryEntry] = []
+
+    init(loadingFrom fileURL: URL? = nil, onFailure: (Error) -> Void = { _ in }) {
+      guard let fileURL else { return }
+      do {
+        let data = try Data(contentsOf: fileURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        entries = try decoder.decode([HistoryEntry].self, from: data)
+      } catch let error as CocoaError
+        where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile
+      {
+        return
+      } catch {
+        onFailure(error)
+      }
+    }
+
+    func saving(_ savedEntries: [HistoryEntry], to fileURL: URL) throws -> Self {
+      let directory = fileURL.deletingLastPathComponent()
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let encoder = JSONEncoder()
       encoder.dateEncodingStrategy = .iso8601
       encoder.outputFormatting = .prettyPrinted
       let data = try encoder.encode(savedEntries)
       try data.write(to: fileURL, options: .atomic)
-      entries = savedEntries
-      return true
-    } catch {
-      logger.error("Failed to save history: \(error.localizedDescription)")
-      return false
+      var savedHistory = self
+      savedHistory.entries = savedEntries
+      return savedHistory
     }
   }
 }

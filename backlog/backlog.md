@@ -53,7 +53,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の R07 の節。キー名の正本（直書きの文字列と `SettingsLoadFailure.rawValue`）を `CaseIterable` な enum 1 つにし、各 `*Settings` の書き込みを型ごとに 1 つにする。現行要件（`docs/requirements.md`）の処置は変えない。読めない単一値は報告して既定値を保存し、一覧と履歴の制限は保持する（設計と前の文面の「全キーで値が残る」は採らない）。全キーに型の違う値と壊れた JSON を書いてから読み込み、全キーで報告され、種類ごとの処置になる表のテストを作る。`builtinScriptsRegistered` は単一値として扱う。一覧が読めるときは自動登録を見送り、1 回通知して `true` を保存する。一覧が保護中のときは触らず、通知は一覧のリセットだけを案内する。「現在のスクリプトを保持」の操作、言語の自動補正の変更、要件の書き換えは入れない。一覧と登録状況の 4 通りの組み合わせで、通知が画面にある操作だけを案内することを 1 つの表のテストで確かめる。79eb586 と bcd4463 の修正を今のコードで戻すとテストが落ちること（前者は報告漏れ、後者は保護漏れ）を示し、`persistence-surface.golden` を足したら完了とする。前回の試行は `task/settings-key-enum`（9c29f95）にあり、`SettingsKey`・`persistence-surface.golden`・probe・`surfaces.py` の接続は流用できる。新しい run は main から始める。
 
-- [ ] 履歴の変更を保存の入口だけに限る
+- [x] 履歴の変更を保存の入口だけに限る
 
   設計の R07 の節と SR2。構文木の規則（SR2）は作らない。名前の列挙では閉じず、3 回続けて別の形が見つかったため。代わりに `entries` の実体を `HistoryStore` の中の `private struct` に移し、struct は `private(set) var entries` と、読み込みの init、保存の関数 1 つだけを持つ。`HistoryStore` の `entries` は読み取り専用の計算プロパティにする。今の HEAD で `add`・`deleteEntry`・`purge`・`clear` に過去の直接変更（ed08a05^ と 26149e7^ の形）を戻すと compile が通らないことを示したら完了とする。設計の SR2 の行（`adr-comment-removal.md` の 263・398・424 行付近）を compiler の手段に書き換え、struct 自身の中に保存しない変更口を足すことは止まらない、という限界を書く。製品コード（履歴の保存経路）を変えるので、`scripts/verify.py check` に加えて `history-ui-tests` が要るかを着手時に決める。書き込みの失敗のテストは既にある。前回の試行は `task/history-entry-rules`（f2ab056）にあるが、規則 3 ファイルと `docs/enforced-rules.md` の SR2 の行は使わない。
 

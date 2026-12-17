@@ -260,7 +260,7 @@ Koecho はすでに `KoechoCore`（Foundation などだけを import）と `Koec
 
 - 【compiler】設定のキーを `CaseIterable` な enum 1 つにし、直書きの文字列と `SettingsLoadFailure.rawValue` の 2 つの正本を 1 つにする。各 `*Settings` の書き込みを型ごとに 1 つの `save` に寄せ、`didSet` と `save` の混在をなくす。
 - 【新】enum の全キーに「型の違う値」「壊れた JSON」を書いてから `Settings(defaults:)` を作り、保存値が残ることと読み込み失敗が報告されることを確かめる表のテスト。79eb586（`hotkeyConfig`）と bcd4463（`scripts`、`replacementRules`）の修正を今のコードで戻すと失敗する見込み。キーを足せば自動で対象になる。
-- 【規則】SR2: `HistoryStore` の `entries` への代入と変更を `saveAndPublish` と `load` の中だけに限る。ed08a05^ と 26149e7^ の `add`・`deleteEntry`・`purge` で失敗する見込み。
+- 【型】SR2: `HistoryStore.entries` は読み取り専用の計算プロパティとし、実体は非公開の型の `private(set)` にする。実体は読み込み時に初期化し、以後は保存成功後にだけ反映する。ed08a05^ と 26149e7^ の `add`・`deleteEntry`・`purge`・`clear` の直接変更はコンパイラが拒否する。実体の型自身に保存を通らない変更口を追加することまでは防げない。
 - 【既存】書き込めない場所で追加・整理・削除・全消去・初期化が失敗しても、保存済みの履歴と表示が変わらないテスト（`HistoryStoreTests.swift` の `failedMutationPreservesSavedHistoryAndCanBeRetried` など）。足さない。
 - 【新】A の `persistence-surface.golden`。
 - 履歴の追加の失敗を利用者に知らせるか、OS からの終了（ログアウトなど）でクリップボードの復元を待つか、数値の欄を確定せずに窓を閉じたときに値を保存するかは、今の要件に無い。挙動の変更なので、この設計では決めず「決める」タスクにする。
@@ -395,7 +395,7 @@ guard は実装したときの数で数え直す。下は設計の見込み。1 
 | 規則 | 対象 | guard の見込み | 過去のミス | 見ない形 |
 | --- | --- | ---: | --- | --- |
 | SR1 | 普段の domain・固定 path・窓枠の保存を composition root に限る | 5 | 26b0044^、d2545c7^、今の HEAD | `UserDefaults()`、変数に入れた `.standard`、文字列を組み立てた suite 名 |
-| SR2 | 履歴の `entries` の変更を 2 関数に限る | 2（代入、変更の呼び出し） | ed08a05^、26149e7^ | `HistoryStore` の外から関数越しに変える形（`private(set)` が止める） |
+| SR2 | 履歴の `entries` を読み取り専用にし、保存成功後にだけ反映する型を使う | 0（コンパイラで検査） | ed08a05^、26149e7^ | 実体の型自身に保存を通らない変更口を追加する形 |
 | SR4 | `/bin/ps` を helper 1 つに限る（Python） | 1 | 59d937b〜ea789dc、今の HEAD | `ps` を PATH から呼ぶ形 |
 | SR5 | 入力パネルの操作の `.disabled(` を状態の値のメンバーに限る | 1 | fa9bc4d^、今の HEAD | 設定画面の `.disabled`、`.allowsHitTesting` など別の modifier |
 | SR6 | View の index Binding を禁じる | 2 | abf4301〜dc42a18^、b50046c〜255fd03^ | 関数越しに index を渡す形 |
@@ -421,7 +421,7 @@ SR3（`removeTap(` を後始末の関数 1 つに限る）は案から外した�
 | 段 | 内容 | 理由 |
 | --- | --- | --- |
 | 0 | 形式検査の全件を既定のまま通す（heap の指定を `verify.py` に入れる）、横断 D の `formal` の段、`.xcode-version` と照合、Debug の別 ID、横断 C の runner と fixture の仕組み、横断 A（golden 2 つと `human-review.sh`）、横断 B の ratchet と分類 D1〜D4 のコメントの削除（C の runner と `formal` の段の後。TLA のコメントを消すので） | 後のすべての段の土台。ratchet で、消したコメントが戻らない |
-| 1 | SR1・SR2・SR4（普段使いの隔離と保存の入口）、設定キーの enum と全キーの破損値テスト、superseded の ADR の削除と参照の検査、`docs-links`、`backlog-shape` | 実データを失う害が大きく、安く止まる |
+| 1 | SR1・SR4（普段使いの隔離）、SR2（型で履歴の保存口を制限）、設定キーの enum と全キーの破損値テスト、superseded の ADR の削除と参照の検査、`docs-links`、`backlog-shape` | 実データを失う害が大きく、安く止まる |
 | 2 | 同じ部品の統合と SR5・SR6、言語一覧の正本と表のテスト、SR7、gate の必ず落ちる fixture | 起きた回数が多く、構造で止まる |
 | 3 | 所有のトークンと SR9、IME の表のテスト、クリップボードの交互実行のテスト、子プロセスの表のテスト、`links.tsv` と遷移の event の網羅 | 影響が広い。先の段の上に載せる |
 | 4 | SR8a・SR8b・SR10・SR11、型（`ShellCommand`、UTF-16 の範囲）、current の ADR を対応表ごとに消す | 役割の置き換え |
