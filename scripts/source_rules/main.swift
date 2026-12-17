@@ -1,15 +1,24 @@
 import Foundation
 
-let rules = [productionSettingsRule]
-guard CommandLine.arguments.count >= 2 else {
+let arguments = Array(CommandLine.arguments.dropFirst())
+let countComments = arguments.first == "--comment-lines"
+let sourceArguments = arguments.dropFirst(countComments ? 1 : 0)
+guard let directory = sourceArguments.first, !countComments || sourceArguments.count == 1 else {
   FileHandle.standardError.write(
-    Data("usage: source-rules <repository-root> [external-rule ...]\n".utf8))
+    Data(
+      ("usage: source-rules <repository-root> [external-rule ...]\n"
+        + "       source-rules --comment-lines <repository-root>\n").utf8))
   exit(2)
 }
-let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let externalFixtureRules = Set(CommandLine.arguments.dropFirst(2))
+let root = URL(fileURLWithPath: directory, isDirectory: true)
 
 do {
+  if countComments {
+    try writeSwiftCommentCounts(root: root)
+    exit(0)
+  }
+  let rules = [productionSettingsRule]
+  let externalFixtureRules = Set(sourceArguments.dropFirst())
   let problems = try checkSourceRules(rules, root: root, externalFixtureRules: externalFixtureRules)
   if !problems.isEmpty {
     FileHandle.standardError.write(Data((problems.joined(separator: "\n") + "\n").utf8))

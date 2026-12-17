@@ -52,6 +52,7 @@ M4 Pro（14 コア）で、ほかの build・test を重ねずに測った。
 | `surfaces` | 2.066〜2.282 秒（中央値 2.090 秒） | 2026-12-17、Xcode 27.3 で実入力を使い、更新せず段単独を直列に 3 回実行。`plutil`、SwiftPM のマニフェスト評価、環境を取得するプログラムのコンパイル・実行、golden の比較までを `time.monotonic` で測った |
 | `source-rules`（製品規則 0 件） | 0.785〜0.800 秒（中央値 0.786 秒） | 2026-12-17、Xcode 27.3 で段単独を直列に 3 回。各回で `swiftc` の解決、コンパイル、runner の実行を含む段全体を `time.monotonic` で測った |
 | `docs-links` | 0.035 秒 | 2026-12-17、run `v222-docs-links-revision1` の `result.json`。追跡対象の Markdown を列挙し、相対リンクと見出しを照合した（0 件） |
+| `comment-budget` | 0.455 秒 | 2026-12-17、Xcode 27.3 の run `v222cb-orch3-gate1` で 1 回測定。追跡対象 208 ファイルの列挙・計数・上限照合を含む。共有 runner のコンパイル 2.443 秒は `source-rules` 段に含まれる |
 | TLC（`specs/input-panel/verify.py` 全件、既定の `-Xmx3g`） | 1,477 秒 | 2026-12-17、run `formal-default-heap-defaults` を `time` で 1 回測った。Java オプションや `TLAPLUS_JAR` の上書きなしで、正常検査 5 件・違反検出 86 件・到達確認 83 件が期待どおりに終了 |
 | TLC（旧既定の `-Xmx1200m`） | 12 分 38 秒で失敗 | 2026-12-16、最初のケース `panel-two-rounds` が `OutOfMemoryError` で停止。12-08 の 3 回も同じ失敗。12-05 に通った 4 回は `_JAVA_OPTIONS=-Xmx3g` を指定していた（`panel-two-rounds` だけで 9〜24 分）。12-08 に 3 GB で走らせた 1 回は完了前に中断した |
 | SwiftSyntax の規則の compile | 2.3 秒 | 上の試作の `swiftc`。走らせる時間は 1 ファイルで 1 秒未満 |
@@ -192,7 +193,7 @@ Koecho はすでに `KoechoCore`（Foundation などだけを import）と `Koec
 - 規則ごとに `scripts/testdata/source-rule-violations/<規則>/` を置く。**条件表の 1 行 = 実装の guard 1 つ = その guard を外す mutation 1 つ = その mutation で通ってしまう fixture 1 件** とする（Markhop で、違反の形を数えた表は同じ guard を通る形を区別できず、見逃しが繰り返し見つかった。`52bf8ed`）。runner は表のすべての行を実行し、実行しなかった行があれば失敗する。
 - 名前や path で対象を探す規則は、対象が 1 つも見つからなければ失敗する（M12 の空振りを防ぐ）。
 - 規則の一覧と guard の数、規則ごとに見ない形は「計画」の表に置く。
-- 所要時間の見込み: SwiftSyntax の規則の compile は 2.3 秒（測った）。走らせる時間と、`surfaces`・`comment-budget`・`adr-references` の時間は測っていない。ファイルを読むだけなので数秒と見込む（推測）。各段を足すタスクで測り、「検査の所要時間」の表に足す。
+- 所要時間の見込み: SwiftSyntax の規則の compile は 2.3 秒（測った）。走らせる時間と、`surfaces`・`adr-references` の時間は測っていない。ファイルを読むだけなので数秒と見込む（推測）。`comment-budget` の実測は「検査の所要時間」の表に記録した。後続の段も追加時に測り、同じ表に足す。
 
 #### D. 重い検査の gate
 

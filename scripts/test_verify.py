@@ -462,7 +462,8 @@ class FormalTests(unittest.TestCase):
         for name, value in (('ROOT', self.root), ('HELPER_TEST_DIRECTORIES', ()), ('CHECK_GATES', ()),
                             ('check_surfaces', Mock(return_value={'success': True})),
                             ('check_docs_links', Mock(return_value={'success': True})),
-                            ('source_rules', Mock(return_value={'success': True}))):
+                            ('source_rules', Mock(return_value={'success': True})),
+                            ('check_comment_budget', Mock(return_value={'success': True}))):
             patcher = patch.object(verify, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -646,7 +647,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_check_runs_every_gate_and_fails_when_any_one_fails(self):
         for failing in ('helper-tests', 'debug-id', 'surfaces', 'docs-links', 'formal', 'source-rules-python',
-                        'source-rules-compile', 'source-rules-run', 'build', 'package-tests', 'app-tests'):
+                        'source-rules-compile', 'source-rules-run', 'comment-budget', 'build', 'package-tests', 'app-tests'):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
                 invoked = []
 
@@ -666,6 +667,7 @@ class CatalogTests(unittest.TestCase):
                      patch.object(verify, 'check_docs_links', return_value={'success': failing != 'docs-links'}), \
                      patch.object(verify, 'formal', return_value={'success': failing != 'formal'}), \
                      patch.object(verify.subprocess, 'check_output', return_value='/toolchain/usr/bin/swiftc\n'), \
+                     patch.object(verify, 'comment_budget', return_value={'success': failing != 'comment-budget'}) as budget, \
                      patch.object(verify, 'run_logged', side_effect=run_source_rules), \
                      patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                      patch.object(sys, 'stdout', io.StringIO()), \
@@ -681,10 +683,15 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(source_rules['compile']['success'], failing != 'source-rules-compile')
                 if failing == 'source-rules-compile':
                     self.assertNotIn('run', source_rules)
+                    budget.assert_not_called()
                 else:
                     self.assertEqual(source_rules['run']['success'], failing != 'source-rules-run')
+                    budget.assert_called_once()
                 failed_step = 'source-rules' if failing.startswith('source-rules-') else failing
-                self.assertEqual(set(result['failed_steps']), {failed_step})
+                expected = {failed_step}
+                if failing == 'source-rules-compile':
+                    expected.add('comment-budget')
+                self.assertEqual(set(result['failed_steps']), expected)
 
     def test_module_boundaries_reject_core_io_frameworks_and_reexports(self):
         sources = {
@@ -725,6 +732,7 @@ class CatalogTests(unittest.TestCase):
                  patch.object(verify, 'check_docs_links', return_value={'success': True}), \
                  patch.object(verify, 'formal', return_value={'success': True}), \
                  patch.object(verify, 'source_rules', return_value={'success': True}), \
+                 patch.object(verify, 'check_comment_budget', return_value={'success': True}), \
                  patch.object(verify, 'module_boundary_problems', return_value=problems), \
                  patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                  patch.object(sys, 'stdout', io.StringIO()), \
@@ -748,6 +756,7 @@ class CatalogTests(unittest.TestCase):
              patch.object(verify, 'check_docs_links', return_value={'success': True}), \
              patch.object(verify, 'formal', return_value={'success': True}), \
              patch.object(verify, 'source_rules', return_value={'success': True}), \
+             patch.object(verify, 'check_comment_budget', return_value={'success': True}), \
              patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
              patch.object(sys, 'stdout', io.StringIO()), \
              patch.object(verify.subprocess, 'run', side_effect=run_step):

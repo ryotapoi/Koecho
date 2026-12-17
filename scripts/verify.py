@@ -17,6 +17,7 @@ import tempfile
 import time
 import uuid
 
+from comment_budget import comment_budget
 from docs_links import check_docs_links
 from process_listing import ps_output
 from source_rules.check_python import RULE_ID as PYTHON_SOURCE_RULE
@@ -24,7 +25,7 @@ from surfaces import check_surfaces
 
 ROOT = Path(__file__).resolve().parents[1]
 XCODE_ACTIONS = ('check', 'build', 'strings', 'app-tests', 'app-list', 'history-ui-tests',
-                 'package-tests', 'package-list')
+                 'package-tests', 'package-list', 'comment-budget')
 
 
 def require_xcode_version():
@@ -537,6 +538,24 @@ def formal(evidence, timeout, *, force=False):
     return result
 
 
+def compile_swift_runner(evidence, timeout):
+    try:
+        swiftc = Path(subprocess.check_output(
+            ['xcrun', '--find', 'swiftc'], text=True, timeout=timeout).strip())
+        modules = swiftc.parent.parent / 'lib/swift/host'
+        sources = sorted((ROOT / 'scripts/source_rules').glob('*.swift'))
+        binary = evidence / 'source-rules'
+        compile_evidence = evidence / 'compile'
+        compile_evidence.mkdir()
+        return run_logged(
+            [str(swiftc), '-I', str(modules), '-L', str(modules),
+             '-Xlinker', '-rpath', '-Xlinker', str(modules),
+             '-lSwiftSyntax', '-lSwiftParser', *map(str, sources), '-o', str(binary)],
+            compile_evidence, timeout)
+    except (OSError, subprocess.SubprocessError) as error:
+        return {'success': False, 'message': str(error)}
+
+
 def source_rules(evidence, timeout):
     started = time.monotonic()
     result = {'success': False}
@@ -546,27 +565,23 @@ def source_rules(evidence, timeout):
         result['python'] = run_logged(
             [sys.executable, '-B', str(ROOT / 'scripts/source_rules/check_python.py'), str(ROOT)],
             python_evidence, timeout)
-        swiftc = Path(subprocess.check_output(
-            ['xcrun', '--find', 'swiftc'], text=True, timeout=timeout).strip())
-        modules = swiftc.parent.parent / 'lib/swift/host'
-        sources = sorted((ROOT / 'scripts/source_rules').glob('*.swift'))
-        binary = evidence / 'source-rules'
-        compile_evidence = evidence / 'compile'
-        compile_evidence.mkdir()
-        result['compile'] = run_logged(
-            [str(swiftc), '-I', str(modules), '-L', str(modules),
-             '-Xlinker', '-rpath', '-Xlinker', str(modules),
-             '-lSwiftSyntax', '-lSwiftParser', *map(str, sources), '-o', str(binary)],
-            compile_evidence, timeout)
+        result['compile'] = compile_swift_runner(evidence, timeout)
         if result['compile']['success']:
             run_evidence = evidence / 'run'
             run_evidence.mkdir()
-            result['run'] = run_logged([str(binary), str(ROOT), PYTHON_SOURCE_RULE], run_evidence, timeout)
+            result['run'] = run_logged(
+                [str(evidence / 'source-rules'), str(ROOT), PYTHON_SOURCE_RULE], run_evidence, timeout)
             result['success'] = result['python']['success'] and result['run']['success']
     except (OSError, subprocess.SubprocessError) as error:
         result['message'] = str(error)
     result['duration_seconds'] = round(time.monotonic() - started, 3)
     return result
+
+
+def check_comment_budget(evidence, compilation, timeout, *, update=False):
+    if not compilation or not compilation['success']:
+        return {'success': False, 'message': 'The SwiftSyntax runner is unavailable.'}
+    return comment_budget(ROOT, evidence / 'source-rules', timeout, update=update)
 
 
 def check(run, timeout):
@@ -595,7 +610,10 @@ def check(run, timeout):
     steps.append({'step': 'formal', **formal(formal_evidence, FORMAL_TIMEOUT)})
     source_rules_evidence = evidence / 'source-rules'
     source_rules_evidence.mkdir()
-    steps.append({'step': 'source-rules', **source_rules(source_rules_evidence, timeout)})
+    rules = source_rules(source_rules_evidence, timeout)
+    steps.append({'step': 'source-rules', **rules})
+    steps.append({'step': 'comment-budget',
+                  **check_comment_budget(source_rules_evidence, rules.get('compile'), timeout)})
     for gate in CHECK_GATES:
         gate_run = f'{run}-{gate}'
         completed = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), gate,
@@ -622,7 +640,10 @@ def main():
     parser.add_argument('--test-id')
     parser.add_argument('--pattern', default=r'error:|warning:|failed|failure|timed out')
     parser.add_argument('--limit', type=int, default=30)
+    parser.add_argument('--update', action='store_true')
     ns = parser.parse_args()
+    if ns.update and ns.action != 'comment-budget':
+        parser.error('--update is for comment-budget')
     if ns.action in XCODE_ACTIONS:
         require_xcode_version()
     if ns.timeout is None:
@@ -648,6 +669,8 @@ def main():
         print(json.dumps({'total': len(matches), 'truncated': len(matches) > ns.limit,
                           'matches': matches[:ns.limit], 'full_log': str(ns.path)}, indent=2))
         return
+    if ns.action == 'comment-budget' and ns.run is None:
+        ns.run = 'comment-budget-' + uuid.uuid4().hex
     if not ns.run or Path(ns.run).name != ns.run or ns.run in ('.', '..'):
         parser.error('--run must be a new single directory name')
     if ns.timeout <= 0:
@@ -664,6 +687,13 @@ def main():
         raise SystemExit(0 if result['success'] else 1)
     evidence = ROOT / '.tmp/verification/cli' / ns.run
     evidence.mkdir(parents=True, exist_ok=False)
+    if ns.action == 'comment-budget':
+        compilation = compile_swift_runner(evidence, ns.timeout)
+        result = check_comment_budget(evidence, compilation, ns.timeout, update=ns.update)
+        result['compile'] = compilation
+        save(evidence / 'result.json', result)
+        print(json.dumps(result, indent=2))
+        raise SystemExit(0 if result['success'] else 1)
     if ns.action == 'formal':
         result = formal(evidence, ns.timeout, force=True)
         save(evidence / 'result.json', result)

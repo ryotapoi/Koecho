@@ -35,6 +35,18 @@ High-risk にはディクテーション制御、テキスト編集・確定の 
 
 コミット済みの入力で「通した記録が無い」と出た場合は、`scripts/verify.py formal --run <未使用のrun名>` で全件を検査して記録を更新する。その後に `check` を再実行する。全件検査の上限は既定で 40 分。失敗、時間切れ、実行中の入力変更があった場合は、原因を解消してから再実行する。
 
+## コメント行数の上限を更新する
+
+`check` の `comment-budget` 段は、Git が追跡する Swift・Python・shell・TLA の作業ツリーを [ファイルごとの上限](../scripts/testdata/comment-budget.golden) と照合する。新しいファイルは先に Git の追跡対象に加える。表にないファイルの上限は 0 行。TLA は上限を超えた場合に失敗する。ほかの対象ファイルは、削除した分だけ表の上限も下げる。shell は先頭行の shebang を除き、`#` を含む物理行をすべて数える。
+
+[Xcode 操作](xcode.md#cli-の保存済み入口)に従って `DEVELOPER_DIR` で版を選んでから更新する。
+
+```sh
+scripts/verify.py comment-budget --update
+```
+
+更新で上限は下がる。超過が一つでもあれば更新は失敗し、表の内容を保つ。減らしたコメントと上限表の差分を同じコミットに含める。行数が同じになる入れ替えは検出できない。
+
 ## 実画面と OS 連携
 
 自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、[verify-koecho](../.agents/skills/verify-koecho/SKILL.md) で専用検証アプリを観測・操作できる範囲を agent が確かめる。verify-koecho が届かない確認は、共通の `~/.config/agents/principles/test-verification-policy.md` に従い、その作業と同じ差分で backlog に `（本人確認）` タスクとして足す。固定の確認項目は置かない。
