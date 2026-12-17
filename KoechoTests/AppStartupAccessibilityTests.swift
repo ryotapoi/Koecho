@@ -10,7 +10,7 @@ struct AppStartupAccessibilityTests {
   ) {
     var requests = 0
     _ = KoechoApp(
-      isTesting: false, previewEnvironmentValue: previewEnvironmentValue,
+      startupMode: .init(isTesting: false, previewEnvironmentValue: previewEnvironmentValue),
       isHistoryUITest: isHistoryUITest
     ) {
       requests += 1
@@ -22,7 +22,7 @@ struct AppStartupAccessibilityTests {
   @Test func hostedLaunchSkipsAccessibilityRequest() {
     #expect(KoechoApp.isTesting)
     var requests = 0
-    _ = KoechoApp(previewEnvironmentValue: nil) {
+    _ = KoechoApp {
       requests += 1
       return false
     }

@@ -21,7 +21,8 @@ struct AppStartupSettingsTests {
     }
     owner.defaults.set("owned", forKey: "sentinel")
     other.defaults.set("preserved", forKey: "sentinel")
-    let record = try JSONDecoder().decode(HostedTestDefaults.Record.self, from: Data(contentsOf: owner.recordURL))
+    let record = try JSONDecoder().decode(
+      HostedTestDefaults.Record.self, from: Data(contentsOf: owner.recordURL))
     #expect(record.suiteName == "com.ryotapoi.Koecho.hosted-tests-\(record.launchID)")
     #expect(record.runID == "fixture-run")
     #expect(record.pid == ProcessInfo.processInfo.processIdentifier)
@@ -33,7 +34,8 @@ struct AppStartupSettingsTests {
     #expect(!FileManager.default.fileExists(atPath: plist.path))
     #expect(other.defaults.string(forKey: "sentinel") == "preserved")
     #expect(try owner.cleanup())
-    let completed = try JSONDecoder().decode(HostedTestDefaults.Record.self, from: Data(contentsOf: owner.recordURL))
+    let completed = try JSONDecoder().decode(
+      HostedTestDefaults.Record.self, from: Data(contentsOf: owner.recordURL))
     #expect(completed.appCleanup)
   }
 
@@ -48,7 +50,7 @@ struct AppStartupSettingsTests {
     let legacy = support.appendingPathComponent("com.ryotapoi.koecho")
     HistoryStore(directoryURL: legacy).add(text: "legacy", settings: settings)
     let normal = KoechoApp.makeInitialHistoryStore(
-      isTesting: false, bundleIdentifier: "com.ryotapoi.Koecho", applicationSupportURL: support
+      startupMode: .normal, bundleIdentifier: "com.ryotapoi.Koecho", applicationSupportURL: support
     )
     #expect(normal.entries.map(\.text) == ["legacy"])
     let normalFile = support.appendingPathComponent("com.ryotapoi.Koecho/history.json")
@@ -60,13 +62,14 @@ struct AppStartupSettingsTests {
     let legacyFile = legacy.appendingPathComponent("history.json")
     let legacyData = try Data(contentsOf: legacyFile)
     let verification = KoechoApp.makeInitialHistoryStore(
-      isTesting: false, bundleIdentifier: "com.ryotapoi.Koecho.Verification",
+      startupMode: .normal, bundleIdentifier: "com.ryotapoi.Koecho.Verification",
       applicationSupportURL: support
     )
     #expect(verification.entries.isEmpty)
     verification.purge(settings: settings)
     verification.add(text: "verification", settings: settings)
-    let verificationFile = support.appendingPathComponent("com.ryotapoi.Koecho.Verification/history.json")
+    let verificationFile = support.appendingPathComponent(
+      "com.ryotapoi.Koecho.Verification/history.json")
     #expect(FileManager.default.fileExists(atPath: verificationFile.path))
     verification.deleteEntry(id: try #require(verification.entries.first).id)
     verification.add(text: "clear", settings: settings)
@@ -74,10 +77,12 @@ struct AppStartupSettingsTests {
     #expect(try Data(contentsOf: normalFile) == normalData)
     #expect(try Data(contentsOf: legacyFile) == legacyData)
     let mixedCase = KoechoApp.makeInitialHistoryStore(
-      isTesting: false, bundleIdentifier: "Example.MixedCASE", applicationSupportURL: support
+      startupMode: .normal, bundleIdentifier: "Example.MixedCASE", applicationSupportURL: support
     )
     mixedCase.add(text: "case", settings: settings)
-    #expect(FileManager.default.fileExists(atPath: support.appendingPathComponent("Example.MixedCASE/history.json").path))
+    #expect(
+      FileManager.default.fileExists(
+        atPath: support.appendingPathComponent("Example.MixedCASE/history.json").path))
   }
 
   @Test func hostedStartupIsolatesHistoryBeforeResolvingNormalStorage() throws {
@@ -96,7 +101,8 @@ struct AppStartupSettingsTests {
     #expect(!accessedNormalStorage)
     #expect(store.entries.isEmpty)
     #expect(store.clear())
-    #expect(FileManager.default.fileExists(atPath: testing.appendingPathComponent("history.json").path))
+    #expect(
+      FileManager.default.fileExists(atPath: testing.appendingPathComponent("history.json").path))
   }
 
   @Test func hostedStartupIsolatesSettingsBeforeNormalization() throws {
@@ -146,6 +152,75 @@ struct AppStartupSettingsTests {
     #expect(preserved["scriptTimeout"] is String)
     #expect(preserved["voiceInputMode"] is String)
     #expect(preserved["voiceInputShortcut"] is Data)
+  }
+
+  @Test func hostedStartupTakesPrecedenceOverPreview() {
+    let startupMode = KoechoApp.StartupMode(isTesting: true, previewEnvironmentValue: "1")
+    if case .hostedTest = startupMode { return }
+    Issue.record("Hosted startup lost ownership of its settings suite")
+  }
+
+  @Test func previewStartupIsolatesSettingsAndHistoryBeforeResolvingNormalStorage() throws {
+    let startupMode = KoechoApp.StartupMode(isTesting: false, previewEnvironmentValue: "1")
+    guard case .preview(let previewSuite, let previewHistory) = startupMode else {
+      Issue.record("Preview environment did not select isolated storage")
+      return
+    }
+    let normalSuite = "koecho-preview-normal-fixture-\(UUID().uuidString)"
+    let normalDefaults = try #require(UserDefaults(suiteName: normalSuite))
+    let previewDefaults = try #require(UserDefaults(suiteName: previewSuite))
+    let normalSupport = FileManager.default.temporaryDirectory
+      .appendingPathComponent("koecho-preview-support-fixture-\(UUID().uuidString)")
+    defer {
+      normalDefaults.removePersistentDomain(forName: normalSuite)
+      previewDefaults.removePersistentDomain(forName: previewSuite)
+      try? FileManager.default.removeItem(at: normalSupport)
+      try? FileManager.default.removeItem(at: previewHistory)
+    }
+    let normalBundleID = "KoechoPreviewHistoryFixture"
+    let normalHistory = normalSupport.appendingPathComponent(normalBundleID)
+    let normalSettings = HistorySettings(defaults: normalDefaults)
+    HistoryStore(directoryURL: normalHistory).add(text: "normal history", settings: normalSettings)
+    let normalFile = normalHistory.appendingPathComponent("history.json")
+    let normalData = try Data(contentsOf: normalFile)
+    let normalPreferences = ["scriptTimeout": "invalid-timeout"]
+    normalDefaults.setPersistentDomain(normalPreferences, forName: normalSuite)
+
+    func resolveNormalDefaults() -> UserDefaults {
+      Issue.record("Preview resolved normal defaults")
+      return normalDefaults
+    }
+    func resolveNormalBundleID() -> String {
+      Issue.record("Preview resolved the normal history bundle ID")
+      return normalBundleID
+    }
+    func resolveNormalSupport() -> URL {
+      Issue.record("Preview resolved the normal history directory")
+      return normalSupport
+    }
+
+    let state = KoechoApp.makeInitialAppState(
+      startupMode: startupMode, normalDefaults: resolveNormalDefaults())
+    #expect(state.settings.loadFailures.isEmpty)
+    state.settings.script.scriptTimeout = 17
+    #expect(previewDefaults.double(forKey: "scriptTimeout") == 17)
+    let preserved = try #require(normalDefaults.persistentDomain(forName: normalSuite))
+    #expect(NSDictionary(dictionary: preserved).isEqual(to: normalPreferences))
+
+    let store = KoechoApp.makeInitialHistoryStore(
+      startupMode: startupMode, bundleIdentifier: resolveNormalBundleID(),
+      applicationSupportURL: resolveNormalSupport()
+    )
+    #expect(store.entries.isEmpty)
+    store.add(text: "preview history", settings: state.settings.history)
+    #expect(
+      previewHistory.deletingLastPathComponent().standardizedFileURL
+        == FileManager.default.temporaryDirectory.standardizedFileURL)
+    #expect(
+      FileManager.default.fileExists(
+        atPath: previewHistory.appendingPathComponent("history.json").path))
+    #expect(HistoryStore(directoryURL: previewHistory).entries.map(\.text) == ["preview history"])
+    #expect(try Data(contentsOf: normalFile) == normalData)
   }
 
   @Test func hostedPanelSkipsFrameAutosaveAndNormalDefaults() throws {
@@ -304,7 +379,7 @@ struct AppStartupSettingsTests {
       "audioInputDeviceUID": "normal-only-device",
     ], forName: suiteName)
 
-    let state = KoechoApp.makeInitialAppState(isTesting: false, normalDefaults: defaults)
+    let state = KoechoApp.makeInitialAppState(startupMode: .normal, normalDefaults: defaults)
     #expect(state.settings.voiceInput.audioInputDeviceUID == "normal-only-device")
     #expect(state.settings.voiceInput.isVoiceInputEnabled)
     #expect(state.settings.loadFailures == [.scriptTimeout, .voiceInputShortcut])

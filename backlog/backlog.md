@@ -69,7 +69,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の「横断 E」と M14・M16。Markdown の相対リンクの先と見出し、`.git-blame-ignore-revs` の hash が HEAD の祖先であることを検査する段 `docs-links` を足す。今の `verify-formal-input-panel/SKILL.md` の 7 か所の壊れた見出しへのリンクを直す。backlog のタスクが `###` 見出しの中にあり、版の見出しが `### vX.Y.Z 名前` の形であることを検査する。fdd6a80^ の `.git-blame-ignore-revs` と、2026-10-03・10-11 に実際に崩れた形の fixture で失敗したら完了とする。
 
-- [ ] Preview でも、設定と履歴を一時の場所に分ける
+- [x] Preview でも、設定と履歴を一時の場所に分ける
 
   優先度は低い。設計の R06 の節。`KoechoApp` の設定と履歴の差し替えはテスト中かどうか（`isTesting`）しか見ず、Preview は Debug 構成の設定と履歴を読む。害は Debug で動かしたデータと混ざることだけである。隔離して動く理由を 1 つの型にまとめ、Preview でも一時の suite と一時ディレクトリを使うことをテストで確かめたら完了とする。
 

@@ -6,7 +6,45 @@ import os
 
 @main
 struct KoechoApp: App {
-  static let isTesting = NSClassFromString("XCTestCase") != nil
+  nonisolated enum StartupMode {
+    case normal
+    case hostedTest
+    case preview(suiteName: String, historyDirectory: URL)
+
+    static let current: Self = {
+      let mode = Self(
+        isTesting: NSClassFromString("XCTestCase") != nil,
+        previewEnvironmentValue: ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"]
+      )
+      if case .preview = mode {
+        atexit {
+          guard case .preview(let suiteName, _) = KoechoApp.StartupMode.current else { return }
+          UserDefaults(suiteName: suiteName)!.removePersistentDomain(forName: suiteName)
+        }
+      }
+      return mode
+    }()
+
+    init(isTesting: Bool, previewEnvironmentValue: String?) {
+      if isTesting {
+        self = .hostedTest
+      } else if previewEnvironmentValue == "1" {
+        let launchID = UUID().uuidString
+        self = .preview(
+          suiteName: "com.ryotapoi.Koecho.preview-\(launchID)",
+          historyDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("koecho-preview-history-\(launchID)")
+        )
+      } else {
+        self = .normal
+      }
+    }
+  }
+
+  static var isTesting: Bool {
+    if case .hostedTest = StartupMode.current { return true }
+    return false
+  }
   #if DEBUG
     private static let isHistoryUITest =
       ProcessInfo.processInfo.environment["KOECHO_HISTORY_UI_TEST"] == "1"
@@ -25,55 +63,60 @@ struct KoechoApp: App {
   @State private var inputPanelLanguages = InputPanelLanguages()
 
   init() {
-    self.init(
-      previewEnvironmentValue: ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"],
-      requestAccessibility: Self.requestAccessibility
-    )
+    self.init(requestAccessibility: Self.requestAccessibility)
   }
 
   init(
-    isTesting: Bool = isTesting,
-    previewEnvironmentValue: String?,
+    startupMode: StartupMode = .current,
     isHistoryUITest: Bool = isHistoryUITest,
     requestAccessibility: () -> Bool
   ) {
-    foregroundApplications =
-      !isTesting && previewEnvironmentValue != "1" && !isHistoryUITest
-      ? ForegroundApplications() : nil
-    guard !isTesting else { return }
+    let requestsAccessibility =
+      switch startupMode {
+      case .normal: !isHistoryUITest
+      case .hostedTest, .preview: false
+      }
+    foregroundApplications = requestsAccessibility ? ForegroundApplications() : nil
+    if case .hostedTest = startupMode { return }
     logger.info("Koecho launched")
-    guard previewEnvironmentValue != "1", !isHistoryUITest else { return }
+    guard requestsAccessibility else { return }
     let trusted = requestAccessibility()
     logger.info("Accessibility trusted: \(trusted)")
   }
 
   static func makeInitialAppState(
-    isTesting: Bool = isTesting,
+    startupMode: StartupMode = .current,
     normalDefaults: @autoclosure () -> UserDefaults = .standard,
     testingSuiteName: String? = nil
   ) -> AppState {
     let defaults: UserDefaults
-    if isTesting {
-      // Select the suite before Settings can read or normalize app preferences.
-      // Never fall back to .standard if the isolated suite cannot be created.
-      defaults = testingSuiteName.map { UserDefaults(suiteName: $0)! }
+    switch startupMode {
+    case .hostedTest:
+      defaults =
+        testingSuiteName.map { UserDefaults(suiteName: $0)! }
         ?? HostedTestDefaults.launch.defaults
-    } else {
+    case .preview(let suiteName, _):
+      defaults = UserDefaults(suiteName: suiteName)!
+    case .normal:
       defaults = normalDefaults()
     }
     return AppState(settings: Settings(defaults: defaults))
   }
 
   static func makeInitialHistoryStore(
-    isTesting: Bool = isTesting,
+    startupMode: StartupMode = .current,
     bundleIdentifier: @autoclosure () -> String = Bundle.main.bundleIdentifier!,
     applicationSupportURL: @autoclosure () -> URL = FileManager.default.urls(
       for: .applicationSupportDirectory, in: .userDomainMask
     ).first!,
-    testingDirectoryURL: URL = FileManager.default.temporaryDirectory
+    testingDirectoryURL: @autoclosure () -> URL = FileManager.default.temporaryDirectory
       .appendingPathComponent("koecho-hosted-history-\(UUID().uuidString)")
   ) -> HistoryStore {
-    guard !isTesting else { return HistoryStore(directoryURL: testingDirectoryURL) }
+    switch startupMode {
+    case .hostedTest: return HistoryStore(directoryURL: testingDirectoryURL())
+    case .preview(_, let directory): return HistoryStore(directoryURL: directory)
+    case .normal: break
+    }
     let identifier = bundleIdentifier()
     let support = applicationSupportURL()
     // The historical name identifies migration eligibility, not the runtime identity.
