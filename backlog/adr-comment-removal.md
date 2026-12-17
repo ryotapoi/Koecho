@@ -49,6 +49,7 @@ M4 Pro（14 コア）で、ほかの build・test を重ねずに測った。
 | `history-ui-tests` | build 13 秒 + test 48 秒（中央値） | 過去の成功 3 回・6 回。実行中はデスクトップを操作する |
 | `formal`（記録と一致） | 0.009〜0.012 秒 | 2026-12-17、実入力で `check` の `formal` 段の所要時間を 3 回測った。各 `result.json` に「通した入力と同じ」を確認 |
 | `debug-id` | 4.0〜5.5 ms（中央値 4.3 ms） | 2026-12-17、実際の `project.pbxproj` で段単独を 10 回。`plutil` の変換から判定までを `time.perf_counter` で測った |
+| `source-rules`（製品規則 0 件） | 0.785〜0.800 秒（中央値 0.786 秒） | 2026-12-17、Xcode 27.3 で段単独を直列に 3 回。各回で `swiftc` の解決、コンパイル、runner の実行を含む段全体を `time.monotonic` で測った |
 | TLC（`specs/input-panel/verify.py` 全件、既定の `-Xmx3g`） | 1,477 秒 | 2026-12-17、run `formal-default-heap-defaults` を `time` で 1 回測った。Java オプションや `TLAPLUS_JAR` の上書きなしで、正常検査 5 件・違反検出 86 件・到達確認 83 件が期待どおりに終了 |
 | TLC（旧既定の `-Xmx1200m`） | 12 分 38 秒で失敗 | 2026-12-16、最初のケース `panel-two-rounds` が `OutOfMemoryError` で停止。12-08 の 3 回も同じ失敗。12-05 に通った 4 回は `_JAVA_OPTIONS=-Xmx3g` を指定していた（`panel-two-rounds` だけで 9〜24 分）。12-08 に 3 GB で走らせた 1 回は完了前に中断した |
 | SwiftSyntax の規則の compile | 2.3 秒 | 上の試作の `swiftc`。走らせる時間は 1 ファイルで 1 秒未満 |

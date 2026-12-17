@@ -1,0 +1,206 @@
+import Foundation
+import SwiftParser
+import SwiftSyntax
+
+struct SourceRule {
+  enum Target: CustomStringConvertible {
+    case path(String)
+    case name(String, paths: [String])
+
+    var description: String {
+      switch self {
+      case .path(let path):
+        "path \(path)"
+      case .name(let name, let paths):
+        "name \(name) in \(paths.joined(separator: ", "))"
+      }
+    }
+
+    var paths: [String] {
+      switch self {
+      case .path(let path): [path]
+      case .name(_, let paths): paths
+      }
+    }
+
+    func matches(in tree: SourceFileSyntax) -> [Syntax] {
+      switch self {
+      case .path:
+        [Syntax(tree)]
+      case .name(let name, _):
+        NamedDeclarations(name: name).find(in: tree)
+      }
+    }
+  }
+
+  let id: String
+  let target: Target
+  let guards: [SourceGuard]
+}
+
+struct SourceGuard {
+  let id: String
+  let message: String
+  let violations: (Syntax) -> [Syntax]
+}
+
+private final class NamedDeclarations: SyntaxAnyVisitor {
+  let name: String
+  var matches: [Syntax] = []
+
+  init(name: String) {
+    self.name = name
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  func find(in tree: SourceFileSyntax) -> [Syntax] {
+    walk(tree)
+    return matches
+  }
+
+  override func visitAny(_ node: Syntax) -> SyntaxVisitorContinueKind {
+    if node.asProtocol(NamedDeclSyntax.self)?.name.text == name {
+      matches.append(node)
+    }
+    return .visitChildren
+  }
+}
+
+private struct SourceRuleFailure: Error, CustomStringConvertible {
+  let description: String
+
+  init(_ description: String) {
+    self.description = description
+  }
+}
+
+private struct SourceRuleInput {
+  let tree: SourceFileSyntax
+  let locations: SourceLocationConverter
+
+  init(_ file: URL) throws {
+    tree = Parser.parse(source: try String(contentsOf: file, encoding: .utf8))
+    guard !tree.hasError else {
+      throw SourceRuleFailure("\(file.path): could not parse Swift source")
+    }
+    locations = SourceLocationConverter(fileName: file.path, tree: tree)
+  }
+}
+
+private struct SourceViolation {
+  let guardID: String
+  let diagnostic: String
+}
+
+extension SourceRule {
+  fileprivate func violations(in inputs: [SourceRuleInput]) throws -> [SourceViolation] {
+    var matched = false
+    var findings: [SourceViolation] = []
+    for input in inputs {
+      let matches = target.matches(in: input.tree)
+      matched = matched || !matches.isEmpty
+      for match in matches {
+        for check in guards {
+          for node in check.violations(match) {
+            let location = input.locations.location(for: node.positionAfterSkippingLeadingTrivia)
+            findings.append(
+              SourceViolation(
+                guardID: check.id,
+                diagnostic:
+                  "\(location.file):\(location.line):\(location.column): \(id)/\(check.id): \(check.message)"
+              ))
+          }
+        }
+      }
+    }
+    guard matched else {
+      throw SourceRuleFailure("\(id): no target matched \(target)")
+    }
+    return findings
+  }
+}
+
+private struct ViolationFixture: Decodable {
+  let guardID: String
+  let mutation: String
+  let fixture: String
+}
+
+extension SourceRule {
+  fileprivate func verifyFixtures(in directory: URL) throws -> [String] {
+    let table = directory.appendingPathComponent("conditions.json")
+    let rows = try JSONDecoder().decode([ViolationFixture].self, from: Data(contentsOf: table))
+    let expected = Set(rows.map(\.guardID))
+    guard !rows.isEmpty, expected.count == rows.count,
+      Set(rows.map(\.mutation)).count == rows.count,
+      Set(rows.map(\.fixture)).count == rows.count
+    else {
+      throw SourceRuleFailure(
+        "\(table.path): each row must name a distinct guard, mutation and fixture")
+    }
+    let guardIDs = Set(guards.map(\.id))
+    guard guardIDs.count == guards.count else {
+      throw SourceRuleFailure("\(id): registered guards must have distinct IDs")
+    }
+    let missingRows = guardIDs.subtracting(expected).sorted()
+    guard missingRows.isEmpty else {
+      throw SourceRuleFailure(
+        "\(id): guards missing from conditions.json: \(missingRows.joined(separator: ", "))")
+    }
+
+    var verified: Set<String> = []
+    var problems: [String] = []
+    for row in rows {
+      do {
+        let input = try SourceRuleInput(directory.appendingPathComponent(row.fixture))
+        let detected = Set(try violations(in: [input]).map(\.guardID))
+        if detected == [row.guardID] {
+          verified.insert(row.guardID)
+        } else {
+          let actual = detected.isEmpty ? "none" : detected.sorted().joined(separator: ", ")
+          problems.append(
+            "\(id)/\(row.guardID): \(row.fixture) expected only \(row.guardID), detected \(actual)")
+        }
+      } catch {
+        problems.append("\(id)/\(row.guardID): \(row.fixture): \(error)")
+      }
+    }
+
+    let unverified = expected.subtracting(verified).sorted()
+    if !unverified.isEmpty {
+      problems.append("\(id): unverified fixture rows: \(unverified.joined(separator: ", "))")
+    }
+    return problems
+  }
+}
+
+func checkSourceRules(_ rules: [SourceRule], root: URL) throws -> [String] {
+  let fixtures = root.appendingPathComponent("scripts/testdata/source-rule-violations")
+  let ruleIDs = Set(rules.map(\.id))
+  guard ruleIDs.count == rules.count else {
+    throw SourceRuleFailure("Registered source rules must have distinct IDs")
+  }
+  let fileManager = FileManager.default
+  if fileManager.fileExists(atPath: fixtures.path) {
+    let directories = try fileManager.contentsOfDirectory(
+      at: fixtures, includingPropertiesForKeys: [.isDirectoryKey])
+    let fixtureRules = try directories.filter {
+      try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+    }
+    let unregistered = Set(fixtureRules.map(\.lastPathComponent)).subtracting(ruleIDs).sorted()
+    guard unregistered.isEmpty else {
+      throw SourceRuleFailure(
+        "Fixture directories without a registered rule: \(unregistered.joined(separator: ", "))")
+    }
+  }
+
+  var problems: [String] = []
+  for rule in rules {
+    problems += try rule.verifyFixtures(in: fixtures.appendingPathComponent(rule.id))
+    let sources = rule.target.paths.map { root.appendingPathComponent($0) }
+    let existing = sources.filter { fileManager.fileExists(atPath: $0.path) }
+    let inputs = try existing.map(SourceRuleInput.init)
+    problems += try rule.violations(in: inputs).map(\.diagnostic)
+  }
+  return problems
+}

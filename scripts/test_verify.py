@@ -374,7 +374,8 @@ class FormalTests(unittest.TestCase):
         self.record = self.inputs / 'verified-inputs.sha256'
         self.git('init', '-q')
         self.git('add', 'specs/input-panel')
-        for name, value in (('ROOT', self.root), ('HELPER_TEST_DIRECTORIES', ()), ('CHECK_GATES', ())):
+        for name, value in (('ROOT', self.root), ('HELPER_TEST_DIRECTORIES', ()), ('CHECK_GATES', ()),
+                            ('source_rules', Mock(return_value={'success': True}))):
             patcher = patch.object(verify, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -557,7 +558,8 @@ class CatalogTests(unittest.TestCase):
                                '    "B" : {\n      "x" : "é"\n    }\n  }\n}')
 
     def test_check_runs_every_gate_and_fails_when_any_one_fails(self):
-        for failing in ('helper-tests', 'debug-id', 'formal', 'build', 'package-tests', 'app-tests'):
+        for failing in ('helper-tests', 'debug-id', 'formal', 'source-rules-compile', 'source-rules-run',
+                        'build', 'package-tests', 'app-tests'):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
                 invoked = []
 
@@ -568,9 +570,14 @@ class CatalogTests(unittest.TestCase):
                         kwargs['stdout'].write('Ran 2 tests\n\nOK\n')
                     return Mock(returncode=1 if step == failing else 0)
 
+                def run_source_rules(command, evidence, timeout):
+                    return {'success': failing != f'source-rules-{evidence.name}'}
+
                 with patch.object(verify, 'ROOT', Path(directory)), \
                      patch.object(verify, 'debug_id', return_value={'success': failing != 'debug-id'}), \
                      patch.object(verify, 'formal', return_value={'success': failing != 'formal'}), \
+                     patch.object(verify.subprocess, 'check_output', return_value='/toolchain/usr/bin/swiftc\n'), \
+                     patch.object(verify, 'run_logged', side_effect=run_source_rules), \
                      patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                      patch.object(sys, 'stdout', io.StringIO()), \
                      patch.object(verify.subprocess, 'run', side_effect=run_step):
@@ -580,7 +587,14 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(sorted(set(invoked)), ['app-tests', 'build', 'helper-tests', 'package-tests'])
                 self.assertEqual(invoked.count('helper-tests'), len(verify.HELPER_TEST_DIRECTORIES))
                 result = json.loads((Path(directory) / '.tmp/verification/cli/all/result.json').read_text())
-                self.assertEqual(set(result['failed_steps']), {failing})
+                source_rules = next(step for step in result['steps'] if step['step'] == 'source-rules')
+                self.assertEqual(source_rules['compile']['success'], failing != 'source-rules-compile')
+                if failing == 'source-rules-compile':
+                    self.assertNotIn('run', source_rules)
+                else:
+                    self.assertEqual(source_rules['run']['success'], failing != 'source-rules-run')
+                failed_step = 'source-rules' if failing.startswith('source-rules-') else failing
+                self.assertEqual(set(result['failed_steps']), {failed_step})
 
     def test_module_boundaries_reject_core_io_frameworks_and_reexports(self):
         sources = {
@@ -618,6 +632,7 @@ class CatalogTests(unittest.TestCase):
                  patch.object(verify, 'ROOT', Path(directory)), \
                  patch.object(verify, 'debug_id', return_value={'success': True}), \
                  patch.object(verify, 'formal', return_value={'success': True}), \
+                 patch.object(verify, 'source_rules', return_value={'success': True}), \
                  patch.object(verify, 'module_boundary_problems', return_value=problems), \
                  patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                  patch.object(sys, 'stdout', io.StringIO()), \
@@ -638,6 +653,7 @@ class CatalogTests(unittest.TestCase):
              patch.object(verify, 'ROOT', Path(directory)), \
              patch.object(verify, 'debug_id', return_value={'success': True}), \
              patch.object(verify, 'formal', return_value={'success': True}), \
+             patch.object(verify, 'source_rules', return_value={'success': True}), \
              patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
              patch.object(sys, 'stdout', io.StringIO()), \
              patch.object(verify.subprocess, 'run', side_effect=run_step):

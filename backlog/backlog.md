@@ -33,7 +33,7 @@ ADR とコメントを仕組みに置き換え、繰り返したミスを止め�
 
   設計の「環境の固定 > 検証・Debug 用の bundle ID」と、利用者の決定 1。Debug 構成の `PRODUCT_BUNDLE_IDENTIFIER` を `com.ryotapoi.Koecho.Debug`、表示名を `Koecho Debug` にし、Debug 構成だけメニューの先頭に `Koecho Debug` と出す。Release は今のままにする。verify-koecho の `.Verification` と `history-ui-tests` の `.HistoryUITest` が今の ID のまま作られ、`verify.py check` が通ることを確かめる。Debug と Release の ID が同じなら失敗する検査 `debug-id` を足し、0699e44^ と今の HEAD の設定で失敗することを示したら完了とする。
 
-- [ ] 構文木の規則を走らせる仕組みと、違反 fixture の表を作る
+- [x] 構文木の規則を走らせる仕組みと、違反 fixture の表を作る
 
   設計の「横断 C」。toolchain の SwiftSyntax で規則を compile して走らせる段 `source-rules` と、規則ごとの違反 fixture・条件表の仕組みを作る。表のすべての行を実行しなかったら失敗すること、名前で探す対象が 1 つも無ければ失敗することを、それぞれ mutation で示したら完了とする。規則はまだ入れない。
 

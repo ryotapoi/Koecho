@@ -515,6 +515,33 @@ def formal(evidence, timeout, *, force=False):
     return result
 
 
+def source_rules(evidence, timeout):
+    started = time.monotonic()
+    result = {'success': False}
+    try:
+        swiftc = Path(subprocess.check_output(
+            ['xcrun', '--find', 'swiftc'], text=True, timeout=timeout).strip())
+        modules = swiftc.parent.parent / 'lib/swift/host'
+        sources = sorted((ROOT / 'scripts/source_rules').glob('*.swift'))
+        binary = evidence / 'source-rules'
+        compile_evidence = evidence / 'compile'
+        compile_evidence.mkdir()
+        result['compile'] = run_logged(
+            [str(swiftc), '-I', str(modules), '-L', str(modules),
+             '-Xlinker', '-rpath', '-Xlinker', str(modules),
+             '-lSwiftSyntax', '-lSwiftParser', *map(str, sources), '-o', str(binary)],
+            compile_evidence, timeout)
+        if result['compile']['success']:
+            run_evidence = evidence / 'run'
+            run_evidence.mkdir()
+            result['run'] = run_logged([str(binary), str(ROOT)], run_evidence, timeout)
+            result['success'] = result['run']['success']
+    except (OSError, subprocess.SubprocessError) as error:
+        result['message'] = str(error)
+    result['duration_seconds'] = round(time.monotonic() - started, 3)
+    return result
+
+
 def check(run, timeout):
     """Run every automatic gate so a change never depends on choosing the right subset."""
     evidence = ROOT / '.tmp/verification/cli' / run
@@ -535,6 +562,9 @@ def check(run, timeout):
     formal_evidence = evidence / 'formal'
     formal_evidence.mkdir()
     steps.append({'step': 'formal', **formal(formal_evidence, FORMAL_TIMEOUT)})
+    source_rules_evidence = evidence / 'source-rules'
+    source_rules_evidence.mkdir()
+    steps.append({'step': 'source-rules', **source_rules(source_rules_evidence, timeout)})
     for gate in CHECK_GATES:
         gate_run = f'{run}-{gate}'
         completed = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), gate,
