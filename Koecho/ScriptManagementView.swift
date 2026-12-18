@@ -9,9 +9,13 @@ struct ScriptManagementView: View {
   @State private var isTimeoutPopoverPresented = false
 
   var body: some View {
+    let resetTitle: LocalizedStringResource = "Reset Scripts"
     VStack(spacing: 0) {
       if settings.isScriptsProtected {
-        ScriptListProtectionNotice {
+        ListProtectionNotice(
+          message: "Saved scripts could not be read. Editing is disabled to protect the saved data.",
+          resetTitle: resetTitle
+        ) {
           isResetConfirmationPresented = true
         }
       }
@@ -23,17 +27,14 @@ struct ScriptManagementView: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
-    .confirmationDialog(
+    .resetConfirmation(
       "Reset Scripts?",
       isPresented: $isResetConfirmationPresented,
-      titleVisibility: .visible
+      resetTitle: resetTitle,
+      message: "This permanently discards the unreadable saved scripts and starts with an empty list."
     ) {
-      Button("Reset Scripts", role: .destructive) {
-        selection = nil
-        settings.resetScripts()
-      }
-    } message: {
-      Text("This permanently discards the unreadable saved scripts and starts with an empty list.")
+      selection = nil
+      settings.resetScripts()
     }
   }
 
@@ -158,21 +159,6 @@ struct ScriptManagementView: View {
     guard let id = selection else { return }
     selection = nil
     settings.deleteScript(id: id)
-  }
-}
-
-private struct ScriptListProtectionNotice: View {
-  let reset: () -> Void
-
-  var body: some View {
-    HStack {
-      Label("Saved scripts could not be read. Editing is disabled to protect the saved data.", systemImage: "exclamationmark.triangle.fill")
-        .foregroundStyle(.orange)
-      Spacer()
-      Button("Reset Scripts", role: .destructive, action: reset)
-    }
-    .padding()
-    .background(.quaternary)
   }
 }
 

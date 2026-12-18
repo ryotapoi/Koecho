@@ -38,16 +38,35 @@ struct HotkeySettingsView: View {
         .pickerStyle(.radioGroup)
       }
       Section("Input panel shortcuts") {
-        shortcutRow(.voiceInput, key: $voiceInput.voiceInputShortcutKey)
-        shortcutRow(.nextLanguage, key: $voiceInput.nextLanguageShortcutKey)
-        shortcutRow(.replaceSelection, key: $replacement.replacementShortcutKey)
-        shortcutRow(.replaceAll, key: $replacement.replacementAllShortcutKey)
-        shortcutRow(
-          .nextReplacementCandidate, key: $replacement.nextReplacementCandidateShortcutKey)
-        shortcutRow(
-          .previousReplacementCandidate, key: $replacement.previousReplacementCandidateShortcutKey)
+        ShortcutKeyRow(
+          label: InputPanelShortcutConflict.Action.voiceInput.label,
+          shortcutKey: $voiceInput.voiceInputShortcutKey
+        )
+        ShortcutKeyRow(
+          label: InputPanelShortcutConflict.Action.nextLanguage.label,
+          shortcutKey: $voiceInput.nextLanguageShortcutKey
+        )
+        ShortcutKeyRow(
+          label: InputPanelShortcutConflict.Action.replaceSelection.label,
+          shortcutKey: $replacement.replacementShortcutKey
+        )
+        ShortcutKeyRow(
+          label: InputPanelShortcutConflict.Action.replaceAll.label,
+          shortcutKey: $replacement.replacementAllShortcutKey
+        )
+        ShortcutKeyRow(
+          label: InputPanelShortcutConflict.Action.nextReplacementCandidate.label,
+          shortcutKey: $replacement.nextReplacementCandidateShortcutKey
+        )
+        ShortcutKeyRow(
+          label: InputPanelShortcutConflict.Action.previousReplacementCandidate.label,
+          shortcutKey: $replacement.previousReplacementCandidateShortcutKey
+        )
         VStack(alignment: .leading, spacing: 4) {
-          shortcutRow(.autoRunCycle, key: $script.autoRunShortcutKey)
+          ShortcutKeyRow(
+            label: InputPanelShortcutConflict.Action.autoRunCycle.label,
+            shortcutKey: $script.autoRunShortcutKey
+          )
           Text("Cycle through scripts to auto-run on confirm")
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -57,18 +76,6 @@ struct HotkeySettingsView: View {
     }
     .formStyle(.grouped)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-  }
-
-  private func shortcutRow(
-    _ action: InputPanelShortcutConflict.Action, key: Binding<ShortcutKey?>
-  ) -> some View {
-    let label = action.label
-    return HStack {
-      Text(label)
-      Spacer()
-      ShortcutKeyRecorder(label: label, shortcutKey: key)
-        .frame(width: 120)
-    }
   }
 }
 

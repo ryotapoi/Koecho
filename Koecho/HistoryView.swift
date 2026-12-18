@@ -63,18 +63,15 @@ struct HistoryView: View {
     .onChange(of: historyStore.entries) {
       updateFilteredEntries()
     }
-    .confirmationDialog(
+    .resetConfirmation(
       "Reset History?",
       isPresented: $isShowingResetConfirmation,
-      titleVisibility: .visible
+      resetTitle: "Reset History",
+      message: "This permanently replaces the unreadable history with an empty history."
     ) {
-      Button("Reset History", role: .destructive) {
-        if !historyStore.initializeUnavailableHistory() {
-          isShowingResetError = true
-        }
+      if !historyStore.initializeUnavailableHistory() {
+        isShowingResetError = true
       }
-    } message: {
-      Text("This permanently replaces the unreadable history with an empty history.")
     }
     .alert("History Could Not Be Reset", isPresented: $isShowingResetError) {
       Button("OK", role: .cancel) {}

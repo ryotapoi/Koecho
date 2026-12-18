@@ -92,23 +92,13 @@ struct ScriptEditView: View {
           .foregroundStyle(.red)
       }
 
-      shortcutControl
+      ShortcutKeyRow(label: "Shortcut Key", shortcutKey: $script.shortcutKey)
       if let shortcutConflict {
         InputPanelShortcutConflictSection(conflicts: [shortcutConflict])
       }
     }
     .formStyle(.grouped)
     .frame(maxHeight: .infinity, alignment: .top)
-  }
-
-  private var shortcutControl: some View {
-    HStack {
-      let label: LocalizedStringResource = "Shortcut Key"
-      Text(label)
-      Spacer()
-      ShortcutKeyRecorder(label: label, shortcutKey: $script.shortcutKey)
-        .frame(width: 120)
-    }
   }
 
   private func chooseFile() {

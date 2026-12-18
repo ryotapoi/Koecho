@@ -18,9 +18,13 @@ struct ReplacementRuleManagementView: View {
   }
 
   var body: some View {
+    let resetTitle: LocalizedStringResource = "Reset Replacement Rules"
     VStack(spacing: 0) {
       if settings.isReplacementRulesProtected {
-        ReplacementRulesProtectionNotice {
+        ListProtectionNotice(
+          message: "Saved replacement rules could not be read. Editing is disabled to protect the saved data.",
+          resetTitle: resetTitle
+        ) {
           isResetConfirmationPresented = true
         }
       }
@@ -36,17 +40,14 @@ struct ReplacementRuleManagementView: View {
     .onChange(of: settings.replacementRules) {
       updateDuplicatePatterns()
     }
-    .confirmationDialog(
+    .resetConfirmation(
       "Reset Replacement Rules?",
       isPresented: $isResetConfirmationPresented,
-      titleVisibility: .visible
+      resetTitle: resetTitle,
+      message: "This permanently discards the unreadable saved replacement rules and starts with an empty list."
     ) {
-      Button("Reset Replacement Rules", role: .destructive) {
-        selection = nil
-        settings.resetReplacementRules()
-      }
-    } message: {
-      Text("This permanently discards the unreadable saved replacement rules and starts with an empty list.")
+      selection = nil
+      settings.resetReplacementRules()
     }
   }
 
@@ -147,21 +148,6 @@ struct ReplacementRuleManagementView: View {
 
   private func localizedDisplayName(for rule: ReplacementRule) -> String {
     rule.displayName ?? String(localized: "New Rule")
-  }
-}
-
-private struct ReplacementRulesProtectionNotice: View {
-  let reset: () -> Void
-
-  var body: some View {
-    HStack {
-      Label("Saved replacement rules could not be read. Editing is disabled to protect the saved data.", systemImage: "exclamationmark.triangle.fill")
-        .foregroundStyle(.orange)
-      Spacer()
-      Button("Reset Replacement Rules", role: .destructive, action: reset)
-    }
-    .padding()
-    .background(.quaternary)
   }
 }
 
