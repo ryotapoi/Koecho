@@ -4,6 +4,17 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.2 — 2026-12-18
+
+### Bug Fixes
+
+- If Koecho cannot read whether the built-in scripts were already added, it now shows a warning at launch and does not add them again. Previously the built-in scripts could be added again.
+
+### Internal
+
+- Builds run from Xcode now use a separate app identity, so their settings, history, and permissions no longer mix with the installed Koecho. Xcode previews and tests also keep their settings and history apart from everyday data.
+- Verification now checks the Xcode version, formal models, source rules, comment limits, Markdown links, and recorded build settings and saved data formats.
+
 ## 2.2.1 — 2026-12-13
 
 ### What's New
