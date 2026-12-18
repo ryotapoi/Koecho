@@ -14,6 +14,7 @@ struct MenuBarContent: View {
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
+    let panelActions: InputPanelState.AvailableActions = appState.panelActions
     #if DEBUG
       Text(verbatim: "Koecho Debug")
     #endif
@@ -30,9 +31,9 @@ struct MenuBarContent: View {
         onSelect: appState.selectAutoRunScript)
     }
     .labelStyle(.titleAndIcon)
-    .disabled(appState.settings.script.eligibleAutoRunScripts.isEmpty || !appState.inputPanel.canSelectAutoScript)
+    .disabled(panelActions.autoRunSelectionDisabled)
 
-    recognitionLanguageMenu
+    recognitionLanguageMenu(panelActions: panelActions)
 
     Button("Copy Last Content") {
       copyLastContentToClipboard()
@@ -79,7 +80,7 @@ struct MenuBarContent: View {
   }
 
   @ViewBuilder
-  private var recognitionLanguageMenu: some View {
+  private func recognitionLanguageMenu(panelActions: InputPanelState.AvailableActions) -> some View {
     if Self.shouldShowRecognitionLanguageMenu(
       appState: appState,
       downloadedLocales: downloadedLocales
@@ -100,7 +101,7 @@ struct MenuBarContent: View {
           }
         }
       }
-      .disabled(!appState.inputPanel.canChangeRecognition)
+      .disabled(panelActions.recognitionDisabled)
     }
   }
 

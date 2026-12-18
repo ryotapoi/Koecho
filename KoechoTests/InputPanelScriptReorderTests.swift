@@ -19,33 +19,6 @@ struct InputPanelScriptReorderTests {
     scripts.map(\.name)
   }
 
-  @Test func promptKeepsItsSelectedScriptButtonEnabled() {
-    let selectedScript = Script(name: "Selected", scriptPath: "/bin/selected")
-    let otherScript = Script(name: "Other", scriptPath: "/bin/other")
-
-    #expect(
-      !InputPanelScriptStrip.isExecutionDisabled(
-        isRunningScript: false,
-        selectedScriptID: selectedScript.id,
-        scriptID: selectedScript.id
-      )
-    )
-    #expect(
-      InputPanelScriptStrip.isExecutionDisabled(
-        isRunningScript: false,
-        selectedScriptID: selectedScript.id,
-        scriptID: otherScript.id
-      )
-    )
-    #expect(
-      InputPanelScriptStrip.isExecutionDisabled(
-        isRunningScript: true,
-        selectedScriptID: selectedScript.id,
-        scriptID: selectedScript.id
-      )
-    )
-  }
-
   @Test func movesFirstItemBeforeMiddleItem() {
     let scripts = scripts()
 

@@ -6,36 +6,26 @@ import SwiftUI
 struct InputPanelToolbar: View {
   let availableWidth: CGFloat
   let isVoiceInputEnabled: Bool
-  let canChangeRecognition: Bool
+  let panelActions: InputPanelState.AvailableActions
   var languages = InputPanelLanguages()
   var selectedLanguage = "ja-JP"
   var onSelectLanguage: (String) async -> Void = { _ in }
   let scriptSettings: ScriptSettings
   var onSelectAutoScript: (UUID?) -> Void = { _ in }
-  let isRunningScript: Bool
-  var isProcessingConfirmation: () -> Bool = { false }
   let hasPromptScript: Bool
-  let canUndoScript: Bool
   let hotkeyConfig: HotkeyConfig
   var pasteTarget: NSRunningApplication?
   var isPasteTargetPinned = false
-  var canTogglePasteTargetPin = false
   var onTogglePasteTargetPin: (NSRunningApplication?) -> Void = { _ in }
   var onSwitchEngine: () async -> Void
   var onUndoScript: () -> Void
   var onConfirm: () -> Void
-
-  private var hasAutoRunScripts: Bool {
-    !scriptSettings.eligibleAutoRunScripts.isEmpty
-  }
 
   private var isVoiceEnabled: Bool {
     isVoiceInputEnabled
   }
 
   var body: some View {
-    let isConfirming = isProcessingConfirmation()
-
     ScrollView(.horizontal) {
       HStack(spacing: 8) {
         HStack(spacing: 2) {
@@ -44,14 +34,14 @@ struct InputPanelToolbar: View {
             languageMenu
           }
         }
-        .disabled(!canChangeRecognition)
+        .disabled(panelActions.recognitionDisabled)
 
-        if canUndoScript {
+        if panelActions.showsUndoScript {
           Button("Undo Script", systemImage: "arrow.uturn.backward") {
             onUndoScript()
           }
           .buttonStyle(.koechoToolbar(isEmphasized: true))
-          .disabled(isRunningScript || hasPromptScript)
+          .disabled(panelActions.undoScriptDisabled)
         }
 
         Spacer(minLength: 8)
@@ -64,7 +54,7 @@ struct InputPanelToolbar: View {
           HStack(spacing: 8) {
             Text(hotkeyConfig.modifierBadge)
               .font(.caption.bold())
-              .toolbarProgress(isShowing: isConfirming)
+              .toolbarProgress(isShowing: panelActions.showsConfirmationProgress)
             Text("Confirm")
               .font(.caption.bold())
           }
@@ -72,13 +62,13 @@ struct InputPanelToolbar: View {
         .accessibilityLabel(Text("Confirm"))
         .buttonStyle(.koechoToolbar(isPrimary: !hasPromptScript))
         .keyboardShortcut(.return, modifiers: .command)
-        .disabled(isRunningScript || isConfirming)
+        .disabled(panelActions.confirmationDisabled)
 
         if pasteTarget != nil || isPasteTargetPinned {
           PasteTargetButton(application: pasteTarget, isPinned: isPasteTargetPinned) {
             onTogglePasteTargetPin(pasteTarget)
           }
-          .disabled(!canTogglePasteTargetPin)
+          .disabled(panelActions.pasteTargetPinDisabled)
         }
       }
       .frame(minWidth: max(0, availableWidth - 24))
@@ -166,7 +156,7 @@ struct InputPanelToolbar: View {
 
   @ViewBuilder
   private var autoRunMenu: some View {
-    if hasAutoRunScripts {
+    if panelActions.hasAutoRunScripts {
       Menu {
         Text("Auto-run on Confirm")
         AutoRunScriptMenuContent(
@@ -177,7 +167,7 @@ struct InputPanelToolbar: View {
       .labelStyle(.titleAndIcon)
       .menuStyle(.borderlessButton)
       .buttonStyle(.koechoToolbar())
-      .disabled(isRunningScript || isProcessingConfirmation())
+      .disabled(panelActions.autoRunSelectionDisabled)
       .fixedSize()
       .help(
         helpText(
@@ -190,7 +180,7 @@ struct InputPanelToolbar: View {
         AutoRunScriptLabel(script: nil)
       }
       .buttonStyle(.koechoToolbar())
-      .disabled(true)
+      .disabled(panelActions.autoRunSelectionDisabled)
     }
   }
 }
@@ -275,13 +265,11 @@ extension HotkeyConfig {
       InputPanelToolbar(
         availableWidth: 350,
         isVoiceInputEnabled: true,
-        canChangeRecognition: true,
+        panelActions: InputPanelState.closed.availableActions(),
         languages: title == "Voice" || title == "音声" ? InputPanelLanguages() : languages,
         selectedLanguage: title,
         scriptSettings: scriptSettings,
-        isRunningScript: false,
         hasPromptScript: false,
-        canUndoScript: false,
         hotkeyConfig: .default,
         onSwitchEngine: {},
         onUndoScript: {},
@@ -316,13 +304,11 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 560,
     isVoiceInputEnabled: true,
-    canChangeRecognition: true,
+    panelActions: InputPanelState.closed.availableActions(hasUndoScript: true, hasAutoRunScripts: true),
     languages: languages,
     selectedLanguage: "ja-JP",
     scriptSettings: scriptSettings,
-    isRunningScript: false,
     hasPromptScript: false,
-    canUndoScript: true,
     hotkeyConfig: .default,
     onSwitchEngine: {},
     onUndoScript: {},
@@ -372,13 +358,11 @@ extension HotkeyConfig {
           InputPanelToolbar(
             availableWidth: 350,
             isVoiceInputEnabled: false,
-            canChangeRecognition: state.canChangeRecognition,
+            panelActions: state.availableActions(
+              hasAutoRunScripts: !settings.script.eligibleAutoRunScripts.isEmpty),
             languages: languages,
             scriptSettings: settings.script,
-            isRunningScript: state.isRunningScript,
-            isProcessingConfirmation: { state.isConfirming },
             hasPromptScript: false,
-            canUndoScript: false,
             hotkeyConfig: HotkeyConfig(modifierKey: modifier, side: .left, tapMode: .singleToggle),
             onSwitchEngine: {},
             onUndoScript: {},
@@ -410,13 +394,11 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 350,
     isVoiceInputEnabled: false,
-    canChangeRecognition: true,
+    panelActions: InputPanelState.closed.availableActions(hasAutoRunScripts: true),
     languages: languages,
     selectedLanguage: "en-US",
     scriptSettings: scriptSettings,
-    isRunningScript: false,
     hasPromptScript: false,
-    canUndoScript: false,
     hotkeyConfig: .default,
     onSwitchEngine: {},
     onUndoScript: {},
@@ -436,11 +418,9 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 350,
     isVoiceInputEnabled: true,
-    canChangeRecognition: true,
+    panelActions: InputPanelState.closed.availableActions(hasAutoRunScripts: true),
     scriptSettings: scriptSettings,
-    isRunningScript: false,
     hasPromptScript: true,
-    canUndoScript: false,
     hotkeyConfig: .default,
     onSwitchEngine: {},
     onUndoScript: {},
@@ -456,11 +436,9 @@ extension HotkeyConfig {
   return InputPanelToolbar(
     availableWidth: 350,
     isVoiceInputEnabled: true,
-    canChangeRecognition: true,
+    panelActions: InputPanelState.closed.availableActions(),
     scriptSettings: scriptSettings,
-    isRunningScript: false,
     hasPromptScript: false,
-    canUndoScript: false,
     hotkeyConfig: .default,
     onSwitchEngine: {},
     onUndoScript: {},

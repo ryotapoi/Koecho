@@ -14,7 +14,12 @@ public final class AppState {
   public private(set) var lastContent: String?
   public private(set) var inputPanel: InputPanelState = .closed
   public var isInputPanelVisible: Bool { inputPanel.visibleRound != nil }
-  public var isRunningScript: Bool { inputPanel.isRunningScript }
+  public var panelActions: InputPanelState.AvailableActions {
+    inputPanel.availableActions(
+      hasUndoScript: scriptUndoText != nil,
+      hasAutoRunScripts: !settings.script.eligibleAutoRunScripts.isEmpty
+    )
+  }
   public var promptScript: Script? { inputPanel.visibleRound?.prompt }
   public var errorMessage: String?
   public var promptText: String = ""

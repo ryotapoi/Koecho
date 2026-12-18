@@ -226,6 +226,59 @@ public enum InputPanelState {
   public var canSelectAutoScript: Bool { transition(.selectScript) != nil }
   public var canChangeRecognition: Bool { transition(.changeRecognition) != nil }
 
+  public struct AvailableActions {
+    public struct ScriptAction {
+      public let executionDisabled: Bool
+    }
+
+    public let recognitionDisabled: Bool
+    public let showsUndoScript: Bool
+    public let undoScriptDisabled: Bool
+    public let confirmationDisabled: Bool
+    public var showsConfirmationProgress: Bool { confirming }
+    public let pasteTargetPinDisabled: Bool
+    public let hasAutoRunScripts: Bool
+    public let autoRunSelectionDisabled: Bool
+    public var scriptStripDisabled: Bool { confirming }
+    public let scriptReorderingEnabled: Bool
+    public let promptExecutionDisabled: Bool
+    public var promptCancellationDisabled: Bool { scriptRunning }
+    public var promptSubmissionDisabled: Bool { confirming }
+    fileprivate let scriptRunning: Bool
+    fileprivate let confirming: Bool
+    fileprivate let selectedScriptID: UUID?
+
+    public func scriptAction(for id: UUID) -> ScriptAction {
+      ScriptAction(
+        executionDisabled: scriptRunning || (selectedScriptID != nil && selectedScriptID != id)
+      )
+    }
+  }
+
+  public func availableActions(
+    hasUndoScript: Bool = false,
+    hasAutoRunScripts: Bool = false
+  ) -> AvailableActions {
+    let selectedScriptID = visibleRound?.prompt?.id
+    let scriptRunning = isRunningScript
+    let confirming = isConfirming
+    let busy = scriptRunning || confirming
+    return AvailableActions(
+      recognitionDisabled: !canChangeRecognition,
+      showsUndoScript: hasUndoScript,
+      undoScriptDisabled: scriptRunning || selectedScriptID != nil,
+      confirmationDisabled: busy,
+      pasteTargetPinDisabled: !isEditing,
+      hasAutoRunScripts: hasAutoRunScripts,
+      autoRunSelectionDisabled: !hasAutoRunScripts || !canSelectAutoScript,
+      scriptReorderingEnabled: !scriptRunning && selectedScriptID == nil,
+      promptExecutionDisabled: busy,
+      scriptRunning: scriptRunning,
+      confirming: confirming,
+      selectedScriptID: selectedScriptID
+    )
+  }
+
   public func acceptsManual(_ script: Script) -> Bool {
     guard case .editing(let editor) = self else { return false }
     return editor.round.prompt == nil || editor.round.prompt == script

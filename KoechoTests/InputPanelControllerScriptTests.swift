@@ -108,7 +108,7 @@ extension InputPanelControllerTests {
 
     ctx.controller.cancel()
 
-    #expect(ctx.appState.isRunningScript == false)
+    #expect(ctx.appState.inputPanel.isRunningScript == false)
     #expect(ctx.appState.promptScript == nil)
     #expect(ctx.appState.promptText == "")
     #expect(ctx.appState.scriptUndoText == nil)
@@ -368,7 +368,7 @@ extension InputPanelControllerTests {
     let secondPID = try await waitForPID("second")
     await firstTask.value
     try await waitForExit(firstPID)
-    #expect(ctx.appState.isRunningScript)
+    #expect(ctx.appState.inputPanel.isRunningScript)
     #expect(ctx.appState.lastContent == "original")
     #expect(ctx.appState.inputText == "new text")
     #expect(ctx.appState.errorMessage == nil)
@@ -379,7 +379,7 @@ extension InputPanelControllerTests {
     await secondTask.value
     #expect(ctx.appState.lastContent == "new text")
     try await waitForExit(secondPID)
-    #expect(!ctx.appState.isRunningScript)
+    #expect(!ctx.appState.inputPanel.isRunningScript)
     ctx.controller.showPanel()
     ctx.appState.setInputText("recovery")
     findVoiceInputTextView(in: ctx.controller)?.replaceText("recovery")
@@ -545,8 +545,8 @@ extension InputPanelControllerTests {
     try #require(engine.stopCallCount == 1)
     try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
     let manual = try #require(ctx.controller.shortcutScriptTask)
-    for _ in 0..<100 where !ctx.appState.isRunningScript { await Task.yield() }
-    try #require(ctx.appState.isRunningScript)
+    for _ in 0..<100 where !ctx.appState.inputPanel.isRunningScript { await Task.yield() }
+    try #require(ctx.appState.inputPanel.isRunningScript)
     #expect(!view.isEditable)
     #expect(engine.stopCallCount == 1)
     engine.delegate?.voiceInput(didFinalize: "stale")
@@ -559,7 +559,7 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "BODY DRAFT")
     #expect(view.finalizedString == "BODY DRAFT")
     #expect(view.isEditable)
-    #expect(!ctx.appState.isRunningScript)
+    #expect(!ctx.appState.inputPanel.isRunningScript)
   }
 
   @Test func manualResultIsInRealEditorBeforeFirstResumedFinalization() async throws {
@@ -881,7 +881,7 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "original")
     #expect(ctx.appState.errorMessage != nil)
     #expect(ctx.appState.isInputPanelVisible)
-    #expect(!ctx.appState.isRunningScript)
+    #expect(!ctx.appState.inputPanel.isRunningScript)
     #expect(ctx.paster.pastedTexts.isEmpty)
     let textView = try #require(findVoiceInputTextView(in: ctx.controller))
     textView.insertText(

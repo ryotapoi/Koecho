@@ -1,13 +1,14 @@
+import AppKit
 import KoechoCore
+import KoechoPlatform
 import SwiftUI
 
 struct PromptInputView: View {
   @Binding var promptText: String
   @Binding var volatilePromptText: String
   let promptScript: Script
-  let isRunningScript: Bool
-  var isProcessingConfirmation: () -> Bool = { false }
-  var onExecuteScript: (Script) async -> Void
+  let panelActions: InputPanelState.AvailableActions
+  var onExecuteScript: () -> Void
   var onCancelPrompt: () -> Void
   var isFocused: FocusState<Bool>.Binding
 
@@ -22,8 +23,6 @@ struct PromptInputView: View {
   }
 
   var body: some View {
-    let isBusy = isRunningScript || isProcessingConfirmation()
-
     VStack(alignment: .leading, spacing: 8) {
       Label {
         Text(ScriptPresentation.identification(for: promptScript))
@@ -40,22 +39,20 @@ struct PromptInputView: View {
         .focused(isFocused)
         .textFieldStyle(.plain)
         .font(.body)
-        .onSubmit {
-          executePrompt()
-        }
+        .onSubmit { onExecuteScript() }
 
       HStack(spacing: 8) {
         Spacer(minLength: 0)
-        Button(action: executePrompt) {
+        Button(action: onExecuteScript) {
           Label {
             Text("Run")
           } icon: {
             Image(systemName: "play.fill")
-              .toolbarProgress(isShowing: isBusy)
+              .toolbarProgress(isShowing: panelActions.promptExecutionDisabled)
           }
         }
         .buttonStyle(.koechoToolbar(isPrimary: true))
-        .disabled(isBusy)
+        .disabled(panelActions.promptExecutionDisabled)
 
         Button {
           onCancelPrompt()
@@ -64,18 +61,21 @@ struct PromptInputView: View {
             .labelStyle(.iconOnly)
             .font(.body.weight(.medium))
             .frame(width: 44, height: 30)
-            .foregroundStyle(isRunningScript ? .secondary : .primary)
+            .foregroundStyle(panelActions.promptCancellationDisabled ? .secondary : .primary)
             .background(
-              Color.primary.opacity(isRunningScript ? 0.05 : 0.08),
+              Color.primary.opacity(panelActions.promptCancellationDisabled ? 0.05 : 0.08),
               in: RoundedRectangle(cornerRadius: 8)
             )
             .overlay(
               RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.primary.opacity(isRunningScript ? 0.08 : 0.12), lineWidth: 1)
+                .strokeBorder(
+                  Color.primary.opacity(panelActions.promptCancellationDisabled ? 0.08 : 0.12),
+                  lineWidth: 1
+                )
             )
         }
         .buttonStyle(.plain)
-        .disabled(isRunningScript)
+        .disabled(panelActions.promptCancellationDisabled)
       }
     }
     .padding(8)
@@ -84,11 +84,6 @@ struct PromptInputView: View {
       RoundedRectangle(cornerRadius: 10)
         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
     }
-  }
-
-  private func executePrompt() {
-    guard !isProcessingConfirmation() else { return }
-    Task { await onExecuteScript(promptScript) }
   }
 }
 
@@ -100,8 +95,8 @@ struct PromptInputView: View {
         promptText: .constant(""),
         volatilePromptText: .constant(""),
         promptScript: Script(name: "AI Rewrite", scriptPath: "ai.sh"),
-        isRunningScript: false,
-        onExecuteScript: { _ in },
+        panelActions: InputPanelState.closed.availableActions(),
+        onExecuteScript: {},
         onCancelPrompt: {},
         isFocused: $isFocused
       )
@@ -114,27 +109,37 @@ struct PromptInputView: View {
 #Preview("Run states") {
   struct Wrapper: View {
     @FocusState var isFocused: Bool
-    let isRunningScript: Bool
-    let isConfirming: Bool
+    let panelActions: InputPanelState.AvailableActions
 
     var body: some View {
       PromptInputView(
         promptText: .constant("箇条書きにして"),
         volatilePromptText: .constant(""),
         promptScript: Script(name: "AI Rewrite", scriptPath: "ai.sh"),
-        isRunningScript: isRunningScript,
-        isProcessingConfirmation: { isConfirming },
-        onExecuteScript: { _ in },
+        panelActions: panelActions,
+        onExecuteScript: {},
         onCancelPrompt: {},
         isFocused: $isFocused
       )
     }
   }
+  let settings = KoechoCore.Settings(defaults: UserDefaults(suiteName: "preview-prompt-run-states")!)
+  let script = Script(name: "AI Rewrite", scriptPath: "ai.sh")
+  let id = UUID()
+  @MainActor func panelActions(after action: InputPanelState.Action) -> InputPanelState.AvailableActions {
+    let state = AppState(settings: settings)
+    state.advanceInputPanel(.openWithHotkey(UUID()))
+    state.advanceInputPanel(action)
+    return state.panelActions
+  }
   return VStack(spacing: 8) {
-    Wrapper(isRunningScript: false, isConfirming: false)
-    Wrapper(isRunningScript: true, isConfirming: false)
-    Wrapper(isRunningScript: false, isConfirming: true)
-    Wrapper(isRunningScript: true, isConfirming: true)
+    Wrapper(panelActions: InputPanelState.closed.availableActions())
+    Wrapper(panelActions: panelActions(
+      after: .startManual(id: id, script: script, input: "", context: .init())))
+    Wrapper(panelActions: panelActions(
+      after: .confirm(id: id, target: .current, script: nil, speechTarget: .prompt)))
+    Wrapper(panelActions: panelActions(
+      after: .confirm(id: id, target: .current, script: script, speechTarget: .prompt)))
   }
   .frame(width: 320)
 }

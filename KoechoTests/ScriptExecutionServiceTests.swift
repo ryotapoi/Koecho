@@ -71,11 +71,11 @@ import Testing
     await service.execute(Script(name: "Pipe holder", scriptPath: "sleep 2 & printf done"))
     #expect(state.inputText == "original")
     #expect(state.errorMessage != nil)
-    #expect(!state.isRunningScript)
+    #expect(!state.inputPanel.isRunningScript)
     await service.execute(Script(name: "Uppercase", scriptPath: "tr a-z A-Z"))
     #expect(state.inputText == "ORIGINAL")
     #expect(state.errorMessage == nil)
-    #expect(!state.isRunningScript)
+    #expect(!state.inputPanel.isRunningScript)
   }
 
   @Test(arguments: [false, true])
@@ -99,7 +99,7 @@ import Testing
     }
     let task = Task { await service.execute(script) }
     for await _ in entered.stream { break }
-    #expect(state.isRunningScript)
+    #expect(state.inputPanel.isRunningScript)
     voice.voiceInput(didUpdateVolatile: "ignored")
     voice.voiceInput(didFinalize: "ignored")
     #expect(state.promptText == "make ")
@@ -164,7 +164,7 @@ import Testing
     #expect(state.inputText == "new")
     #expect(state.promptText == "new prompt")
     #expect(state.scriptUndoText == "new undo")
-    #expect(!state.isRunningScript)
+    #expect(!state.inputPanel.isRunningScript)
     #expect(engine.startCallCount == 0)
   }
 
@@ -175,7 +175,7 @@ import Testing
     await service.execute(script)
 
     #expect(appState.promptScript == script)
-    #expect(appState.isRunningScript == false)
+    #expect(appState.inputPanel.isRunningScript == false)
   }
 
   @Test func executeWithPromptAlreadySetRunsScript() async {

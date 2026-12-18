@@ -9,9 +9,6 @@ struct InputPanelContent: View {
   @Bindable var appState: AppState
   var foregroundApplications: ForegroundApplications?
   var languages = InputPanelLanguages()
-  private func isProcessingConfirmation() -> Bool {
-    appState.inputPanel.isConfirming
-  }
   var onSelectLanguage: (String) async -> Void = { _ in }
   var onExecuteScript: (Script) async -> Void
   var onConfirm: () -> Void
@@ -37,15 +34,16 @@ struct InputPanelContent: View {
   }
 
   var body: some View {
+    let panelActions = appState.panelActions
     GeometryReader { geometry in
       ScrollView(.vertical) {
         VStack(spacing: 0) {
           VStack(spacing: 8) {
             inputEditor
               .frame(minHeight: 40, maxHeight: .infinity)
-            promptInput
+            promptInput(panelActions: panelActions)
             statusMessage
-            scriptStrip
+            scriptStrip(panelActions: panelActions)
           }
           .padding(.leading, 4)
           .padding(.trailing, 4)
@@ -55,20 +53,16 @@ struct InputPanelContent: View {
           InputPanelToolbar(
             availableWidth: geometry.size.width,
             isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
-            canChangeRecognition: appState.inputPanel.canChangeRecognition,
+            panelActions: panelActions,
             languages: languages,
             selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
             onSelectLanguage: onSelectLanguage,
             scriptSettings: appState.settings.script,
             onSelectAutoScript: appState.selectAutoRunScript,
-            isRunningScript: appState.isRunningScript,
-            isProcessingConfirmation: isProcessingConfirmation,
             hasPromptScript: hasPromptScript,
-            canUndoScript: appState.scriptUndoText != nil,
             hotkeyConfig: appState.settings.hotkey.hotkeyConfig,
             pasteTarget: displayedPasteTarget,
             isPasteTargetPinned: foregroundApplications?.isPasteTargetPinned ?? false,
-            canTogglePasteTargetPin: appState.inputPanel.isEditing,
             onTogglePasteTargetPin: onTogglePasteTargetPin,
             onSwitchEngine: onSwitchEngine,
             onUndoScript: onUndoScript,
@@ -146,15 +140,17 @@ struct InputPanelContent: View {
   }
 
   @ViewBuilder
-  private var promptInput: some View {
+  private func promptInput(panelActions: InputPanelState.AvailableActions) -> some View {
     if let promptScript = appState.promptScript {
       PromptInputView(
         promptText: $appState.promptText,
         volatilePromptText: $appState.volatilePromptText,
         promptScript: promptScript,
-        isRunningScript: appState.isRunningScript,
-        isProcessingConfirmation: isProcessingConfirmation,
-        onExecuteScript: onExecuteScript,
+        panelActions: panelActions,
+        onExecuteScript: {
+          guard !appState.panelActions.promptSubmissionDisabled else { return }
+          Task { await onExecuteScript(promptScript) }
+        },
         onCancelPrompt: onCancelPrompt,
         isFocused: $isPromptFocused
       )
@@ -182,17 +178,17 @@ struct InputPanelContent: View {
     }
   }
 
-  private var scriptStrip: some View {
+  private func scriptStrip(panelActions: InputPanelState.AvailableActions) -> some View {
     InputPanelScriptStrip(
       scripts: appState.settings.script.scripts,
       selectedScript: appState.promptScript,
-      isRunningScript: appState.isRunningScript,
+      panelActions: panelActions,
       onExecuteScript: onExecuteScript,
       onReorderScripts: { reordered in
         appState.settings.script.scripts = reordered
       }
     )
-    .disabled(isProcessingConfirmation())
+    .disabled(panelActions.scriptStripDisabled)
     .opacity(hasPromptScript ? 0.45 : 1.0)
   }
 

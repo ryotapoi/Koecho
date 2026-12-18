@@ -1,0 +1,8 @@
+[
+  {
+    "guardID": "disabled-from-state",
+    "mutation": "derive-disabled-in-view",
+    "fixture": "Koecho/InputPanelToolbar.swift",
+    "diagnosticLines": [7, 8, 9, 10, 14, 17, 26, 31, 38, 41, 45, 48, 52, 59, 65]
+  }
+]

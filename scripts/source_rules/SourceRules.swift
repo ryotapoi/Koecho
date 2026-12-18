@@ -118,6 +118,7 @@ private struct SourceRuleInput {
 
 private struct SourceViolation {
   let guardID: String
+  let line: Int
   let diagnostic: String
 }
 
@@ -135,6 +136,7 @@ extension SourceRule {
             findings.append(
               SourceViolation(
                 guardID: check.id,
+                line: location.line,
                 diagnostic:
                   "\(location.file):\(location.line):\(location.column): \(id)/\(check.id): \(check.message)"
               ))
@@ -153,6 +155,7 @@ private struct ViolationFixture: Decodable {
   let guardID: String
   let mutation: String
   let fixture: String
+  let diagnosticLines: [Int]?
 }
 
 extension SourceRule {
@@ -182,8 +185,18 @@ extension SourceRule {
     for row in rows {
       do {
         let input = try SourceRuleInput(row.fixture, in: directory)
-        let detected = Set(try violations(in: [input]).map(\.guardID))
+        let findings = try violations(in: [input])
+        let detected = Set(findings.map(\.guardID))
         if detected == [row.guardID] {
+          let detectedLines = findings.map(\.line).sorted()
+          if let expectedLines = row.diagnosticLines,
+            detectedLines != expectedLines.sorted()
+          {
+            problems.append(
+              "\(id)/\(row.guardID): \(row.fixture) expected diagnostic lines \(expectedLines), detected \(detectedLines)"
+            )
+            continue
+          }
           verified.insert(row.guardID)
         } else {
           let actual = detected.isEmpty ? "none" : detected.sorted().joined(separator: ", ")

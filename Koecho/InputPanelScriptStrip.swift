@@ -1,24 +1,13 @@
 import KoechoCore
+import KoechoPlatform
 import SwiftUI
 
 struct InputPanelScriptStrip: View {
   let scripts: [Script]
   let selectedScript: Script?
-  let isRunningScript: Bool
+  let panelActions: InputPanelState.AvailableActions
   var onExecuteScript: (Script) async -> Void
   var onReorderScripts: ([Script]) -> Void
-
-  private var isReorderingDisabled: Bool {
-    isRunningScript || selectedScript != nil
-  }
-
-  static func isExecutionDisabled(
-    isRunningScript: Bool,
-    selectedScriptID: UUID?,
-    scriptID: UUID
-  ) -> Bool {
-    isRunningScript || (selectedScriptID != nil && selectedScriptID != scriptID)
-  }
 
   var body: some View {
     HStack(spacing: 12) {
@@ -51,7 +40,7 @@ struct InputPanelScriptStrip: View {
       }
       .reorderable()
     }
-    .reorderContainer(for: Script.self, isEnabled: !isReorderingDisabled) { difference in
+    .reorderContainer(for: Script.self, isEnabled: panelActions.scriptReorderingEnabled) { difference in
       let destination: InputPanelScriptReorder.Destination
       switch difference.destination.position {
       case .before(let id):
@@ -85,13 +74,7 @@ struct InputPanelScriptStrip: View {
     .buttonStyle(.koechoToolbar(isSelected: selectedScript?.id == script.id))
     .help(identification)
     .accessibilityLabel(identification)
-    .disabled(
-      Self.isExecutionDisabled(
-        isRunningScript: isRunningScript,
-        selectedScriptID: selectedScript?.id,
-        scriptID: script.id
-      )
-    )
+    .disabled(panelActions.scriptAction(for: script.id).executionDisabled)
   }
 }
 
@@ -140,7 +123,7 @@ enum InputPanelScriptReorder {
       ),
     ],
     selectedScript: nil,
-    isRunningScript: false,
+    panelActions: InputPanelState.closed.availableActions(),
     onExecuteScript: { _ in },
     onReorderScripts: { _ in }
   )

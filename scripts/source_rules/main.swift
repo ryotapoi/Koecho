@@ -17,7 +17,7 @@ do {
     try writeSwiftCommentCounts(root: root)
     exit(0)
   }
-  let rules = [productionSettingsRule]
+  let rules = [productionSettingsRule, panelActionsRule]
   let externalFixtureRules = Set(sourceArguments.dropFirst())
   let problems = try checkSourceRules(rules, root: root, externalFixtureRules: externalFixtureRules)
   if !problems.isEmpty {
