@@ -7,6 +7,11 @@ if [ "$#" -ne 1 ]; then
 fi
 CDPATH= cd "$(dirname "$0")/.."
 export GIT_OPTIONAL_LOCKS=0
+if [ -n "$(git status --porcelain)" ]; then
+    printf 'Commit or stash these changes first; the list covers only commits since %s:\n' "$1" >&2
+    git status --short >&2
+    exit 1
+fi
 tag=$(git show-ref --verify --hash "refs/tags/$1")
 base=$(git rev-parse --verify "${tag}^{commit}")
 
