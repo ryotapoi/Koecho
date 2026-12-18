@@ -1,0 +1,14 @@
+[
+  {
+    "guardID": "package-display-literal",
+    "mutation": "write-display-wording-in-package",
+    "fixture": "Packages/KoechoKit/Sources/KoechoPlatform/DisplayProperties.swift",
+    "diagnosticLines": [2, 10, 11, 12, 13]
+  },
+  {
+    "guardID": "non-latin-key",
+    "mutation": "write-non-latin-letters-in-keys",
+    "fixture": "Koecho/LocalizationKeys.swift",
+    "diagnosticLines": [2, 3, 4, 5, 6, 7, 14, 17, 19]
+  }
+]

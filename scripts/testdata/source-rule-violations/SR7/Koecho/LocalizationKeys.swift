@@ -1,0 +1,22 @@
+func examples(count: Int) {
+  Text("ローカライズ前")
+  Label("設定", systemImage: "gear")
+  SwiftUI.Text("Café — \(count) 件")
+  Button("Διαγραφή") {}
+  Text("\u{65E5}")
+  Text(#"日本語 \#(count)"#)
+  Text(verbatim: "日本語")
+  Label("Settings", image: "日本語")
+  Image("日本語")
+  Text("Café 123 — … ✓")
+  Text("Cafe\u{301} \(count.formatted(locale: Locale(identifier: "日本語")))")
+  Text("\("日本語")")
+  Text(verbatim: "日本語").help("日本語")
+  Text("English").accessibilityLabel("English")
+  Text("English", comment: "翻訳者への説明")
+  String(localized: "русский")
+  String(localized: "English", defaultValue: "日本語")
+  LocalizedStringResource("Ελληνικά")
+  NSLocalizedString("English", comment: "日本語")
+  Text("— … ✓")
+}
