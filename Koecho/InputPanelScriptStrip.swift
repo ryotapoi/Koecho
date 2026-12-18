@@ -7,7 +7,7 @@ struct InputPanelScriptStrip: View {
   let selectedScript: Script?
   let panelActions: InputPanelState.AvailableActions
   var onExecuteScript: (Script) async -> Void
-  var onReorderScripts: ([Script]) -> Void
+  var onReorderScripts: ([UUID], UUID?) -> Void
 
   var body: some View {
     HStack(spacing: 12) {
@@ -40,21 +40,14 @@ struct InputPanelScriptStrip: View {
       }
       .reorderable()
     }
-    .reorderContainer(for: Script.self, isEnabled: panelActions.scriptReorderingEnabled) { difference in
-      let destination: InputPanelScriptReorder.Destination
+    .reorderContainer(for: Script.self, isEnabled: panelActions.scriptReorderingEnabled) {
+      difference in
       switch difference.destination.position {
       case .before(let id):
-        destination = .before(id)
+        onReorderScripts(difference.sources, id)
       case .end:
-        destination = .end
+        onReorderScripts(difference.sources, nil)
       }
-      onReorderScripts(
-        InputPanelScriptReorder.reordered(
-          scripts: scripts,
-          sourceIDs: difference.sources,
-          destination: destination
-        )
-      )
     }
     .padding(.vertical, 1)
   }
@@ -78,35 +71,6 @@ struct InputPanelScriptStrip: View {
   }
 }
 
-enum InputPanelScriptReorder {
-  enum Destination {
-    case before(UUID)
-    case end
-  }
-
-  static func reordered(
-    scripts: [Script],
-    sourceIDs: [UUID],
-    destination: Destination
-  ) -> [Script] {
-    let movingIDs = Set(sourceIDs)
-    guard !movingIDs.isEmpty else { return scripts }
-
-    let moved = scripts.filter { movingIDs.contains($0.id) }
-    guard !moved.isEmpty else { return scripts }
-
-    var remaining = scripts.filter { !movingIDs.contains($0.id) }
-    switch destination {
-    case .before(let id):
-      let insertionIndex = remaining.firstIndex { $0.id == id } ?? remaining.endIndex
-      remaining.insert(contentsOf: moved, at: insertionIndex)
-    case .end:
-      remaining.append(contentsOf: moved)
-    }
-    return remaining
-  }
-}
-
 #Preview("Built-in Displays") {
   InputPanelScriptStrip(
     scripts: [
@@ -125,7 +89,7 @@ enum InputPanelScriptReorder {
     selectedScript: nil,
     panelActions: InputPanelState.closed.availableActions(),
     onExecuteScript: { _ in },
-    onReorderScripts: { _ in }
+    onReorderScripts: { _, _ in }
   )
   .frame(width: 600)
 }

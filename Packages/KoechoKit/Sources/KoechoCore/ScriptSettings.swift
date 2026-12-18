@@ -148,6 +148,17 @@ public final class ScriptSettings {
     scripts = reordered
   }
 
+  public func moveScripts(ids: [UUID], before destinationID: UUID?) {
+    let movingIDs = Set(ids)
+    let source = IndexSet(_scripts.indices.filter { movingIDs.contains(_scripts[$0].id) })
+    guard !source.isEmpty else { return }
+
+    let destination =
+      _scripts.firstIndex { $0.id == destinationID && !movingIDs.contains($0.id) }
+      ?? _scripts.endIndex
+    moveScripts(from: source, to: destination)
+  }
+
   public func resetScripts() {
     _scripts = []
     isScriptsProtected = false

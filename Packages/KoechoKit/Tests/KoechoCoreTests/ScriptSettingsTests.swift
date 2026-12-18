@@ -199,6 +199,7 @@ struct ScriptSettingsTests {
     settings.scriptTimeout = 42
     settings.addScript(Script(name: "Ignored", scriptPath: "/bin/ignored"))
     settings.moveScripts(from: IndexSet(), to: 0)
+    settings.moveScripts(ids: [UUID()], before: nil)
     #expect(defaults.object(forKey: "scripts") as? Data == original)
 
     let reloaded = ScriptSettings(defaults: defaults)

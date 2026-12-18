@@ -1,0 +1,14 @@
+[
+  {
+    "guardID": "projected-subscript",
+    "mutation": "remove-projected-subscript-guard",
+    "fixture": "Koecho/ProjectedSubscript.swift",
+    "diagnosticLines": [5, 6, 7]
+  },
+  {
+    "guardID": "getter-subscript",
+    "mutation": "remove-getter-subscript-guard",
+    "fixture": "Koecho/GetterSubscript.swift",
+    "diagnosticLines": [6, 12]
+  }
+]

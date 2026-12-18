@@ -184,9 +184,7 @@ struct InputPanelContent: View {
       selectedScript: appState.promptScript,
       panelActions: panelActions,
       onExecuteScript: onExecuteScript,
-      onReorderScripts: { reordered in
-        appState.settings.script.scripts = reordered
-      }
+      onReorderScripts: appState.settings.script.moveScripts(ids:before:)
     )
     .disabled(panelActions.scriptStripDisabled)
     .opacity(hasPromptScript ? 0.45 : 1.0)

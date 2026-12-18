@@ -6,106 +6,138 @@ import Testing
 
 @MainActor
 struct InputPanelScriptReorderTests {
-  private func scripts() -> [Script] {
-    [
+  private func makeSettings(defaults: UserDefaults) -> ScriptSettings {
+    let settings = ScriptSettings(defaults: defaults)
+    settings.scripts = [
       Script(name: "A", scriptPath: "/bin/a"),
       Script(name: "B", scriptPath: "/bin/b"),
       Script(name: "C", scriptPath: "/bin/c"),
       Script(name: "D", scriptPath: "/bin/d"),
     ]
+    return settings
   }
 
   private func names(_ scripts: [Script]) -> [String] {
     scripts.map(\.name)
   }
 
-  @Test func movesFirstItemBeforeMiddleItem() {
-    let scripts = scripts()
+  @Test func movesFirstItemBeforeMiddleItem() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = makeSettings(defaults: defaults)
+    let scripts = settings.scripts
 
-    let reordered = InputPanelScriptReorder.reordered(
-      scripts: scripts,
-      sourceIDs: [scripts[0].id],
-      destination: .before(scripts[2].id)
+    settings.moveScripts(
+      ids: [scripts[0].id],
+      before: scripts[2].id
     )
 
-    #expect(names(reordered) == ["B", "A", "C", "D"])
+    #expect(names(settings.scripts) == ["B", "A", "C", "D"])
   }
 
-  @Test func movesMiddleItemBeforeFirstItem() {
-    let scripts = scripts()
+  @Test func movesMiddleItemBeforeFirstItem() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = makeSettings(defaults: defaults)
+    let scripts = settings.scripts
 
-    let reordered = InputPanelScriptReorder.reordered(
-      scripts: scripts,
-      sourceIDs: [scripts[2].id],
-      destination: .before(scripts[0].id)
+    settings.moveScripts(
+      ids: [scripts[2].id],
+      before: scripts[0].id
     )
 
-    #expect(names(reordered) == ["C", "A", "B", "D"])
+    #expect(names(settings.scripts) == ["C", "A", "B", "D"])
   }
 
-  @Test func movesItemToEnd() {
-    let scripts = scripts()
+  @Test func movesItemToEnd() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = makeSettings(defaults: defaults)
+    let scripts = settings.scripts
 
-    let reordered = InputPanelScriptReorder.reordered(
-      scripts: scripts,
-      sourceIDs: [scripts[0].id],
-      destination: .end
+    settings.moveScripts(
+      ids: [scripts[0].id],
+      before: nil
     )
 
-    #expect(names(reordered) == ["B", "C", "D", "A"])
+    #expect(names(settings.scripts) == ["B", "C", "D", "A"])
   }
 
-  @Test func preservesCurrentOrderForMultipleSources() {
-    let scripts = scripts()
+  @Test func preservesCurrentOrderForMultipleSources() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = makeSettings(defaults: defaults)
+    let scripts = settings.scripts
 
-    let reordered = InputPanelScriptReorder.reordered(
-      scripts: scripts,
-      sourceIDs: [scripts[2].id, scripts[0].id],
-      destination: .end
+    settings.moveScripts(
+      ids: [scripts[2].id, UUID(), scripts[0].id],
+      before: nil
     )
 
-    #expect(names(reordered) == ["B", "D", "A", "C"])
+    #expect(names(settings.scripts) == ["B", "D", "A", "C"])
   }
 
-  @Test func missingDestinationAppendsMovedScripts() {
-    let scripts = scripts()
+  @Test func missingDestinationAppendsMovedScripts() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = makeSettings(defaults: defaults)
+    let scripts = settings.scripts
 
-    let reordered = InputPanelScriptReorder.reordered(
-      scripts: scripts,
-      sourceIDs: [scripts[1].id],
-      destination: .before(UUID())
+    settings.moveScripts(
+      ids: [scripts[1].id],
+      before: UUID()
     )
 
-    #expect(names(reordered) == ["A", "C", "D", "B"])
+    #expect(names(settings.scripts) == ["A", "C", "D", "B"])
   }
 
-  @Test func emptySourcesLeaveScriptsUnchanged() {
-    let scripts = scripts()
+  @Test func emptySourcesLeaveScriptsUnchanged() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = makeSettings(defaults: defaults)
+    let scripts = settings.scripts
 
-    let reordered = InputPanelScriptReorder.reordered(
-      scripts: scripts,
-      sourceIDs: [],
-      destination: .end
+    settings.moveScripts(
+      ids: [],
+      before: nil
     )
 
-    #expect(reordered == scripts)
+    #expect(settings.scripts == scripts)
+
+    settings.moveScripts(ids: [UUID()], before: scripts[1].id)
+
+    #expect(settings.scripts == scripts)
   }
 
-  @Test func reorderedScriptsPersistThroughSettingsReloadAndKeepBuiltinNormalization() {
-    let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+  @Test func destinationAmongSourcesAppendsMovedScripts() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = makeSettings(defaults: defaults)
+    let scripts = settings.scripts
+
+    settings.moveScripts(ids: [scripts[1].id], before: scripts[1].id)
+
+    #expect(names(settings.scripts) == ["A", "C", "D", "B"])
+  }
+
+  @Test func reorderedScriptsPersistThroughSettingsReloadAndKeepBuiltinNormalization() throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
     let settings = ScriptSettings(defaults: defaults)
     let builtin = Script.defaultBuiltins[0]
     let duplicateBuiltin = Script.defaultBuiltins[0]
     let custom = Script(name: "Custom", scriptPath: "/bin/custom")
 
     settings.scripts = [builtin, duplicateBuiltin, custom]
-    let reordered = InputPanelScriptReorder.reordered(
-      scripts: settings.scripts,
-      sourceIDs: [custom.id],
-      destination: .before(builtin.id)
-    )
-
-    settings.scripts = reordered
+    settings.moveScripts(ids: [custom.id], before: builtin.id)
 
     let reloaded = ScriptSettings(defaults: defaults)
     #expect(names(reloaded.scripts) == ["Custom", "Decrease Indent"])
