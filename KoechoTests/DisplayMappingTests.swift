@@ -235,14 +235,34 @@ import Testing
     #expect(appState.voiceEngineStatus == "existing status")
   }
 
+  @Test func pastePermissionMessageFollowsMacOSVersion() {
+    let accessibilityMessage = String(
+      localized:
+        "Enable Koecho in System Settings > Privacy & Security > Accessibility, then retry. If it is already enabled, remove and add the current Koecho again. Restart Koecho only if the permission still does not take effect."
+    )
+    let protectionOverrideMessage = String(localized: "PastePermission.systemProtectionOverride")
+    #expect(protectionOverrideMessage != "PastePermission.systemProtectionOverride")
+
+    #expect(
+      InputPanelController.pastePermissionMessage(
+        for: OperatingSystemVersion(
+          majorVersion: 27, minorVersion: 2, patchVersion: 9)) == accessibilityMessage)
+    #expect(
+      InputPanelController.pastePermissionMessage(
+        for: OperatingSystemVersion(
+          majorVersion: 27, minorVersion: 3, patchVersion: 0)) == protectionOverrideMessage)
+    #expect(
+      InputPanelController.pastePermissionMessage(
+        for: OperatingSystemVersion(
+          majorVersion: 28, minorVersion: 0, patchVersion: 0)) == protectionOverrideMessage)
+  }
+
   @Test func inputPanelControllerMapsPasteErrorMessages() async {
     let cases: [(any Error, String)] = [
       (
         ClipboardPasterError.accessibilityNotTrusted,
-        String(
-          localized:
-            "Enable Koecho in System Settings > Privacy & Security > Accessibility, then retry. If it is already enabled, remove and add the current Koecho again. Restart Koecho only if the permission still does not take effect."
-        )
+        InputPanelController.pastePermissionMessage(
+          for: ProcessInfo.processInfo.operatingSystemVersion)
       ),
       (
         ClipboardPasterError.failedToCreateCGEvent,

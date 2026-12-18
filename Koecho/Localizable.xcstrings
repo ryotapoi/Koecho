@@ -1156,6 +1156,23 @@
         }
       }
     },
+    "PastePermission.systemProtectionOverride" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste permission is required. In System Settings > Privacy & Security > System & App Protection Override, click +, select Koecho, choose “Override System Protection”, and click “OK” in every section. Confirm the override, then retry pasting.\n\nPasting does not work with per-app permissions granted through “Choose Apps”. Koecho uses only the permissions to control and to read and monitor, but macOS 27.3 requires approval in every section."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼り付けには許可が必要です。システム設定の「プライバシーとセキュリティ」>「システムとアプリの保護の上書き」で「+」を押し、Koecho を選んで「システム保護を上書き」を選択し、すべての項目で「OK」を押してください。許可を確定したら、もう一度貼り付けをお試しください。\n\n「アプリを選択」で個別に許可しても貼り付けはできません。Koecho が使うのは「このMac、アプリ、および設定を制御」と「すべての読み取りと監視」のみですが、macOS 27.3 ではすべての項目の承認が必要です。"
+          }
+        }
+      }
+    },
     "Paste target application has been terminated." : {
       "extractionState" : "manual",
       "localizations" : {

@@ -1583,7 +1583,7 @@ extension InputPanelControllerTests {
 
     let errorMessage = switch error {
     case .accessibilityNotTrusted:
-      String(localized: "Enable Koecho in System Settings > Privacy & Security > Accessibility, then retry. If it is already enabled, remove and add the current Koecho again. Restart Koecho only if the permission still does not take effect.")
+      InputPanelController.pastePermissionMessage(for: ProcessInfo.processInfo.operatingSystemVersion)
     case .failedToCreateCGEvent:
       String(localized: "Failed to simulate paste keystroke.")
     case .targetAppTerminated:

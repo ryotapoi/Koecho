@@ -41,7 +41,7 @@ Build with Xcode.
 
 The system will prompt for these permissions on first launch:
 
-- Accessibility: required for pasting text and reading selected text from the foreground app
+- Pasting text and reading selected text from the foreground app require permission in Accessibility on macOS 27.0–27.2 or in System & App Protection Override under Privacy & Security on macOS 27.3 and later. Koecho shows the steps in the app.
 - Input Monitoring: required for detecting global hotkeys
 - Microphone: required for on-device speech recognition
 

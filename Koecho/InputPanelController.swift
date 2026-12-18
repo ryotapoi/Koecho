@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import KoechoCore
 import KoechoPlatform
 import SwiftUI
@@ -555,10 +556,7 @@ final class InputPanelController {
   private func errorMessage(for error: any Error) -> String {
     switch error {
     case ClipboardPasterError.accessibilityNotTrusted:
-      String(
-        localized:
-          "Enable Koecho in System Settings > Privacy & Security > Accessibility, then retry. If it is already enabled, remove and add the current Koecho again. Restart Koecho only if the permission still does not take effect."
-      )
+      Self.pastePermissionMessage(for: ProcessInfo.processInfo.operatingSystemVersion)
     case ClipboardPasterError.targetAppTerminated:
       String(localized: "Paste target application has been terminated.")
     case ClipboardPasterError.targetAppNotFrontmost:
@@ -570,6 +568,16 @@ final class InputPanelController {
     default:
       String(describing: error)
     }
+  }
+
+  static func pastePermissionMessage(for version: OperatingSystemVersion) -> String {
+    if (version.majorVersion, version.minorVersion) >= (27, 3) {
+      return String(localized: "PastePermission.systemProtectionOverride")
+    }
+    return String(
+      localized:
+        "Enable Koecho in System Settings > Privacy & Security > Accessibility, then retry. If it is already enabled, remove and add the current Koecho again. Restart Koecho only if the permission still does not take effect."
+    )
   }
 
 }
