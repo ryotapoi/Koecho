@@ -301,8 +301,8 @@ class VerificationTests(unittest.TestCase):
         for only, totals, recovered, expected_exit, missing in (
             ([plain, parameterized], summary, True, 0, []),
             (['SettingsTests', parameterized], summary, True, 0, []),
-            ([plain, 'InputTests/missing()'], summary, True, 1, ['KoechoTests/InputTests/missing()']),
-            ([plain, 'Input'], summary, True, 1, ['KoechoTests/Input']),
+            ([plain, parameterized, 'InputTests/missing()'], summary, True, 1, ['KoechoTests/InputTests/missing()']),
+            ([plain, parameterized, 'Input'], summary, True, 1, ['KoechoTests/Input']),
             ([plain, parameterized], {**summary, 'failedTests': 1}, True, 1, []),
             ([plain, parameterized], summary, False, 1, []),
         ):
@@ -327,6 +327,8 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(result.exception.code, expected_exit)
                 report = json.loads((evidence / 'result.json').read_text())
                 self.assertEqual(report['success'], expected_exit == 0)
+                self.assertEqual(report['tests'], totals)
+                self.assertEqual(report['hosted_defaults']['success'], recovered)
                 self.assertEqual(report.get('missing_tests', []), missing)
 
     def test_history_ui_tests_refuse_to_launch_an_app_with_the_regular_identifier(self):
@@ -616,6 +618,49 @@ class CatalogTests(unittest.TestCase):
                     else:
                         run_build.assert_not_called()
 
+    def test_build_rejects_catalog_when_old_extraction_hides_a_new_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            catalog = root / 'Koecho/Localizable.xcstrings'
+            catalog.parent.mkdir()
+            catalog.write_text('{"strings": {}}')
+            (catalog.parent / 'Active.swift').touch()
+            old = root / 'Library/Developer/Xcode/DerivedData/Koecho-old'
+            old_objects = old / 'Build/Intermediates.noindex/Koecho.build/Debug/Koecho.build/Objects-normal'
+            actual_objects = root / 'custom intermediates/Objects-normal'
+            new_key = 'Extracted from the current build'
+            for objects, keys in ((old_objects, {}), (actual_objects, {new_key: {'shouldTranslate': False}})):
+                file = objects / 'arm64/Active.stringsdata'
+                file.parent.mkdir(parents=True)
+                file.write_text(json.dumps(keys))
+            (old / 'info.plist').write_bytes(plistlib.dumps({'WorkspacePath': str(root / 'Koecho.xcodeproj')}))
+            settings = [{'target': 'Koecho', 'buildSettings': {
+                'OBJECT_FILE_DIR_normal': str(actual_objects), 'ARCHS': 'arm64'}}]
+
+            def run_catalog_tool(command, **kwargs):
+                if command[:2] == ['xcrun', 'swift']:
+                    return Mock(stdout=kwargs['input'])
+                synced = Path(command[3])
+                strings = {}
+                for path in command[5::2]:
+                    strings.update(json.loads(Path(path).read_text()))
+                synced.write_text(json.dumps({'strings': strings}))
+
+            with patch.object(verify, 'ROOT', root), patch.object(verify, 'CATALOG', catalog), \
+                 patch.object(Path, 'home', return_value=root), \
+                 patch.object(sys, 'argv', ['verify.py', 'build', '--run', 'strings-outdated']), \
+                 patch.object(sys, 'stdout', io.StringIO()), \
+                 patch.object(verify, 'run_logged', return_value={'success': True}), \
+                 patch.object(verify.subprocess, 'check_output', return_value=json.dumps(settings)), \
+                 patch.object(verify.subprocess, 'run', side_effect=run_catalog_tool):
+                with self.assertRaises(SystemExit) as result:
+                    invoke_without_xcode_check()
+            self.assertEqual(result.exception.code, 1)
+            report = json.loads((root / '.tmp/verification/cli/strings-outdated/result.json').read_text())
+            self.assertFalse(report['success'])
+            self.assertFalse(report['strings']['success'])
+            self.assertEqual(report['strings']['problems'], {'added': [new_key]})
+
     def test_catalog_problems_require_synced_translated_and_non_stale_strings(self):
         ja = {'localizations': {'ja': {'stringUnit': {'state': 'translated', 'value': 'x'}}}}
         before = {'strings': {'Kept': ja, 'Gone': ja, 'Brand': {'shouldTranslate': False}}}
@@ -637,8 +682,27 @@ class CatalogTests(unittest.TestCase):
             'No Value': entry({'state': 'translated'}),
             'Brand': {**entry({'state': 'new'}), 'shouldTranslate': False},
         }}
-        self.assertEqual(verify.catalog_problems(synced, synced),
-                         {'untranslated': ['Blank', 'New', 'No Value', 'Review']})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / 'Localizable.xcstrings'
+            catalog.write_text(json.dumps(synced))
+            stringsdata = root / 'Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata'
+            stringsdata.parent.mkdir(parents=True)
+            stringsdata.touch()
+            settings = [{'target': 'Koecho', 'buildSettings': {
+                'OBJECT_FILE_DIR_normal': str(stringsdata.parent.parent), 'ARCHS': 'arm64'}}]
+            with patch.object(verify, 'ROOT', root), patch.object(verify, 'CATALOG', catalog), \
+                 patch.object(sys, 'argv', ['verify.py', 'strings']), \
+                 patch.object(sys, 'stdout', io.StringIO()) as output, \
+                 patch.object(verify.subprocess, 'check_output', return_value=json.dumps(settings)), \
+                 patch.object(verify.subprocess, 'run'):
+                with self.assertRaises(SystemExit) as result:
+                    invoke_without_xcode_check()
+            self.assertEqual(result.exception.code, 1)
+            report = json.loads(output.getvalue())
+            self.assertFalse(report['success'])
+            self.assertEqual(report['problems'], {'untranslated': ['Blank', 'New', 'No Value', 'Review']})
+            self.assertEqual(json.loads(catalog.read_text()), synced)
 
     def test_catalog_text_matches_xcode_formatting(self):
         with patch.object(verify.subprocess, 'run', return_value=Mock(stdout='["a", "B"]')):
@@ -719,16 +783,14 @@ class CatalogTests(unittest.TestCase):
                           'KoechoPlatform/Panel.swift:3', 'KoechoPlatform/Panel.swift:4'])
 
     def test_check_fails_on_boundary_problems_or_helper_runs_without_tests(self):
-        def run_step(count):
-            def step(command, **kwargs):
+        for failing in ('module-boundaries', 'helper-tests'):
+            def run_step(command, **kwargs):
                 if command[1:4] == ['-B', '-m', 'unittest']:
+                    discovery = command[command.index('-s') + 1]
+                    count = 0 if failing == 'helper-tests' and discovery == 'scripts' else 2
                     kwargs['stdout'].write(f'Ran {count} tests\n\nOK\n')
                 return Mock(returncode=0)
-            return step
 
-        cases = [('module-boundaries', 2, [{'location': 'KoechoCore/A.swift:1', 'fix': 'move'}]),
-                 ('helper-tests', 0, [])]
-        for failing, count, problems in cases:
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory, \
                  patch.object(verify, 'ROOT', Path(directory)), \
                  patch.object(verify, 'debug_id', return_value={'success': True}), \
@@ -738,15 +800,28 @@ class CatalogTests(unittest.TestCase):
                  patch.object(verify, 'formal', return_value={'success': True}), \
                  patch.object(verify, 'source_rules', return_value={'success': True}), \
                  patch.object(verify, 'check_comment_budget', return_value={'success': True}), \
-                 patch.object(verify, 'module_boundary_problems', return_value=problems), \
                  patch.object(sys, 'argv', ['verify.py', 'check', '--run', 'all']), \
                  patch.object(sys, 'stdout', io.StringIO()), \
-                 patch.object(verify.subprocess, 'run', side_effect=run_step(count)):
+                 patch.object(verify.subprocess, 'run', side_effect=run_step):
+                source = Path(directory) / verify.PACKAGE_SOURCES / 'KoechoCore/Access.swift'
+                source.parent.mkdir(parents=True)
+                source.write_text('public import AppKit\n' if failing == 'module-boundaries' else 'import Foundation\n')
                 with self.assertRaises(SystemExit) as exit_result:
                     invoke_without_xcode_check()
                 self.assertEqual(exit_result.exception.code, 1)
                 result = json.loads((Path(directory) / '.tmp/verification/cli/all/result.json').read_text())
-                self.assertEqual(set(result['failed_steps']), {failing})
+                self.assertFalse(result['success'])
+                self.assertEqual(result['failed_steps'], [failing])
+                failed, = [step for step in result['steps'] if not step['success']]
+                if failing == 'module-boundaries':
+                    problem, = failed['problems']
+                    self.assertEqual(problem['location'], f'{source.relative_to(directory)}:1')
+                    self.assertIn('KoechoCore must not import AppKit', problem['fix'])
+                else:
+                    self.assertEqual(failed['directory'], 'scripts')
+                    self.assertEqual(failed['exit_code'], 0)
+                    self.assertFalse(failed['tests_ran'])
+                    self.assertIn('Ran 0 tests', Path(failed['log']).read_text())
 
     def test_check_passes_only_when_every_gate_passes(self):
         def run_step(command, **kwargs):
