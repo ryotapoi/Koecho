@@ -144,7 +144,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     guard appState.inputPanel.isEditing else { return }
     appState.voiceInputNotice = nil
     if let stop = recognition.stop, case .recognition = stop {
-      // Re-enabling with a new engine does not require the old session to finish.
       finishStop(stop)
     } else {
       await beginStop(.recognition(UUID())).value

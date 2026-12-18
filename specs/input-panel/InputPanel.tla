@@ -188,8 +188,6 @@ ApplyFinal(body, round, preview) ==
        [] OTHER -> [i \in 1..Len(body) |->
                       IF body[i].kind = PreviewKind(preview) THEN final ELSE body[i]]
 
-\* A result from the session that was running when the user captured the
-\* preview is discarded in every phase, whenever it arrives.
 ReceiveFinal(s) ==
   LET captured == s.panel.preview \in UserKeptPreviews
       final == Word(s.panel.round, "voice")
@@ -207,8 +205,6 @@ ReceiveFinal(s) ==
                        [] OTHER -> @,
        !.panel.preview = IF @ = "shown" THEN "none" ELSE @]
 
-\* A final notification for the same utterance can explicitly withdraw a
-\* preview. A stop without a final can still commit the last visible text.
 ReceiveEmptyFinal(s) ==
   LET keepPreview == Fault = "keep-empty-final-preview"
                      \/ (SwitchStoppingWhileEditing /\ Fault = "keep-switch-preview-after-empty")
@@ -566,10 +562,6 @@ ManualFailureKeepsInput == [] [
     UNCHANGED p.panel.body
 ]_p
 
-\* ① Collect only resolved recognition. Keep each utterance once, use the
-\* complete final result in place of an internally committed preview, keep a
-\* preview the user captured instead of its final result, and honor deletion.
-\* Commit marked Japanese text. Otherwise input is lost, duplicated or revived.
 SpeechPreserved ==
   /\ Len(CurrentVoiceWords(p.panel.body)) <= 1
   /\ p.confirmation.collected =>
@@ -631,7 +623,6 @@ CapturedPreviewIgnoresFinal == [] [
     UNCHANGED p.panel.body
 ]_p
 
-\* ② Each actual word and the remembered external app belong to this round.
 PreviousRoundIsolated ==
   /\ \A i \in 1..Len(p.panel.body): p.panel.body[i].round = p.panel.round
   /\ p.panel.lastExternal \in {NoDestination} \cup
@@ -655,18 +646,14 @@ PinFollowsFirstActivation == [] [
       [] OTHER -> UNCHANGED p.panel.pinnedTarget
 ]_p
 
-\* ③ All completed work, including errors and timeouts, returns to editing
-\* or a closed panel. Otherwise the user may be stuck in a busy state.
 ReturnsToInput == ~Ready ~> Ready
 
-\* A Bind the pinned app or the current tracking target at confirm.
 DestinationChosenAtConfirm ==
   [] [(Phase = "editing" /\ p'.panel.phase = "stopping") =>
        p'.confirmation.acceptedTarget = CurrentTarget(p)]_p
 
 NoTargetPreservesBody == [][NoTarget => UNCHANGED p.panel.body]_p
 
-\* Request activation of the accepted target and send only while it is frontmost.
 PasteTargetAtConfirm ==
   p.paste.owner # 0 =>
     /\ p.paste.target = p.confirmation.acceptedTarget
@@ -682,7 +669,6 @@ CancellationHonored ==
     (Phase = "closed" /\ p.paste = NoPaste /\ p.confirmation.acceptedTarget = "none" /\
      p.confirmation.sends = 0 /\ p.confirmation.history = 0)
 
-\* D No manual script after confirm; otherwise competing work edits the same body.
 ManualExcluded == Confirming => p.job.kind # "manual"
 \* E Paste failure, including a terminated target, restores the pre-auto
 \* body with an error. A new confirm reruns the selected script. Returning
@@ -694,7 +680,6 @@ RetryRecovery ==
      p'.panel.round = p.paste.owner /\ p'.panel.error # "none" /\ p'.confirmation.openDue = 0)
 RetryRestoresBeforeScript == [][RetryRecovery]_p
 
-\* F At most one send per accepted confirm, even on repeated input.
 OneSend == p.confirmation.sends <= 1
 \* G Observe writes and cleanup by an obsolete completion directly. Consuming
 \* its callback must not change the editor, current script, confirm or paste.
@@ -708,7 +693,6 @@ ScriptOwnedByRound == [][OldScriptHasNoEffect]_p
 OldSpeechHasNoEffect ==
   (p.staleSpeech \ p'.staleSpeech # {}) => UNCHANGED p.panel.body
 SpeechOwnedByRound == [][OldSpeechHasNoEffect]_p
-\* H Snapshot the selected script (including off) on confirm.
 ScriptFixedAtConfirm ==
   p.confirmation.choseScript =>
     p.confirmation.usedScript = p.confirmation.expectedScript
@@ -720,8 +704,6 @@ AutoFailure ==
      p'.paste = NoPaste /\ p'.panel.error = p'.confirmation.autoOutcome)
 AutoFailureSafe == [][AutoFailure]_p
 
-\* D Lock text/replace, voice/language and auto-script selection during
-\* confirm. Concurrent edits would change the text being sent.
 EditingLocked ==
   Confirming => WithoutVoice(p.panel.body) = p.confirmation.lockedBody
 

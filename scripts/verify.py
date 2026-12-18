@@ -421,7 +421,6 @@ FORMAL_INPUTS = 'specs/input-panel'
 FORMAL_RECORD = 'verified-inputs.sha256'
 FORMAL_TIMEOUT = 2400
 PACKAGE_SOURCES = 'Packages/KoechoKit/Sources'
-# decisions/0033: Core stays free of macOS I/O frameworks; such code belongs in KoechoPlatform.
 CORE_IMPORTS = {'Foundation', 'CoreFoundation', 'Observation', 'os', 'Synchronization'}
 IMPORT = re.compile(r'^\s*((?:@\w+(?:\([^)]*\))?\s+)*)(?:(?:public|package|internal|fileprivate|private)\s+)?'
                     r'import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)')

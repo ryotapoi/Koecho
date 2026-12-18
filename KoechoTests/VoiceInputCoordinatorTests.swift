@@ -397,7 +397,6 @@ import Testing
 
     coordinator.handleCursorMoved(3)
     // The non-restartable mock leaves restartTranscriberIfNeeded() as a no-op.
-    // All volatile updates wait for the restart to finish.
     coordinator.voiceInput(didUpdateVolatile: "replay")
 
     #expect(mockTV.setVolatileTextCalls.isEmpty)
@@ -515,7 +514,6 @@ import Testing
     for await _ in started.stream { break }
     if cancelEngine { coordinator.cancelEngine() }
     coordinator.resetState()
-    // A new local finalization must not be released by the old completion.
     coordinator.recordLocalFinalization()
     finish.continuation.yield(())
     await restart?.value

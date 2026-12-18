@@ -102,10 +102,7 @@ BodyFollowsEdits == body = ExpectedBody
 WaitFollowsEvents == waiting = ShouldWait
 PreviewSuppressed == delivery.word # NoPreview /\ ~delivery.allowed => preview = NoPreview
 PreviewResumes == delivery.word # NoPreview /\ delivery.allowed => preview = delivery.word
-\* Results from the recognizer session that was running at the capture never
-\* reach the editor. No newer session exists until a restart activates one.
 StaleSpeechHidden == stale => preview = NoPreview
-\* Display resumes only after a session newer than the capture exists.
 ResumeNeedsNewSession == stale => waiting
 
 RecoveryFollowsEventsStep ==
