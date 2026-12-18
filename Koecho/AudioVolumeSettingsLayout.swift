@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Keeps the trailing 70 percent of the space after the shared label column for controls.
 struct AudioVolumeSettingsLayout: Layout {
   private let spacing: CGFloat = 8
   private let controlFraction: CGFloat = 0.7

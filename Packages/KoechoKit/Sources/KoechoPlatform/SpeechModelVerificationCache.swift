@@ -16,12 +16,10 @@ final class SpeechModelVerificationCache {
   private var localeReleaseRevisions: [String: UInt64] = [:]
   private(set) var releaseRevision: UInt64 = 0
 
-  /// Check if a locale's model has been verified this session.
   func isVerified(localeKey: String) -> Bool {
     verifiedLocaleKeys.contains(localeKey)
   }
 
-  /// Mark a locale's model as verified for this session.
   func markVerified(localeKey: String, after revision: UInt64) {
     guard !wasReleased(localeKey: localeKey, after: revision) else { return }
     verifiedLocaleKeys.insert(localeKey)

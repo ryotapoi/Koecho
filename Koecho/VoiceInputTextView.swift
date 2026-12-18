@@ -38,7 +38,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     return preview.isDeleted
   }
 
-  /// Replacement preview data drawn as underlines in `draw(_:)`.
   /// Subviews must not be added during IME composition — doing so corrupts
   /// the marked text state and causes duplicate text.
   private var previewMatches: [ReplacementMatch] = []
@@ -144,7 +143,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   /// Set volatile text at the given insertion point (UTF-16 offset).
-  /// Replaces any previous volatile text.
   func setVolatileText(_ text: String, at insertionPoint: Int) {
     clearVolatileText()
     let storage = textStorage!

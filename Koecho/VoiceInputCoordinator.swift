@@ -167,12 +167,10 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     moveVoiceInsertionPoint(toEndOf: appState.inputText)
   }
 
-  /// Move the voice insertion point, keeping it within the bounds of `text`.
   func moveVoiceInsertionPoint(to point: Int, in text: String) {
     voiceInsertionPoint = max(0, min(point, (text as NSString).length))
   }
 
-  /// Move the voice insertion point to the end of `text`.
   func moveVoiceInsertionPoint(toEndOf text: String) {
     moveVoiceInsertionPoint(to: (text as NSString).length, in: text)
   }
@@ -183,7 +181,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     }
   }
 
-  /// Finalize volatile editor text before a whole-document operation.
   /// Wait for the transcriber restart before displaying more volatile text.
   func finalizeVolatileForTextOperation() {
     guard let textView, let range = textView.volatileRange else {

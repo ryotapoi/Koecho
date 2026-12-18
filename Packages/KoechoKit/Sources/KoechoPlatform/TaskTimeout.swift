@@ -7,7 +7,6 @@ enum TaskTimeout {
     case timedOut
   }
 
-  /// Race a task against a timeout, preserving the winning completion result.
   static func wait<Failure: Error>(
     _ task: Task<Void, Failure>,
     seconds: Double

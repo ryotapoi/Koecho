@@ -13,8 +13,6 @@ func makeTestAppState() -> AppState {
   return AppState(settings: Settings(defaults: defaults))
 }
 
-/// Creates a VoiceInputCoordinator with an injectable engine factory,
-/// using a mock engine by default.
 @MainActor
 func makeTestVoiceCoordinator(
   appState: AppState,
@@ -26,7 +24,6 @@ func makeTestVoiceCoordinator(
   )
 }
 
-/// Writes an executable shell script to a temporary path and returns the path.
 /// Callers are responsible for removing the file if they care about cleanup.
 func makeScript(_ content: String) throws -> String {
   let dir = FileManager.default.temporaryDirectory

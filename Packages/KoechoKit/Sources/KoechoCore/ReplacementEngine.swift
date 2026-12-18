@@ -300,7 +300,6 @@ private func replacePreviewSegment(
   right = PreviewBoundary(index: left.index + 1, offset: left.offset + units.count)
 }
 
-/// Build an NSRegularExpression for the given rule. Returns nil for invalid or empty patterns.
 private func buildRegex(for rule: ReplacementRule) -> NSRegularExpression? {
   let logger = Logger(subsystem: Logger.koechoSubsystem, category: "ReplacementRule")
 

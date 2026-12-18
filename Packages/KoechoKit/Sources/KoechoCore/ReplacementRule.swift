@@ -31,7 +31,6 @@ public struct ReplacementRule: Identifiable, Equatable, Sendable {
     self.matchesWholeWord = matchesWholeWord
   }
 
-  /// Convenience initializer for single-pattern rules.
   public init(
     id: UUID = UUID(),
     pattern: String,

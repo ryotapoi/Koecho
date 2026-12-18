@@ -4,9 +4,6 @@ public enum TapResult: Equatable, Sendable {
   case none, singleTap, doubleTap
 }
 
-/// Detects modifier key tap patterns (single tap and double tap).
-///
-/// Feed `flagsChanged` and `keyDown` events; returns a `TapResult`.
 /// The caller (HotkeyService) manages the double-tap timeout timer
 /// and calls `expireDoubleTapWindow` when it fires.
 public struct ModifierTapDetector: Sendable {
@@ -84,7 +81,6 @@ public struct ModifierTapDetector: Sendable {
     }
   }
 
-  /// Called by HotkeyService when the double-tap timer expires.
   /// If still waiting for second tap, returns `.singleTap`.
   public mutating func expireDoubleTapWindow() -> TapResult {
     if case .waitingForSecondTap = state {
