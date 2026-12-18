@@ -462,6 +462,7 @@ class FormalTests(unittest.TestCase):
         for name, value in (('ROOT', self.root), ('HELPER_TEST_DIRECTORIES', ()), ('CHECK_GATES', ()),
                             ('check_surfaces', Mock(return_value={'success': True})),
                             ('check_docs_links', Mock(return_value={'success': True})),
+                            ('check_adr_references', Mock(return_value={'success': True})),
                             ('source_rules', Mock(return_value={'success': True})),
                             ('check_comment_budget', Mock(return_value={'success': True}))):
             patcher = patch.object(verify, name, value)
@@ -647,7 +648,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_check_runs_every_gate_and_fails_when_any_one_fails(self):
         for failing in ('helper-tests', 'debug-id', 'surfaces', 'docs-links', 'formal', 'source-rules-python',
-                        'source-rules-compile', 'source-rules-run', 'comment-budget', 'build', 'package-tests', 'app-tests'):
+                        'source-rules-compile', 'source-rules-run', 'comment-budget', 'adr-references',
+                        'build', 'package-tests', 'app-tests'):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
                 invoked = []
 
@@ -665,6 +667,8 @@ class CatalogTests(unittest.TestCase):
                      patch.object(verify, 'debug_id', return_value={'success': failing != 'debug-id'}), \
                      patch.object(verify, 'check_surfaces', return_value={'success': failing != 'surfaces'}), \
                      patch.object(verify, 'check_docs_links', return_value={'success': failing != 'docs-links'}), \
+                     patch.object(verify, 'check_adr_references',
+                                  return_value={'success': failing != 'adr-references'}), \
                      patch.object(verify, 'formal', return_value={'success': failing != 'formal'}), \
                      patch.object(verify.subprocess, 'check_output', return_value='/toolchain/usr/bin/swiftc\n'), \
                      patch.object(verify, 'comment_budget', return_value={'success': failing != 'comment-budget'}) as budget, \
@@ -730,6 +734,7 @@ class CatalogTests(unittest.TestCase):
                  patch.object(verify, 'debug_id', return_value={'success': True}), \
                  patch.object(verify, 'check_surfaces', return_value={'success': True}), \
                  patch.object(verify, 'check_docs_links', return_value={'success': True}), \
+                 patch.object(verify, 'check_adr_references', return_value={'success': True}), \
                  patch.object(verify, 'formal', return_value={'success': True}), \
                  patch.object(verify, 'source_rules', return_value={'success': True}), \
                  patch.object(verify, 'check_comment_budget', return_value={'success': True}), \
@@ -754,6 +759,7 @@ class CatalogTests(unittest.TestCase):
              patch.object(verify, 'debug_id', return_value={'success': True}), \
              patch.object(verify, 'check_surfaces', return_value={'success': True}), \
              patch.object(verify, 'check_docs_links', return_value={'success': True}), \
+             patch.object(verify, 'check_adr_references', return_value={'success': True}), \
              patch.object(verify, 'formal', return_value={'success': True}), \
              patch.object(verify, 'source_rules', return_value={'success': True}), \
              patch.object(verify, 'check_comment_budget', return_value={'success': True}), \

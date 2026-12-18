@@ -1,0 +1,17 @@
+decisions/0002-window-scene-tabview-for-settings.md
+decisions/0006-script-path-as-shell-command-string.md
+decisions/0007-double-tap-detection-with-pure-state-machine.md
+decisions/0008-nsview-based-shortcut-key-recorder.md
+decisions/0014-separate-output-volume-ducker-class.md
+decisions/0015-persist-device-name-in-settings.md
+decisions/0022-finalized-input-text-ownership.md
+decisions/0026-settings-script-list-reordering.md
+decisions/0027-history-storage-and-isolation.md
+decisions/0028-native-text-editor-integration.md
+decisions/0030-macos27-speech-and-toolchain.md
+decisions/0031-audio-input-and-metering.md
+decisions/0033-core-platform-module-boundaries.md
+decisions/0034-replacement-pattern-model.md
+decisions/0037-caret-replacement-preview.md
+decisions/0039-discard-results-from-captured-recognizer.md
+decisions/0040-input-panel-transitions.md

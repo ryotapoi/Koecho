@@ -18,4 +18,4 @@
 - 今後の作業・版に含める作業を確認する: [backlog](backlog/backlog.md)
 - 版を切る: [リリース手順](docs/release.md)
 
-過去の判断理由が必要な場合だけ、`status: superseded` の ADR と git 履歴を参照する。
+過去の判断理由が必要な場合だけ、git 履歴を参照する。

@@ -17,6 +17,7 @@ import tempfile
 import time
 import uuid
 
+from adr_references import check_adr_references
 from comment_budget import comment_budget
 from docs_links import check_docs_links
 from process_listing import ps_output
@@ -604,6 +605,7 @@ def check(run, timeout):
     surfaces_evidence.mkdir()
     steps.append({'step': 'surfaces', **check_surfaces(ROOT, surfaces_evidence, timeout)})
     steps.append({'step': 'docs-links', **check_docs_links(ROOT, timeout)})
+    steps.append({'step': 'adr-references', **check_adr_references(ROOT)})
     formal_evidence = evidence / 'formal'
     formal_evidence.mkdir()
     steps.append({'step': 'formal', **formal(formal_evidence, FORMAL_TIMEOUT)})

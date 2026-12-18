@@ -10,6 +10,7 @@
 | 撮影用ヘルパーは、所有を照合した専用 PID だけを対象に、AX の窓一覧・常駐メニューの列挙と窓を開く操作を提供する。 | [verify-koecho の UI ヘルパー](../.agents/skills/verify-koecho/scripts/ui.py) と [macOS 操作](../.agents/skills/verify-koecho/scripts/ui.swift) |
 | Swift の警告を残さない（差分 build では既存の警告が再表示されず埋もれる）。 | Debug の `SWIFT_TREAT_WARNINGS_AS_ERRORS`（`Koecho.xcodeproj`）と `Packages/KoechoKit/Package.swift` の `treatAllWarnings(as: .error)` |
 | Koecho アプリの Debug と Release は別の bundle ID を使う。ID を比較できない場合も検査に失敗する。 | `scripts/verify.py check` の `debug-id` |
+| コードと文書から廃止した ADR の番号やパスを参照しない。ADR の一覧は削減のみ自動更新できる。 | `scripts/verify.py check` の `adr-references`。参照検査では `backlog/` を除外し、一覧は [golden](../scripts/testdata/adr-files.golden) と照合する。 |
 | 追跡対象の Swift・Python・shell・TLA はファイルごとのコメント行数の上限を守る。Swift・Python・shell はコメントを減らしたら上限も下げる。 | `scripts/verify.py check` の [`comment-budget`](verification.md#コメント行数の上限を更新する) |
 | `KoechoCore` は Foundation・CoreFoundation・Observation・os・Synchronization だけを import する。どの module も `@_exported import` しない（[ADR 0033](../decisions/0033-core-platform-module-boundaries.md)）。 | `scripts/verify.py check` の `module-boundaries` |
 | 設定は注入し、通常の設定と窓枠の自動保存はアプリの組み立て箇所で扱う。製品コードの保存先は実行時の bundle ID から導く。 | コンパイラは `Settings(defaults:)` と `AppState(settings:)` の引数を要求する。`scripts/verify.py check` の `source-rules`（SR1）は製品とテストで `UserDefaults.standard`、引数の既定値や呼び出しの引数の `.standard`、`setFrameAutosaveName` を検査し、製品では固定の `com.ryotapoi` リテラルも検査する。例外は `Koecho/KoechoApp.swift`、`Koecho/HostedTestDefaults.swift` と `LoggerSubsystem.swift` のサブシステム名リテラル。 |
