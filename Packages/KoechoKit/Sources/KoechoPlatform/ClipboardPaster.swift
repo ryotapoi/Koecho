@@ -82,16 +82,33 @@ public func restorePasteboard(_ pasteboard: NSPasteboard, from items: [Pasteboar
 }
 
 @MainActor
+protocol ClipboardPasteboard {
+  var name: NSPasteboard.Name { get }
+  var changeCount: Int { get }
+
+  func snapshot() -> [PasteboardItem]
+  func clearContents() -> Int
+  func writeText(_ text: String) -> Bool
+  func restore(_ contents: [PasteboardItem]) -> Bool
+}
+
+extension NSPasteboard: ClipboardPasteboard {
+  func snapshot() -> [PasteboardItem] { savePasteboard(self) }
+  func writeText(_ text: String) -> Bool { setString(text, forType: .string) }
+  func restore(_ contents: [PasteboardItem]) -> Bool { restorePasteboard(self, from: contents) }
+}
+
+@MainActor
 public final class ClipboardPaster: Pasting {
   @MainActor
   private final class PendingClipboardRestore {
-    let pasteboard: NSPasteboard
+    let pasteboard: any ClipboardPasteboard
     let contents: [PasteboardItem]
     private let ownedChangeCount: Int
 
     var ownsPasteboard: Bool { pasteboard.changeCount == ownedChangeCount }
 
-    init(clearing pasteboard: NSPasteboard, preserving contents: [PasteboardItem]) {
+    init(clearing pasteboard: any ClipboardPasteboard, preserving contents: [PasteboardItem]) {
       self.pasteboard = pasteboard
       self.contents = contents
       ownedChangeCount = pasteboard.clearContents()
@@ -126,11 +143,8 @@ public final class ClipboardPaster: Pasting {
   func paste(
     text: String,
     to target: some ClipboardPasteTarget,
-    using pasteboard: NSPasteboard = .general,
+    using pasteboard: any ClipboardPasteboard,
     pasteDelay: TimeInterval,
-    writeText: (String, NSPasteboard) -> Bool = { text, board in
-      board.setString(text, forType: .string)
-    },
     waitAfterActivation: @MainActor () async throws -> Void = {
       try await Task.sleep(for: .milliseconds(100))
     }
@@ -156,13 +170,13 @@ public final class ClipboardPaster: Pasting {
     if let pendingRestore, pendingRestore.ownsPasteboard {
       contents = pendingRestore.contents
     } else {
-      contents = savePasteboard(pasteboard)
+      contents = pasteboard.snapshot()
       logger.debug("Saved clipboard contents (\(contents.count) items)")
     }
     let restore = PendingClipboardRestore(clearing: pasteboard, preserving: contents)
     pendingRestore = restore
 
-    guard writeText(text, pasteboard) else {
+    guard pasteboard.writeText(text) else {
       logger.error("Failed to write paste text to clipboard")
       throw ClipboardPasterError.failedToWriteClipboard
     }
@@ -207,7 +221,7 @@ public final class ClipboardPaster: Pasting {
 
     guard let pendingRestore else { return }
     if pendingRestore.ownsPasteboard {
-      if restorePasteboard(pendingRestore.pasteboard, from: pendingRestore.contents) {
+      if pendingRestore.pasteboard.restore(pendingRestore.contents) {
         logger.debug("Clipboard restored")
       } else {
         logger.error("Failed to restore clipboard")

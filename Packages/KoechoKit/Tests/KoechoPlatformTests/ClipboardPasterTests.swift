@@ -33,6 +33,53 @@ private final class MockClipboardPasteTarget: ClipboardPasteTarget {
   }
 }
 
+private final class FakeClipboardPasteboard: ClipboardPasteboard {
+  let name: NSPasteboard.Name
+  private(set) var changeCount = 0
+  private var contents: [PasteboardItem] = []
+  var writeFailure: ((String) -> Void)?
+
+  var text: String? {
+    contents.first?.dataByType[.string].flatMap { String(data: $0, encoding: .utf8) }
+  }
+
+  init(name: String, text: String) {
+    self.name = NSPasteboard.Name(name)
+    copy(text)
+  }
+
+  func snapshot() -> [PasteboardItem] { contents }
+
+  func clearContents() -> Int {
+    changeCount += 1
+    contents = []
+    return changeCount
+  }
+
+  func writeText(_ text: String) -> Bool {
+    if let writeFailure {
+      writeFailure(text)
+      return false
+    }
+    contents = textContents(text)
+    return true
+  }
+
+  func restore(_ contents: [PasteboardItem]) -> Bool {
+    _ = clearContents()
+    self.contents = contents
+    return true
+  }
+
+  func copy(_ text: String) {
+    _ = restore(textContents(text))
+  }
+
+  private func textContents(_ text: String) -> [PasteboardItem] {
+    [PasteboardItem(types: [.string], dataByType: [.string: Data(text.utf8)])]
+  }
+}
+
 @MainActor
 struct ClipboardPasterTests {
   private func makeTestPasteboard() -> NSPasteboard {
@@ -52,36 +99,31 @@ struct ClipboardPasterTests {
   func failedWriteSkipsPasteAndRestoresOnlyOwnedContents(
     consecutivePaste: Bool, lostOwnership: Bool
   ) async throws {
-    let pasteboard = makeTestPasteboard()
-    defer { pasteboard.releaseGlobally() }
-    pasteboard.clearContents()
-    try #require(pasteboard.setString("original", forType: .string))
+    let pasteboard = FakeClipboardPasteboard(name: "board", text: "original")
     let cgEventClient = MockCGEventClient()
     let paster = ClipboardPaster(cgEventClient: cgEventClient)
     let target = MockClipboardPasteTarget()
     if consecutivePaste {
       try await paster.paste(text: "first", to: target, using: pasteboard, pasteDelay: 60)
-      #expect(pasteboard.string(forType: .string) == "first")
+      #expect(pasteboard.text == "first")
     }
     let earlierPasteCount = consecutivePaste ? 1 : 0
 
-    await #expect(throws: ClipboardPasterError.failedToWriteClipboard) {
-      try await paster.paste(text: "failed", to: target, using: pasteboard, pasteDelay: 0) {
-        text, board in
-        #expect(text == "failed")
-        #expect(board.pasteboardItems?.isEmpty != false)
-        if lostOwnership {
-          board.clearContents()
-          #expect(board.setString("new copy", forType: .string))
-        }
-        return false
+    pasteboard.writeFailure = { [unowned pasteboard] text in
+      #expect(text == "failed")
+      #expect(pasteboard.snapshot().isEmpty)
+      if lostOwnership {
+        pasteboard.copy("new copy")
       }
+    }
+    await #expect(throws: ClipboardPasterError.failedToWriteClipboard) {
+      try await paster.paste(text: "failed", to: target, using: pasteboard, pasteDelay: 0)
     }
     #expect(target.activateCallCount == earlierPasteCount)
     #expect(cgEventClient.simulatePasteCallCount == earlierPasteCount)
 
     paster.restoreClipboard()
-    #expect(pasteboard.string(forType: .string) == (lostOwnership ? "new copy" : "original"))
+    #expect(pasteboard.text == (lostOwnership ? "new copy" : "original"))
   }
 
   @Test func savePasteboardEmpty() {
@@ -259,30 +301,47 @@ struct ClipboardPasterTests {
   }
 
   @Test(arguments: [false, true])
+  func clipboardPasterRestoresOnlyWithoutAnExternalCopy(copied: Bool) async throws {
+    let paster = ClipboardPaster(cgEventClient: MockCGEventClient())
+    let target = MockClipboardPasteTarget()
+    let pasteboard = FakeClipboardPasteboard(name: "board", text: "original")
+    defer { paster.restoreClipboard() }
+
+    try await paster.paste(
+      text: "temporary", to: target, using: pasteboard, pasteDelay: 60, waitAfterActivation: {})
+    #expect(pasteboard.text == "temporary")
+    if copied {
+      pasteboard.copy("external copy")
+    }
+
+    paster.restoreClipboard()
+    #expect(pasteboard.text == (copied ? "external copy" : "original"))
+  }
+
+  @Test(arguments: [false, true])
   func clipboardPasterRestoresEachPasteboardWhenSwitching(copiedOnFirst: Bool) async throws {
     let paster = ClipboardPaster(cgEventClient: MockCGEventClient())
     let target = MockClipboardPasteTarget()
-    let first = makeTestPasteboard()
-    let second = makeTestPasteboard()
-    first.clearContents()
-    first.setString("first original", forType: .string)
-    second.clearContents()
-    second.setString("second original", forType: .string)
+    let first = FakeClipboardPasteboard(name: "first", text: "first original")
+    let second = FakeClipboardPasteboard(name: "second", text: "second original")
     defer { paster.restoreClipboard() }
 
-    try await paster.paste(text: "first paste", to: target, using: first, pasteDelay: 60)
-    #expect(first.string(forType: .string) == "first paste")
+    try await paster.paste(
+      text: "first paste", to: target, using: first, pasteDelay: 60, waitAfterActivation: {})
+    #expect(first.text == "first paste")
     if copiedOnFirst {
-      first.clearContents()
-      first.setString("external copy", forType: .string)
+      first.copy("external copy")
     }
 
-    try await paster.paste(text: "second paste", to: target, using: second, pasteDelay: 0.5)
-    #expect(second.string(forType: .string) == "second paste")
+    try await paster.paste(
+      text: "second paste", to: target, using: second, pasteDelay: 60, waitAfterActivation: {})
+    #expect(second.text == "second paste")
     let expectedFirst = copiedOnFirst ? "external copy" : "first original"
-    #expect(first.string(forType: .string) == expectedFirst)
-    #expect(await waitForString("second original", on: second))
-    #expect(first.string(forType: .string) == expectedFirst)
+    #expect(first.text == expectedFirst)
+
+    paster.restoreClipboard()
+    #expect(second.text == "second original")
+    #expect(first.text == expectedFirst)
   }
 
   @Test(arguments: [false, true], [false, true])
