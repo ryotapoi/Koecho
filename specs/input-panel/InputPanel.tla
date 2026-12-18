@@ -68,7 +68,7 @@ NewRoom == p.panel.round < MaxRounds
 NewBody(round) == {<<>>, <<Word(round, "typed")>>}
 CanSampleInput == p.panel.inputActions < MaxInputActions
 
-\* ForegroundApplications.beginPanelRound samples the setting on each new round.
+\* Sample the setting on each new round.
 Open(s, body, pinAtStart) ==
   LET initialPin == CASE ~pinAtStart -> "none"
                       [] s.front \in Apps -> s.front
@@ -81,15 +81,13 @@ OpenNewRound ==
   \E body \in NewBody(p.panel.round + 1), pinAtStart \in BOOLEAN:
     p' = Open(p, body, pinAtStart)
 
-\* KoechoApp.handleSingleTap/handleDoubleTap/togglePanel; InputPanelController.showPanel
-\* and PanelLifecycleManager.show/clearState. A confirm on the visible panel
-\* cannot start another attempt while the previous one is in progress.
+\* A confirm on the visible panel cannot start another attempt while the previous one is in progress.
 OpenWithHotkey ==
   /\ Phase = "closed"
   /\ NewRoom
   /\ OpenNewRound
 
-\* KoechoApp.togglePanel; retain one opening request until ClipboardPaster.paste returns.
+\* Retain one opening request until the paste attempt returns.
 HotkeyDuringPaste ==
   /\ Phase = "pasting"
   /\ NewRoom
@@ -99,8 +97,7 @@ HotkeyDuringPaste ==
             /\ (Len(p.paste.requests) = 0 \/ Fault = "queue-each-hotkey")
             /\ p' = [p EXCEPT !.paste.requests = Append(@, p.panel.round + 1)]
 
-\* ForegroundApplications.observe preserves the previous external app for a
-\* future start in Koecho. Within a round it tracks and captures activations.
+\* Preserve the previous external app for a future start. Within a round, track and capture activations.
 FocusChanges(app) ==
   [p EXCEPT !.front = app,
             !.externalBeforeKoecho = IF app = "koecho" THEN p.front ELSE "none",
@@ -119,7 +116,7 @@ TrackingTarget(s) ==
 CurrentTarget(s) ==
   IF s.panel.pinnedTarget \in Apps THEN s.panel.pinnedTarget ELSE TrackingTarget(s)
 
-\* InputPanelController.togglePasteTargetPin captures the displayed app or releases the pin.
+\* Capture the displayed app or release the pin.
 ToggleTargetPin ==
   /\ Phase = "editing"
   /\ p.panel.pinnedTarget # "none" \/ p.panel.lastExternal.app \in Apps
@@ -127,8 +124,7 @@ ToggleTargetPin ==
   /\ p' = [p EXCEPT !.panel.pinnedTarget =
           IF @ = "none" THEN p.panel.lastExternal.app ELSE "none"]
 
-\* VoiceInputTextView.shouldChangeText commits the preview before an edit
-\* outside its range. An edit of the preview itself is ProtectPreview below.
+\* Commit the preview before an edit outside its range. An edit of the preview itself is ProtectPreview below.
 Edit ==
   /\ Phase = "editing" \/ (Confirming /\ Fault = "edit-while-confirming")
   /\ CanSampleInput
@@ -140,7 +136,6 @@ Edit ==
                        !.panel.preview = IF takePreview THEN "local" ELSE @,
                        !.panel.error = "none"]
 
-\* VoiceInputTextView.setMarkedText; InputPanelController.finalizeVoiceInput.
 MarkJapanese ==
   /\ Phase = "editing"
   /\ CanSampleInput
@@ -148,7 +143,6 @@ MarkJapanese ==
   /\ ~HasWord(p.panel.body, "ime")
   /\ p' = [p EXCEPT !.panel.inputActions = @ + 1, !.panel.marked = TRUE]
 
-\* SpeechAnalyzerEngine.startResultTask; voiceInput(didUpdateVolatile:).
 Speak ==
   /\ Phase = "editing"
   /\ CanSampleInput
@@ -174,8 +168,7 @@ ProtectPreview ==
                            ELSE [i \in 1..Len(@) |->
                                   IF @[i].kind = "voice-local" THEN Word(p.panel.round, "voice-edited") ELSE @[i]]]
 
-\* VoiceInputCoordinator.voiceInput(didFinalize:). The token "voice" represents
-\* the whole final result, including an extension beyond the preview.
+\* The token "voice" represents the whole final result, including an extension beyond the preview.
 \* Keep the recognition outcome independent of the editor write.
 ApplyFinal(body, round, preview) ==
   LET committed == preview = "committed"
@@ -220,7 +213,7 @@ DeliverSpeech ==
   /\ \/ p' = ReceiveFinal(p)
      \/ StoppingForSpeech /\ p' = ReceiveEmptyFinal(p)
 
-\* VoiceInputTextView editing can remove either preview or finalized text.
+\* Editing can remove either preview or finalized text.
 DeleteSpeech ==
   /\ Phase = "editing"
   /\ (p.panel.preview = "shown" \/ Len(VoiceWords(p.panel.body)) > 0)
@@ -233,14 +226,12 @@ StopResult(s, noResult) ==
   ELSE {ReceiveFinal(s), [s EXCEPT !.panel.speech = noResult]}
        \cup (IF StoppingForSpeech THEN {ReceiveEmptyFinal(s)} ELSE {})
 
-\* VoiceInputCoordinator.suspendInput/finalizeRemainingVolatile.
 CommitPreview(s) ==
   IF s.panel.preview = "shown"
   THEN [s EXCEPT !.panel.body = Append(@, Word(s.panel.round, "voice-preview")),
                  !.panel.preview = "committed"]
   ELSE s
 
-\* InputPanelController.selectLanguage/toggleVoiceInput; VoiceInputCoordinator.switchEngine.
 ChangeRecognition ==
   /\ (Phase = "editing" \/ (Confirming /\ Fault = "recognition-while-confirming"))
   /\ CanSampleInput
@@ -250,8 +241,7 @@ ChangeRecognition ==
      \/ p' = [p EXCEPT !.language = ~@, !.panel.inputActions = @ + 1, !.switchWaiting = p.voice,
                       !.panel.recognitionChanged = TRUE]
 
-\* VoiceInputCoordinator.switchEngine/disableEngine awaits the initial stop.
-\* If confirmation has taken ownership, its collector keeps the fallback.
+\* Recognition switching awaits the initial stop. If confirmation has taken ownership, its collector keeps the fallback.
 FinishSwitch ==
   /\ p.switchWaiting
   /\ \E result \in StopResult([p EXCEPT !.switchWaiting = FALSE], "switch-unavailable"):
@@ -261,8 +251,7 @@ FinishSwitch ==
                       [result EXCEPT !.panel.preview = "none"]
                  [] OTHER -> CommitPreview(result)
 
-\* VoiceInputCoordinator.stopEngine waits for the already-running switch
-\* stop before returning; otherwise it stops SpeechAnalyzerEngine directly.
+\* Confirmation waits for an already-running switch stop or stops the recognizer directly.
 FinishConfirmStop ==
   /\ Phase = "stopping"
   /\ ~p.confirmation.stopped
@@ -271,20 +260,18 @@ FinishConfirmStop ==
      IN p' \in (IF p.switchWaiting \/ Fault = "stop-leaves-result-pending"
                   THEN {stopped} ELSE StopResult(stopped, "unavailable"))
 
-\* ScriptExecutionService.cycleAutoRunScript, InputPanelToolbar and configurePanelCallbacks.
 SelectScript ==
   /\ Phase = "editing" \/ (Confirming /\ Fault = "select-while-confirming")
   /\ CanSampleInput
   /\ \E script \in Scripts \ {p.script}: p' = [p EXCEPT !.panel.inputActions = @ + 1, !.script = script]
 
-\* PromptInputView and ScriptExecutionService.execute.
 ShowPrompt ==
   /\ Phase = "editing"
   /\ CanSampleInput
   /\ ~p.panel.prompt
   /\ p' = [p EXCEPT !.panel.inputActions = @ + 1, !.panel.prompt = TRUE]
 
-\* ScriptExecutionService.execute/startExecution. Completion may outlive cancellation.
+\* Completion may outlive cancellation.
 ManualOutput(body, job) == Append(body, Word(job.owner, "manual"))
 
 StartManual ==
@@ -301,14 +288,13 @@ StartManual ==
                !.panel.error = "none",
                !.job = [owner |-> p.panel.round, kind |-> "manual"]]
 
-\* ScriptExecutionService launches the process only after the speech stop.
+\* Launch the process only after the speech stop.
 FinishManualStop ==
   /\ Phase = "manual-stopping"
   /\ (~p.switchWaiting \/ (Fault = "manual-skips-switch-stop"
                           /\ p.panel.speech = "manual-discarded" /\ p.panel.preview = "committed"))
   /\ p' = [p EXCEPT !.panel.phase = "manual"]
 
-\* ScriptExecutionService.execute, VoiceInputCoordinator.finishSuspension and ScriptRunner.run.
 FinishManual ==
   /\ Phase = "manual"
   /\ p.job.owner = p.panel.round
@@ -320,7 +306,7 @@ FinishManual ==
                                       [] OTHER -> @,
                       !.job = NoJob]
 
-\* ScriptExecutionService execution identity and applyAutoRunScript confirmation identity.
+\* Check execution identity for a manual script and confirmation identity for an automatic script.
 LateScript ==
   \E job \in p.staleJobs:
     p' = CASE Fault = "late-script-writes" /\ p.panel.round # job.owner ->
@@ -335,7 +321,6 @@ LateScript ==
                      !.panel.phase = "editing"]
       [] OTHER -> [p EXCEPT !.staleJobs = @ \ {job}]
 
-\* VoiceInputCoordinator.cancelEngine/resetState and SpeechAnalyzerEngine.startResultTask.
 LateSpeech ==
   \E owner \in p.staleSpeech:
     LET consumed == [p EXCEPT !.staleSpeech = @ \ {owner}]
@@ -350,7 +335,7 @@ LateSpeech ==
              [consumed EXCEPT !.panel.body = Append(@, Word(p.panel.round, "voice"))]
         [] OTHER -> consumed
 
-\* InputPanelController.confirm; no destination leaves the editor intact.
+\* No destination leaves the editor intact.
 NoTarget ==
   /\ Phase = "editing"
   /\ CurrentTarget(p) = "none"
@@ -358,7 +343,7 @@ NoTarget ==
                     !.panel.body = IF Fault = "drop-edit-on-no-target"
                                    THEN WithoutKind(@, "edit") ELSE @]
 
-\* InputPanelController.confirm/completeConfirmation; snapshot before committing IME.
+\* Snapshot before committing IME.
 Confirm ==
   /\ Phase = "editing"
   /\ CurrentTarget(p) \in Apps
@@ -379,7 +364,6 @@ Confirm ==
                            !.deletedSpeech = p.panel.preview = "deleted"]]
      IN p' = IF p.script = "off" THEN started ELSE CommitPreview(started)
 
-\* InputPanelController.cancel/dismissAsEmptyConfirm and configurePanelCallbacks.
 Escape ==
   /\ Phase \in {"editing", "stopping", "manual-stopping", "manual", "auto"}
      \/ (Fault = "cancel-after-close" /\ Phase = "pasting")
@@ -396,7 +380,7 @@ Escape ==
                     !.confirmation.acceptedTarget = IF Phase = "pasting" THEN @ ELSE "none",
                     !.confirmation.escapedWithPrompt = Confirming /\ p.panel.prompt]
 
-\* InputPanelController.pasteAndRecord uses the retained app when closing.
+\* Use the retained app when closing for paste.
 CloseForPaste(s, after) ==
   LET target == CASE Fault = "resample-target" -> CurrentTarget(s)
                   [] Fault = "use-opening-app" /\ s.panel.openedAt \in Apps -> s.panel.openedAt
@@ -406,10 +390,8 @@ CloseForPaste(s, after) ==
                           before |-> s.confirmation.beforeScript, after |-> after,
                           requests |-> <<>>, activatedTo |-> "none", sent |-> FALSE]]
 
-\* VoiceInputCoordinator.stopEngine; auto replacement and trim have no intervening wait.
-\* InputPanelController.finalizeVoiceInput/applyAutoRunScript and
-\* ReplacementService.applyRules. The body records ordered provenance at
-\* that boundary, abstracting the text transformations.
+\* There is no wait between stopping speech, auto replacement and trim.
+\* The body records ordered provenance at that boundary, abstracting the text transformations.
 Collect ==
   /\ Phase = "stopping"
   /\ p.confirmation.stopped
@@ -429,7 +411,6 @@ Collect ==
           [] OTHER -> [snapshot EXCEPT !.panel.phase = "auto", !.panel.body = captured,
                         !.job = [owner |-> p.panel.round, kind |-> "auto"]]
 
-\* InputPanelController.applyAutoRunScript; ScriptExecutionService.runAutoScript.
 FinishAuto ==
   /\ Phase = "auto"
   /\ p.job.owner = p.panel.round
@@ -446,8 +427,7 @@ FinishAuto ==
                        !.panel.error = outcome, !.panel.body = p.confirmation.beforeScript,
                        !.confirmation = [Confirmation EXCEPT !.autoOutcome = outcome]]
 
-\* ClipboardPaster.paste requests activation and waits before sending.
-\* The system can refuse the request and leave the foreground unchanged.
+\* Request activation and wait before sending. The system can refuse and leave the foreground unchanged.
 ActivatePasteTarget ==
   /\ p.paste.owner # 0
   /\ p.paste.activatedTo = "none"
@@ -456,9 +436,8 @@ ActivatePasteTarget ==
      IN \/ p' = [FocusChanges(target) EXCEPT !.paste.activatedTo = target]
         \/ p' = [p EXCEPT !.paste.activatedTo = target]
 
-\* CGEventClient.simulatePaste posts to the system; it has no recipient argument.
-\* ClipboardPaster.paste sends only while the target is frontmost. A foreground
-\* change between that check and the event delivery is accepted.
+\* The paste event has no recipient argument. Send only while the target is frontmost.
+\* A foreground change between that check and the event delivery is accepted.
 SendPaste ==
   /\ p.paste.owner # 0
   /\ p.paste.activatedTo # "none"
@@ -467,8 +446,7 @@ SendPaste ==
   /\ p' = [p EXCEPT !.paste.sent = TRUE, !.confirmation.sends = @ + 1,
                     !.confirmation.postedTo = p.front]
 
-\* InputPanelController.pasteAndRecord records a sent paste; its error handlers
-\* restore the pre-script body. The rejected interleaving reopens too soon.
+\* A sent paste is recorded. Errors restore the pre-script body. The rejected interleaving reopens too soon.
 FinishPaste ==
   /\ p.paste.owner # 0
   /\ LET released == [p EXCEPT !.paste = NoPaste]
@@ -498,15 +476,14 @@ FinishPaste ==
                          !.openDue = IF Fault = "open-after-failure" /\ Len(p.paste.requests) > 0
                                      THEN Head(p.paste.requests) ELSE 0]]
 
-\* KoechoApp.togglePanel/InputPanelController.showPanel. Once the previous
-\* paste succeeds, the approved deferred open requires no further hotkey.
+\* Once the previous paste succeeds, the approved deferred open requires no further hotkey.
 OpenDeferred ==
   /\ Phase = "closed"
   /\ p.confirmation.openDue # 0
   /\ NewRoom
   /\ OpenNewRound
 
-\* Fault: release the deferred opening before dispatching showPanel.
+\* Fault: release the deferred opening before dispatching it.
 DropDeferred ==
   /\ Fault = "drop-deferred-open"
   /\ p.confirmation.openDue # 0

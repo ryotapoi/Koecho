@@ -16,7 +16,6 @@ Init ==
        posted |-> NoWrite, clearedCopy |-> "none", phase |-> "idle",
        pastes |-> 0, copies |-> 0, reusedSave |-> FALSE]
 
-\* ClipboardPaster.paste saves or reuses the snapshot, then writes the text.
 \* The preparation through a successful setString is abstracted as one step.
 \* Only a successful send leaves the controller available during restore delay.
 WritePaste ==
@@ -39,7 +38,7 @@ ExternalCopy ==
   /\ s.copies < MaxCopies
   /\ s' = [s EXCEPT !.copies = @ + 1, !.clip = <<"user", s.copies + 1>>]
 
-\* simulatePaste posts the keys. Model the leading content available then,
+\* Model the leading content available when the keys are posted,
 \* without modeling key delivery or when the recipient reads the pasteboard.
 PostPaste ==
   /\ s.phase = "sending"
@@ -58,7 +57,7 @@ CheckRestore ==
         ELSE s' = [s EXCEPT !.phase = "idle", !.recorded = NoWrite, !.saved = Empty]
 
 \* NSPasteboard has no public conditional replacement by changeCount.
-\* restorePasteboard clears and then writes without yielding the main actor.
+\* Restoration clears and then writes without yielding the main actor.
 ClearForRestore ==
   /\ s.phase = "checked"
   /\ s' = [s EXCEPT !.phase = "cleared", !.clip = Empty,

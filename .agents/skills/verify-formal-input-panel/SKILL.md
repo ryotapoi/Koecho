@@ -7,20 +7,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 
 規則は [入力パネルのモデル](../../../specs/input-panel/InputPanel.tla)、[編集中の音声モデル](../../../specs/input-panel/VoiceLocalFinalization.tla)、[クリップボードのモデル](../../../specs/input-panel/Pasteboard.tla) にある。過去の照合は [書き直し前の照合で確認した不一致](#書き直し前の照合で確認した不一致) を参照する。
 
-[ADR 0040](../../../decisions/0040-input-panel-transitions.md) はモデルと実装の対応の保ち方を定める。以下は現在の実装を照合する入口。
-
-| モデルの動作 | Swift の遷移と作用の入口 |
-| --- | --- |
-| `OpenWithHotkey`、`HotkeyDuringPaste`、`OpenDeferred`、`Escape` | `InputPanelState.transition` と `InputPanelController.showPanel`・`cancel`。ホットキーは `KoechoApp`、宛先の追跡は `ForegroundApplications`、開閉と選択テキストの取得は `PanelLifecycleManager` |
-| `ToggleTargetPin` | `InputPanelController.togglePasteTargetPin` と `ForegroundApplications`。編集時に確定ボタンに表示している外部アプリを固定し、再操作で解除する |
-| `Edit`、`MarkJapanese`、`DeleteSpeech` | `VoiceInputTextView.shouldChangeText`・`setMarkedText` が `InputPanelState.transition` の `edit`・`markJapanese`・`deleteSpeech` を通る。本文変更後には `discardRestoredInput` が貼り付け失敗からの復元状態を更新する |
-| `ProtectPreview` | キー入力・カーソル操作が `VoiceSessionState.transition` の `protectPreview` に入る。ローカル確定の範囲と IME はテキストビューが持つ |
-| `ChangeRecognition`、`FinishSwitch`、`Speak`、`DeliverSpeech`、`LateSpeech` | `AppState.changeRecognition` が `InputPanelState` の `changeRecognition` に入る。切替は `VoiceInputCoordinator` の停止開始・完了、通知は `speak`・`deliverSpeech` と `VoiceSessionState.transition` を通る。旧回の結果は認識器の所有元とセッションで区別する |
-| `NoTarget`、`Confirm`、`FinishConfirmStop`、`Collect` | `InputPanelController.confirm`・`completeConfirmation` と `InputPanelState.transition`。宛先と自動スクリプトを受付時に固定し、進行中の認識切替を含む音声停止を待つ |
-| `SelectScript`、`ShowPrompt`、`StartManual`、`FinishManualStop`、`FinishManual`、`FinishAuto`、`LateScript` | `AppState.selectAutoRunScript`、`ScriptExecutionService.execute`、`InputPanelController.applyAutoRunScript` が `InputPanelState.transition` を通る。実行前後の識別子は遷移で検査する |
-| `ActivatePasteTarget`、`SendPaste`、`FinishPaste`、クリップボードの復元 | `InputPanelState.finishPaste`、`InputPanelController.pasteAndRecord`、`KoechoPlatform/ClipboardPaster.swift`・`CGEventClient.swift`。前面化とキー送信は既存のサービスが行う |
-| `EditorAction`、`ReceivePreview`、`ReceiveFinal`、`ReceiveStale`、`StartRestart`、`ActivateRestart`、`FinishRestart` | `VoiceInputTextView` の編集・カーソル通知、`VoiceSessionState.transition` と `VoiceInputCoordinator.restartTranscriberIfNeeded`。再生成の要求・開始・セッション起動の通知・完了を区別する。起動は `SpeechAnalyzerEngine` の `voiceInputDidActivateRestart` 通知、結果の受付は `VoiceInputCoordinator` の delegate |
-| `VoiceOff`、`VoiceOn` | 再生成失敗後の `InputPanelController.toggleVoiceInput` と `VoiceInputCoordinator.disableEngine`・`switchEngine`。オフで旧認識器を停止し、オンで同じ本文と現在の挿入位置から新しい認識器を開始する |
+[ADR 0040](../../../decisions/0040-input-panel-transitions.md) はモデルと実装の対応の保ち方を定める。モデルの動作から Swift の入口と遷移イベントを引くには [対応表](../../../specs/input-panel/links.tsv) を使う。イベントは状態型の `transition` に渡す `Action` の case を `状態型.case` で示す。`-` はその欄に対応がない動作を示す。
 
 ## 守る規則
 
@@ -60,7 +47,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | 同じ回で、ローカル確定の後に始まった再生成の成功、または新しい認識器から本文向けの確定通知が先に届いたことで表示を再開する。空の確定通知も待ちを解く。失敗・未応答・前の回の完了では待ち続ける | 再生成が成功しても途中の文字が見えない、または再開条件を満たす前に表示される | `WaitFollowsEvents`、`PreviewResumes` |
 | 音声入力の再設定または開始に失敗したら資源を解放し、編集操作まで待つ。次のキー入力か実際のカーソル移動で再試行し、原因が続けばエラーを再表示する。Voice がオフの間は開始せず、オンに戻したときは本文と挿入位置を保持して新しいセッションを開始する | 操作なしでマイクを開いたり、本文を残したまま音声入力へ戻れなくなったりする | `RecoveryFollowsEvents`、`BodyFollowsEdits` |
 
-編集中の操作を変更したら、`VoiceInputTextView.shouldChangeText`・`didChangeText`・`setSelectedRanges` から `InputPanelController.handleTextChanged`・`handleTextViewCreated` を通る通知と、本文・未確定表示を書き込む `finalizeVolatileText`・`insertFinalizedText`・`setVolatileText` を照合する。再生成は要求・エンジンの待機点・応答の処理を順に確認する。
+編集中の操作を変更したら、対応表の `VoiceLocalFinalization` から編集・カーソル通知と本文・未確定表示への書き込みをたどる。再生成は要求・エンジンの待機点・応答の処理を順に確認する。
 
 ## 実行と判定
 
@@ -72,7 +59,7 @@ python3 specs/input-panel/verify.py
 
 ログを保持する場合は、新しいディレクトリを `--logs .tmp/verification/formal-input-panel/<run>` で指定する。各ケースのモデル・設定・ログを保存し、状態探索の作業データは一時ディレクトリで破棄する。2回分の探索を含むため、一括検査には環境によって10分以上かかる。通常ケースがすべて `PASS`、故障が `DETECTED`、到達例が `REACHED`、コマンドが終了コード 0 で成功。故障と規則の対応は [verify.py](../../../specs/input-panel/verify.py) にある。既知の反例を除外する設定はない。失敗を通すために規則やモデルを弱めない。
 
-反例は、ログに出た操作と待ちの順をモデルの注記から Swift の入口・応答待ち・書き込みへ照合する。実コードで通れる経路は対象となるアプリのテストで確認し、実コードでは通れない経路はモデルと前提を確認する。変更した振る舞いに応じた実行確認は [Verification](../../../docs/verification.md) に従う。
+反例は、ログに出た操作と待ちの順を対応表とモデルの前提から Swift の入口・応答待ち・書き込みへ照合する。実コードで通れる経路は対象となるアプリのテストで確認し、実コードでは通れない経路はモデルと前提を確認する。変更した振る舞いに応じた実行確認は [Verification](../../../docs/verification.md) に従う。
 
 アプリ側で重複確定の防止を確認する場合は、未使用の run 名で実行する。モデルでは同じ送信操作から一回限りの制約を外して違反を検出する。Swift 側では次のテストが確定操作の連打を扱う。
 

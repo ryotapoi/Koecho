@@ -146,9 +146,6 @@ BeforeFinal ==
                      IN Append(body, Token(id, intents[id].text))
       [] OTHER -> body
 
-\* VoiceInputTextView.shouldChangeText and didChangeText, wired to
-\* InputPanelController.handleTextChanged and recordLocalFinalization.
-\* VoiceInputTextView.setSelectedRanges instead calls handleCursorMoved.
 \* The visible preview becomes body before a key/edit or the cursor move.
 EditorAction(kind, target, front) ==
     LET local == preview # NoPreview
@@ -197,8 +194,6 @@ EditorAction(kind, target, front) ==
                        THEN [activated EXCEPT ![round] = FALSE] ELSE activated
        /\ UNCHANGED <<round, releasedAt, starts, capture>>
 
-\* VoiceInputCoordinator.voiceInput(didUpdateVolatile:) and
-\* VoiceInputTextView.setVolatileText, via SpeechAnalyzerEngine.startResultTask.
 ReceivePreview(word) ==
     /\ capture = "listening" /\ ~stale
     /\ delivery' = [word |-> word, allowed |-> ~ShouldWait]
@@ -209,8 +204,7 @@ ReceivePreview(word) ==
     /\ UNCHANGED <<round, body, intents, cursor, waiting, releasedAt,
                     restartWanted, starts, pending, reply, activated, stale, capture>>
 
-\* VoiceInputCoordinator.voiceInput(didFinalize:), insertFinalizedText and
-\* VoiceInputTextView.insertFinalizedText. An empty result still clears the wait.
+\* An empty result still clears the wait.
 ReceiveFinal(word) ==
     LET intent == Intent("final", word, 0, cursor)
     IN /\ capture = "listening" /\ ~stale
@@ -245,8 +239,7 @@ ReceiveStale(word, final) ==
     /\ UNCHANGED <<round, intents, cursor, delivery, releasedAt, restartWanted,
                     starts, pending, activated, stale, capture>>
 
-\* VoiceInputCoordinator.restartTranscriberIfNeeded requests a restart.
-\* SpeechAnalyzerEngine.restartTranscriber can suspend after the request.
+\* The engine can suspend after the restart request.
 StartRestart ==
     /\ capture # "off"
     /\ restartWanted
@@ -260,8 +253,7 @@ StartRestart ==
     /\ delivery' = NoDelivery
     /\ UNCHANGED <<round, body, intents, cursor, preview, releasedAt, activated, stale, capture>>
 
-\* SpeechAnalyzerEngine.restartTranscriber activates the new session before it
-\* returns. Results from that session can arrive before the completion.
+\* The engine activates the new session before returning. Results from that session can arrive before completion.
 ActivateRestart(r) ==
     /\ pending[r] # NoRestart
     /\ ~activated[r]
@@ -271,8 +263,7 @@ ActivateRestart(r) ==
     /\ UNCHANGED <<round, body, intents, cursor, preview, delivery, waiting,
                     releasedAt, restartWanted, starts, pending, reply>>
 
-\* The completion returns to VoiceInputCoordinator.restartTranscriberIfNeeded
-\* after await. The request's round (lifecycleID in Swift) still owns it.
+\* The request's round still owns the completion after the wait.
 FinishRestart(r, success) ==
     LET current == r = round
         startedBeforeLocal == pending[r] < LastLocal
@@ -302,7 +293,6 @@ FinishRestart(r, success) ==
        /\ restartWanted' = IF current /\ ~success THEN Fault = "auto-retry-failure" ELSE restartWanted
        /\ UNCHANGED <<round, body, intents, cursor, preview, starts, stale>>
 
-\* InputPanelController.toggleVoiceInput and VoiceInputCoordinator's switch.
 \* Model the stop and fresh start only in the failure recovery scenario.
 VoiceOff ==
     /\ capture = "failed"
@@ -324,8 +314,7 @@ VoiceOn ==
     /\ UNCHANGED <<round, body, intents, cursor, preview, delivery, restartWanted,
                     starts, pending, activated>>
 
-\* InputPanelController.showPanel and VoiceInputCoordinator.prepareForShow /
-\* resetState establish a fresh round. An older completion is still deliverable.
+\* A fresh round can still receive an older completion.
 OpenNextRound ==
     /\ round < MaxRounds
     /\ round' = round + 1

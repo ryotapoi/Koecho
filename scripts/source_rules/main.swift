@@ -20,11 +20,12 @@ do {
   let rules = [productionSettingsRule, panelActionsRule, localizationRule]
   let externalFixtureRules = Set(sourceArguments.dropFirst())
   let problems = try checkSourceRules(rules, root: root, externalFixtureRules: externalFixtureRules)
+    + checkFormalLinkFixtures() + checkFormalLinks(root: root)
   if !problems.isEmpty {
     FileHandle.standardError.write(Data((problems.joined(separator: "\n") + "\n").utf8))
     exit(1)
   }
-  print("Source rules passed (\(rules.count) registered).")
+  print("Source rules passed (\(rules.count) registered), including the formal links check.")
 } catch {
   FileHandle.standardError.write(Data("source-rules: \(error)\n".utf8))
   exit(1)

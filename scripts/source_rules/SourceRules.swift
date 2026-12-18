@@ -52,7 +52,7 @@ struct SourceGuard {
   let violations: (_ tree: Syntax, _ relativePath: String) -> [Syntax]
 }
 
-private func swiftPaths(below path: String, in root: URL) throws -> [String] {
+func swiftPaths(below path: String, in root: URL) throws -> [String] {
   let directory = root.appendingPathComponent(path)
   var isDirectory: ObjCBool = false
   guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
@@ -100,7 +100,7 @@ private struct SourceRuleFailure: Error, CustomStringConvertible {
   }
 }
 
-private struct SourceRuleInput {
+struct SourceRuleInput {
   let tree: SourceFileSyntax
   let locations: SourceLocationConverter
   let relativePath: String
