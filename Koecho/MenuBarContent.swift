@@ -33,7 +33,7 @@ struct MenuBarContent: View {
     .labelStyle(.titleAndIcon)
     .disabled(panelActions.autoRunSelectionDisabled)
 
-    recognitionLanguageMenu(panelActions: panelActions)
+    recognitionLanguageMenu
 
     Button("Copy Last Content") {
       copyLastContentToClipboard()
@@ -79,38 +79,14 @@ struct MenuBarContent: View {
     settingsWindow?.level = .normal
   }
 
-  @ViewBuilder
-  private func recognitionLanguageMenu(panelActions: InputPanelState.AvailableActions) -> some View {
-    if Self.shouldShowRecognitionLanguageMenu(
-      appState: appState,
-      downloadedLocales: downloadedLocales
-    ) {
-      let currentKey = SpeechLocale.normalizationKey(
-        appState.settings.voiceInput.speechAnalyzerLocale
-      )
-      Menu("Recognition Language") {
-        ForEach(downloadedLocales) { locale in
-          Button {
-            onSwitchLanguage(locale.identifier)
-          } label: {
-            if locale.normalizedKey == currentKey {
-              Text("✓ \(locale.displayName)")
-            } else {
-              Text("  \(locale.displayName)")
-            }
-          }
-        }
-      }
-      .disabled(panelActions.recognitionDisabled)
-    }
-  }
-
-  static func shouldShowRecognitionLanguageMenu(
-    appState: AppState,
-    downloadedLocales: [LocaleItem]
-  ) -> Bool {
-    return appState.settings.voiceInput.isVoiceInputEnabled
-      && downloadedLocales.count >= 2
+  var recognitionLanguageMenu: RecognitionLanguageMenu<Text> {
+    RecognitionLanguageMenu(
+      locales: downloadedLocales,
+      selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
+      panelActions: appState.panelActions,
+      onSelect: onSwitchLanguage,
+      label: Text("Recognition Language")
+    )
   }
 }
 

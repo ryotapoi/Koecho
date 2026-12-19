@@ -2,7 +2,9 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import SwiftUI
 import Testing
+import XCTest
 
 @testable import Koecho
 
@@ -45,44 +47,113 @@ struct MenuBarContentTests {
     #expect(appState.lastContent == " cancelled\n")
   }
 
-  @Test
-  func recognitionLanguageMenuVisibilityFollowsDownloadedLocaleCount() {
-    let appState = makeTestAppState()
-    appState.settings.voiceInput.isVoiceInputEnabled = true
-
-    #expect(
-      !MenuBarContent.shouldShowRecognitionLanguageMenu(
-        appState: appState,
-        downloadedLocales: [makeLocaleItem("ja-JP")]
-      )
-    )
-    #expect(
-      MenuBarContent.shouldShowRecognitionLanguageMenu(
-        appState: appState,
-        downloadedLocales: [makeLocaleItem("ja-JP"), makeLocaleItem("en-US")]
-      )
-    )
+  @Test(arguments: [false, true], [0, 1, 2])
+  func recognitionLanguageMenuVisibilityFollowsLocaleCount(voiceEnabled: Bool, localeCount: Int) {
+    withLanguageMenus(voiceEnabled: voiceEnabled, localeCount: localeCount) { menuBar, toolbar, _ in
+      #expect(menuBar.recognitionLanguageMenu.isVisible == (localeCount == 2))
+      #expect(toolbar.recognitionLanguageMenu.isVisible == (localeCount == 2))
+    }
   }
 
   @Test
-  func recognitionLanguageMenuIsHiddenWhenVoiceInputIsDisabled() {
-    let appState = makeTestAppState()
-    appState.settings.voiceInput.isVoiceInputEnabled = false
-
-    #expect(
-      !MenuBarContent.shouldShowRecognitionLanguageMenu(
-        appState: appState,
-        downloadedLocales: [makeLocaleItem("ja-JP"), makeLocaleItem("en-US")]
-      )
-    )
+  func recognitionLanguageMenusShowOrderedNamesAndNormalizedSelection() {
+    withLanguageMenus { menuBar, toolbar, _ in
+      for menu in [menuBar.recognitionLanguageMenu, toolbar.recognitionLanguageMenu] {
+        #expect(menu.locales.map(\.displayName) == ["Japanese", "English (US)"])
+        #expect(menu.locales.map { menu.selection(for: $0).wrappedValue } == [false, true])
+      }
+    }
   }
 
-  private func makeLocaleItem(_ identifier: String) -> LocaleItem {
-    LocaleItem(
-      identifier: identifier,
-      displayName: identifier,
-      normalizedKey: SpeechLocale.normalizationKey(identifier),
-      isReserved: true
+  @Test func recognitionLanguageMenuAvailabilityFollowsPanelActions() {
+    withLanguageMenus { menuBar, toolbar, appState in
+      #expect(!menuBar.recognitionLanguageMenu.panelActions.recognitionDisabled)
+      #expect(!toolbar.recognitionLanguageMenu.panelActions.recognitionDisabled)
+
+      appState.advanceInputPanel(.openWithHotkey(UUID()))
+      beginTestConfirmation(in: appState)
+      let busyToolbar = makeToolbar(
+        appState: appState, locales: toolbar.languages.locales, onSelect: { _ in })
+      #expect(menuBar.recognitionLanguageMenu.panelActions.recognitionDisabled)
+      #expect(busyToolbar.recognitionLanguageMenu.panelActions.recognitionDisabled)
+    }
+  }
+
+  @Test func recognitionLanguageMenusSelectWhileVoiceIsOff() async throws {
+    var menuBarSelections: [String] = []
+    var toolbarSelections: [String] = []
+    let selections = XCTestExpectation(description: "Toolbar delivers both selection actions")
+    selections.expectedFulfillmentCount = 2
+
+    try withLanguageMenus(
+      onMenuBarSelect: { menuBarSelections.append($0) },
+      onToolbarSelect: {
+        toolbarSelections.append($0)
+        selections.fulfill()
+      }
+    ) { menuBar, toolbar, appState in
+      for menu in [menuBar.recognitionLanguageMenu, toolbar.recognitionLanguageMenu] {
+        let selected = try #require(menu.locales.last)
+        let other = try #require(menu.locales.first)
+        menu.selection(for: selected).wrappedValue = false
+        #expect(menu.selection(for: selected).wrappedValue)
+        menu.selection(for: other).wrappedValue = true
+      }
+      #expect(!appState.settings.voiceInput.isVoiceInputEnabled)
+    }
+
+    let result = await XCTWaiter.fulfillment(of: [selections], timeout: 2)
+    #expect(result == .completed)
+    #expect(menuBarSelections == ["en-US", "ja-JP"])
+    #expect(toolbarSelections.sorted() == ["en-US", "ja-JP"])
+  }
+
+  private func withLanguageMenus(
+    voiceEnabled: Bool = false,
+    localeCount: Int = 2,
+    onMenuBarSelect: @escaping (String) -> Void = { _ in },
+    onToolbarSelect: @escaping (String) async -> Void = { _ in },
+    check: (MenuBarContent, InputPanelToolbar, AppState) throws -> Void
+  ) rethrows {
+    let suite = "test-language-menu-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let appState = AppState(settings: Settings(defaults: defaults))
+    appState.settings.voiceInput.isVoiceInputEnabled = voiceEnabled
+    appState.settings.voiceInput.speechAnalyzerLocale = "en_US"
+    let locales = Array([
+      LocaleItem(identifier: "ja-JP", displayName: "Japanese", normalizedKey: SpeechLocale.normalizationKey("ja-JP"), isReserved: true),
+      LocaleItem(identifier: "en-US", displayName: "English (US)", normalizedKey: SpeechLocale.normalizationKey("en-US"), isReserved: true),
+    ].prefix(localeCount))
+    let menuBar = MenuBarContent(
+      appState: appState, historyStore: HistoryStore(directoryURL: directory), downloadedLocales: locales,
+      onOpenPanel: {}, onCancelInput: {}, onSwitchLanguage: onMenuBarSelect, onQuit: {})
+    let toolbar = makeToolbar(appState: appState, locales: locales, onSelect: onToolbarSelect)
+    try check(menuBar, toolbar, appState)
+  }
+
+  private func makeToolbar(
+    appState: AppState, locales: [LocaleItem], onSelect: @escaping (String) async -> Void
+  ) -> InputPanelToolbar {
+    let languages = InputPanelLanguages()
+    languages.locales = locales
+    return InputPanelToolbar(
+      availableWidth: 350,
+      isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
+      panelActions: appState.panelActions,
+      languages: languages,
+      selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
+      onSelectLanguage: onSelect,
+      scriptSettings: appState.settings.script,
+      hasPromptScript: false,
+      hotkeyConfig: .default,
+      onSwitchEngine: {},
+      onUndoScript: {},
+      onConfirm: {}
     )
   }
 }

@@ -30,11 +30,14 @@ struct InputPanelToolbar: View {
       HStack(spacing: 8) {
         HStack(spacing: 2) {
           voiceButton
-          if languages.hasMultipleLanguages {
-            languageMenu
-          }
+            .disabled(panelActions.recognitionDisabled)
+          recognitionLanguageMenu
+            .menuStyle(.borderlessButton)
+            .buttonStyle(.koechoToolbar(isEmphasized: isVoiceEnabled))
+            .fixedSize()
+            .accessibilityLabel(Text("Recognition Language"))
+            .help(String(localized: "Recognition Language"))
         }
-        .disabled(panelActions.recognitionDisabled)
 
         if panelActions.showsUndoScript {
           Button("Undo Script", systemImage: "arrow.uturn.backward") {
@@ -121,29 +124,16 @@ struct InputPanelToolbar: View {
     .help(!isVoiceEnabled ? String(localized: "Voice input is off") : String(localized: "Voice"))
   }
 
-  private var languageMenu: some View {
-    let currentKey = SpeechLocale.normalizationKey(selectedLanguage)
-    return Menu {
-      ForEach(languages.locales) { locale in
-        Button {
-          Task { await onSelectLanguage(locale.identifier) }
-        } label: {
-          if locale.normalizedKey == currentKey {
-            Label(locale.displayName, systemImage: "checkmark")
-          } else {
-            Text(locale.displayName)
-          }
-        }
-      }
-    } label: {
-      Image(systemName: "chevron.down")
-    }
-    .menuIndicator(.hidden)
-    .menuStyle(.borderlessButton)
-    .fixedSize()
-    .buttonStyle(.koechoToolbar(isEmphasized: isVoiceEnabled))
-    .accessibilityLabel(Text("Recognition Language"))
-    .help(String(localized: "Recognition Language"))
+  var recognitionLanguageMenu: RecognitionLanguageMenu<Text> {
+    RecognitionLanguageMenu(
+      locales: languages.locales,
+      selectedLanguage: selectedLanguage,
+      panelActions: panelActions,
+      onSelect: { identifier in
+        Task { await onSelectLanguage(identifier) }
+      },
+      label: Text(verbatim: "")
+    )
   }
 
   private func helpText(_ label: String, shortcut: ShortcutKey?) -> String {

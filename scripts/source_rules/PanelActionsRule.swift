@@ -11,7 +11,7 @@ let panelActionsRule = SourceRule(
       let components = path.split(separator: "/")
       guard components.count == 2, components.first == "Koecho", let file = components.last,
         file.hasPrefix("InputPanel") || file == "MenuBarContent.swift"
-          || file == "PromptInputView.swift"
+          || file == "PromptInputView.swift" || file == "RecognitionLanguageMenu.swift"
       else { return [] }
 
       let visitor = PanelActionsViolations(isMenuBar: file == "MenuBarContent.swift")
