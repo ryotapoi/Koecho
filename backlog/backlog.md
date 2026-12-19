@@ -88,6 +88,18 @@
 
   結果が異なれば、期待と違った操作・表示を記録し、再現と修正のタスクを起こす。別の通知の動きがよければ、消すタイミングと理由を記した見直しタスクを起こす。
 
+- [ ] 遅れた完了の扱いを変えた後も、ホットキーと音声入力が動くことを確かめる
+
+  704cdf1 は、ホットキーのイベント監視の開始・停止と配送の照合、音声認識エンジン・マイクの取得・入力レベル監視の完了の反映を変えた。専用検証版で、ホットキーでパネルが開閉し、話した内容がパネルに入れば完了とする。止まった理由：Change Workflow の run では実機のイベントと音声の配送を確かめずに終わった（`docs/verification.md` の「実画面と OS 連携」の確認が未実施）。
+
+- [ ] 認識言語の予約を共有した後も、ツールバーの表示と言語の操作が正しいことを確かめる
+
+  f363838 は、入力パネルのツールバーと、認識言語の予約・ダウンロード・解放の扱いを変えた。ツールバーの Preview が描画でき、専用検証版で言語のダウンロード・解放・選択がメニューと設定に正しく出て、選んだ言語で認識が始まれば完了とする。止まった理由：Preview は既定より短い 24 秒の timeout で失敗し、実機の言語の操作とマイク入力は確かめずに終わった。
+
+- [ ] ツールバーの「Confirm states」Preview を描画して確かめる
+
+  b71c178 で、ツールバーのボタンの有効・無効・表示を状態から導く値に置き換えた。「Confirm states」Preview を描画し、確定中の進捗表示と無効なボタンの見た目が崩れていなければ完了とする。止まった理由：Preview が 2 回 timeout し、一度も描画されていない。
+
 ### v2.2.4 ADR とコメントの置き換えの仕上げ
 
 設計の段 4〜5。各タスクは、設計の「段の完了条件」も満たしたら完了とする。
@@ -119,6 +131,10 @@
 - [ ] 残りのコメントと `decisions/` を消し、情報の置き方の決まりを改める
 
   設計の段 5。TLA を除く残りのコメントを、名前・型・検査の失敗文に移して消し、上限を下げる。残すコメントは、ファイルと理由の一覧にしてこのタスクに書く。残った ADR が無ければ `decisions/` を消す。`adr-references` を全番号の拒否にし、`docs/information-management.md` と `docs/enforced-rules.md` を改め、設計の文書を消したら完了とする。
+
+- [ ] Preview の起動ごとに、設定ファイルが `~/Library/Preferences` に残らないようにする
+
+  Preview でアプリを起動するたびに、`com.ryotapoi.Koecho.preview-<UUID>` の suite を作る（[起動の種類](../Koecho/KoechoApp.swift#L32)）。終わった後に中身は消えるが、空の plist が `~/Library/Preferences` に残り、12/17〜19 の 3 日で 73 個溜まった。Markhop は同じ問題を、suite の名前を一時フォルダの中の絶対 path にして、plist を一時フォルダへ書かせて直した（Markhop の 61716d5。CFPreferences は相対の名前のとき home の固定を無視する）。同じ方法が使えるかを確かめて直し、Preview を何度起動しても `~/Library/Preferences` に `com.ryotapoi.Koecho.preview-*.plist` が増えなければ完了とする。今ある分を消すのも、このタスクに含める。
 
 ### 症状が出たら調べる
 
@@ -195,6 +211,12 @@
 - [ ] 履歴の UI テストで出る「メインスレッドで呼ぶと UI が固まりうる」警告を調べる
 
   優先度は低い。`scripts/verify.py history-ui-tests` の結果（xcresult の `runtimeWarnings`）に、「This method should not be called on the main thread as it may lead to UI unresponsiveness.」が 2 件出る（macOS 27.3。テストは合格）。警告の文には呼び出し元が書かれておらず、アプリ側か UI テストの実行側かは確かめていない。どの呼び出しが出しているかを xcresult から特定し、アプリのコードなら直す。テスト側の仕組みなら、そう確かめて消す。原因を特定し、直すか消すかを決めたら完了とする。
+
+- [ ] クリップボードのモデルと Swift で、更新番号を記録する順序を揃える
+
+  優先度は低い。[クリップボードのモデル](../specs/input-panel/Pasteboard.tla)は貼り付け本文を書いた後に更新番号を記録するが、Swift は `clearContents` の返値を記録してから本文を書く（[記録の位置](../Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift#L111)）。製品の動きは変わらないが、モデルの到達例（CopyLostAfterRecording）やコメント・`specs/input-panel/links.tsv` を読む人が、今の Koecho で同じコピー消失が起きると取り違えうる。Swift で外部のコピーが消えうる隙間は、退避から `clearContents` までの間にある。
+
+  モデルで守りたい性質（後からコピーした内容を消さない）が Swift の実際の隙間を覆うなら説明を改め、覆わないならモデルの順序を Swift に合わせる。モデル・コメント・対応表が Swift の順序と食い違わず、全件の TLC が通り、`verified-inputs.sha256` を更新したら完了とする。
 
 ### ヘッドレス E2E テスト
 
