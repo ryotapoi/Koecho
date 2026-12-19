@@ -17,9 +17,12 @@ do {
     try writeSwiftCommentCounts(root: root)
     exit(0)
   }
-  let rules = [productionSettingsRule, panelActionsRule, viewBindingRule, localizationRule]
+  let rules = [
+    productionSettingsRule, panelActionsRule, viewBindingRule, localizationRule, asyncOwnershipRule,
+  ]
   let externalFixtureRules = Set(sourceArguments.dropFirst())
-  let problems = try checkSourceRules(rules, root: root, externalFixtureRules: externalFixtureRules)
+  let problems =
+    try checkSourceRules(rules, root: root, externalFixtureRules: externalFixtureRules)
     + checkFormalLinkFixtures() + checkFormalLinks(root: root)
   if !problems.isEmpty {
     FileHandle.standardError.write(Data((problems.joined(separator: "\n") + "\n").utf8))

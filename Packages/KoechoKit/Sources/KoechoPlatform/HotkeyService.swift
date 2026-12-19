@@ -21,14 +21,8 @@ public final class HotkeyService {
   typealias ScheduleExpiry = (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
 
   private struct MonitoringSession {
-    let id: UUID
     let globalMonitor: Any?
     let localMonitor: Any?
-  }
-
-  private struct DoubleTapTimer {
-    let id: UUID
-    let cancel: () -> Void
   }
 
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "HotkeyService")
@@ -36,7 +30,9 @@ public final class HotkeyService {
   private let eventMonitors: EventMonitors
   private let scheduleExpiry: ScheduleExpiry
   private var monitoringSession: MonitoringSession?
-  private var doubleTapTimer: DoubleTapTimer?
+  private var monitoringOwner = AsyncOperationOwner()
+  private var timerOwner = AsyncOperationOwner()
+  private var cancelTimer: (() -> Void)?
 
   private var config: HotkeyConfig
   private let isPanelVisible: @MainActor () -> Bool
@@ -75,9 +71,9 @@ public final class HotkeyService {
   }
 
   public func start() {
-    guard monitoringSession == nil else { return }
+    guard monitoringOwner.current == nil else { return }
 
-    let sessionID = UUID()
+    let sessionID = monitoringOwner.begin()
     let eventMask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
 
     let globalMonitor = eventMonitors.addGlobal(eventMask) { [weak self] event in
@@ -94,14 +90,20 @@ public final class HotkeyService {
       return event
     }
 
-    guard globalMonitor != nil || localMonitor != nil else { return }
+    guard monitoringOwner.owns(sessionID), globalMonitor != nil || localMonitor != nil else {
+      monitoringOwner.applyIfCurrent(sessionID) { monitoringOwner.invalidate() }
+      if let globalMonitor { eventMonitors.remove(globalMonitor) }
+      if let localMonitor { eventMonitors.remove(localMonitor) }
+      return
+    }
     monitoringSession = MonitoringSession(
-      id: sessionID, globalMonitor: globalMonitor, localMonitor: localMonitor)
+      globalMonitor: globalMonitor, localMonitor: localMonitor)
     logger.info("Hotkey monitoring started")
   }
 
   public func stop() {
     let session = monitoringSession
+    monitoringOwner.invalidate()
     monitoringSession = nil
     detector.state = .idle
     cancelDoubleTapTimer()
@@ -124,15 +126,17 @@ public final class HotkeyService {
     )
   }
 
-  private nonisolated func handleEvent(_ event: NSEvent, sessionID: UUID) {
+  private nonisolated func handleEvent(_ event: NSEvent, sessionID: AsyncOperationToken) {
     let type = event.type
     let keyCode = event.keyCode
     let flags = event.modifierFlags
     let timestamp = event.timestamp
 
     DispatchQueue.main.async { [weak self] in
-      guard let self, monitoringSession?.id == sessionID else { return }
-      processEvent(type: type, keyCode: keyCode, flags: flags, timestamp: timestamp)
+      guard let self, monitoringSession != nil else { return }
+      monitoringOwner.applyIfCurrent(sessionID) {
+        processEvent(type: type, keyCode: keyCode, flags: flags, timestamp: timestamp)
+      }
     }
   }
 
@@ -148,7 +152,7 @@ public final class HotkeyService {
       )
       switch detector.state {
       case .waitingForSecondTap:
-        guard doubleTapTimer == nil else { return }
+        guard cancelTimer == nil else { return }
         if config.tapMode == .singleToggle || isPanelVisible() {
           expireDoubleTapWindow()
         } else {
@@ -179,12 +183,16 @@ public final class HotkeyService {
   }
 
   private func startDoubleTapTimer() {
-    let timerID = UUID()
+    let timerID = timerOwner.begin()
     let cancel = scheduleExpiry(detector.doubleTapInterval) { [weak self] in
-      guard let self, doubleTapTimer?.id == timerID else { return }
-      expireDoubleTapWindow()
+      guard let self, cancelTimer != nil else { return }
+      timerOwner.applyIfCurrent(timerID) { expireDoubleTapWindow() }
     }
-    doubleTapTimer = DoubleTapTimer(id: timerID, cancel: cancel)
+    if timerOwner.owns(timerID) {
+      cancelTimer = cancel
+    } else {
+      cancel()
+    }
   }
 
   private static func scheduleOnMainQueue(
@@ -207,8 +215,9 @@ public final class HotkeyService {
   }
 
   private func cancelDoubleTapTimer() {
-    let timer = doubleTapTimer
-    doubleTapTimer = nil
-    timer?.cancel()
+    let cancel = cancelTimer
+    timerOwner.invalidate()
+    cancelTimer = nil
+    cancel?()
   }
 }

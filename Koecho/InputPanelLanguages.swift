@@ -4,6 +4,7 @@ import KoechoPlatform
 
 @MainActor
 final class InputPanelLanguages {
+  private var refreshOwner = AsyncOperationOwner()
   let manager: SpeechAnalyzerLocaleManager
 
   init(manager: SpeechAnalyzerLocaleManager = SpeechAnalyzerLocaleManager()) {
@@ -17,10 +18,12 @@ final class InputPanelLanguages {
     voiceInput: VoiceInputSettings,
     correctLanguage: @MainActor (String) async -> Void
   ) async {
+    let token = refreshOwner.begin()
     let selection = voiceInput.speechAnalyzerLocale
     await manager.refreshReservations()
-    guard !Task.isCancelled, voiceInput.speechAnalyzerLocale == selection
-    else { return }
+    guard refreshOwner.owns(token) else { return }
+    refreshOwner.invalidate()
+    guard !Task.isCancelled, voiceInput.speechAnalyzerLocale == selection else { return }
 
     await correctUnavailableSelection(selection, using: correctLanguage)
   }

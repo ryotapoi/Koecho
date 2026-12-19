@@ -52,8 +52,10 @@ private final class PreparationDelegate: VoiceInputDelegate {
   var notices: [VoiceInputEngineNotice?] = []
   var activatedRestarts: [UUID] = []
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?) { notices.append(notice) }
-  func voiceInput(didFinalize text: String) {}
-  func voiceInput(didUpdateVolatile text: String) {}
+  var finalTexts: [String] = []
+  func voiceInput(didFinalize text: String) { finalTexts.append(text) }
+  var volatileTexts: [String] = []
+  func voiceInput(didUpdateVolatile text: String) { volatileTexts.append(text) }
   func voiceInputDidAdvancePastPreview() {}
   func voiceInputDidActivateRestart(_ session: UUID) { activatedRestarts.append(session) }
   func voiceInput(didEncounterError error: VoiceInputEngineError) { errors.append(error) }
@@ -184,7 +186,9 @@ extension SpeechAnalyzerEngineTests {
     let delegate = PreparationDelegate()
     let access = AudioInputExclusiveAccess()
     var acquires = 0
-    let monitorID = access.markAsActive { acquires += 1 }
+    var monitorIDOwner = AsyncOperationOwner()
+    let monitorID = monitorIDOwner.begin()
+    access.markAsActive(id: monitorID) { acquires += 1 }
     var permissionCalls = 0
     var modelCalls = 0
     var inputCalls = 0
@@ -314,7 +318,9 @@ extension SpeechAnalyzerEngineTests {
     }
     let access = AudioInputExclusiveAccess()
     var acquisitions = 0
-    let monitor = access.markAsActive { acquisitions += 1 }
+    var monitorOwner = AsyncOperationOwner()
+    let monitor = monitorOwner.begin()
+    access.markAsActive(id: monitor) { acquisitions += 1 }
     let delegate = PreparationDelegate()
     let engine = SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: nil,
@@ -580,5 +586,93 @@ extension SpeechAnalyzerEngineTests {
     var inputs = stream.makeAsyncIterator()
     #expect(await inputs.next() != nil)
     #expect(await inputs.next() == nil)
+  }
+}
+
+
+extension SpeechAnalyzerEngineTests {
+  @Test func oldResultDeliveryIsRejectedAfterRestartWithinTheSameStart() async throws {
+    typealias Delivery = @MainActor @Sendable (SpeechAnalyzerEngine.RecognitionResult) -> Bool
+    let (deliveries, publishDelivery) = AsyncStream<Delivery>.makeStream()
+    var dependencies = try offlineDependencies()
+    dependencies.consumeResults = { _, deliver in publishDelivery.yield(deliver) }
+    dependencies.cancelForRestart = { _ in }
+    let engine = makeOfflineEngine(dependencies)
+    let delegate = PreparationDelegate()
+    engine.delegate = delegate
+    defer { engine.cancel() }
+
+    engine.start()
+    await (try #require(engine.startTask)).value
+    var iterator = deliveries.makeAsyncIterator()
+    let old = try #require(await iterator.next())
+    let oldSession = engine.recognitionSessionID
+    try #require(await engine.restartTranscriber())
+    let current = try #require(await iterator.next())
+    #expect(engine.recognitionSessionID != oldSession)
+
+    let range = CMTimeRange(start: .zero, duration: .init(value: 1, timescale: 1))
+    #expect(!old(.init(text: "old", range: range, isFinal: false)))
+    #expect(!old(.init(text: "old", range: range, isFinal: true)))
+    #expect(current(.init(text: "current preview", range: range, isFinal: false)))
+    #expect(current(.init(text: "current final", range: range, isFinal: true)))
+    #expect(delegate.volatileTexts == ["current preview"])
+    #expect(delegate.finalTexts == ["current final"])
+  }
+
+  @Test func delayedStopCannotTearDownAReplacementStart() async throws {
+    let oldFinalize = SpeechPreparationSuspension<Bool>()
+    var dependencies = try offlineDependencies()
+    dependencies.finalize = { _ in _ = await oldFinalize.wait() }
+    dependencies.consumeResults = { _, _ in }
+    let engine = makeOfflineEngine(dependencies)
+    let delegate = PreparationDelegate()
+    engine.delegate = delegate
+    defer { engine.cancel() }
+
+    engine.start()
+    await (try #require(engine.startTask)).value
+    try #require(engine.hasActiveRecognitionSession)
+    let oldStop = Task { await engine.stop() }
+    await oldFinalize.waitForArrival()
+    defer { oldFinalize.resume(returning: true) }
+    engine.cancel()
+    engine.start()
+    await (try #require(engine.startTask)).value
+    let currentSession = engine.recognitionSessionID
+    let statuses = delegate.statuses
+    oldFinalize.resume(returning: true)
+    await oldStop.value
+    #expect(engine.recognitionSessionID == currentSession)
+    #expect(engine.state == .listening)
+    #expect(engine.hasActiveRecognitionSession)
+    #expect(delegate.statuses == statuses)
+    await engine.makeAudioConversionFailureHandler()()
+    #expect(delegate.notices.last == .audioConversionFailure)
+  }
+
+  private func offlineDependencies() throws -> SpeechAnalyzerEngine.Dependencies {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    var dependencies = SpeechAnalyzerEngine.Dependencies()
+    dependencies.permissionAction = { .proceed }
+    dependencies.installationRequest = { _ in nil }
+    dependencies.bestFormat = { _, _ in format }
+    dependencies.audioInput = { audio, _ in
+      if !audio.isInManualRenderingMode {
+        try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
+      }
+      return .init(format: format, notice: nil)
+    }
+    return dependencies
+  }
+
+  private func makeOfflineEngine(
+    _ dependencies: SpeechAnalyzerEngine.Dependencies
+  ) -> SpeechAnalyzerEngine {
+    SpeechAnalyzerEngine(
+      locale: Locale(identifier: "ja-JP"), deviceUID: nil,
+      verificationCache: SpeechModelVerificationCache(),
+      audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
   }
 }

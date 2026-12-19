@@ -17,3 +17,4 @@
 | 入力パネルとメニューバーのパネル操作では、`.disabled` に `InputPanelState.AvailableActions` のメンバーを直接渡す。スクリプトは対象 ID に対応する操作のメンバーを使う。 | `scripts/verify.py check` の `source-rules`（SR5）。対象は `Koecho/InputPanel*.swift`、`PromptInputView.swift`、`MenuBarContent.swift`、`RecognitionLanguageMenu.swift`。履歴のコピーは対象外。 |
 | Package 製品コードでは、規則に列挙した UI 用プロパティに文字列リテラルや補間文字列を直接代入しない。アプリでは `Text`・`Label` などのローカライズキーの固定部分に非 Latin の文字を含めない。記号・数字・補間式や、`verbatim`・画像名などのキー以外の引数は対象外。 | `scripts/verify.py check` の `source-rules`（SR7）。対象とするプロパティ名・キーの呼び出しは [規則](../scripts/source_rules/LocalizationRule.swift) に列挙する。 |
 | View の行の Binding は ID で値を引き直す。投影値への添字アクセスと、`Binding(get:set:)` の getter 内の添字アクセスを禁じる。 | `scripts/verify.py check` の `source-rules`（SR6）。対象は `Koecho/` の View 宣言内。 |
+| 状態を持つ型の async 関数・Task では、await 後の自身のプロパティ代入を 所有者またはトークンの `applyIfCurrent` の同期 closure 内に置く。 | `scripts/verify.py check` の `source-rules`（SR9）。アプリと Package の製品コードを対象に、既存箇所を [ratchet](../scripts/testdata/async-ownership.golden) で制限する。 |

@@ -44,12 +44,30 @@ struct SourceRule {
   let id: String
   let target: Target
   let guards: [SourceGuard]
+  var ratchet: String? = nil
+}
+
+struct SourceRuleFile {
+  let tree: SourceFileSyntax
+  let relativePath: String
 }
 
 struct SourceGuard {
+  typealias Check = (_ tree: Syntax, _ relativePath: String) -> [Syntax]
+
   let id: String
   let message: String
-  let violations: (_ tree: Syntax, _ relativePath: String) -> [Syntax]
+  let prepare: ([SourceRuleFile]) -> Check
+
+  init(id: String, message: String, violations: @escaping Check) {
+    self.init(id: id, message: message, prepare: { _ in violations })
+  }
+
+  init(id: String, message: String, prepare: @escaping ([SourceRuleFile]) -> Check) {
+    self.id = id
+    self.message = message
+    self.prepare = prepare
+  }
 }
 
 func swiftPaths(below path: String, in root: URL) throws -> [String] {
@@ -118,27 +136,33 @@ struct SourceRuleInput {
 
 private struct SourceViolation {
   let guardID: String
+  let relativePath: String
   let line: Int
   let diagnostic: String
+  let ratchetKey: String
 }
 
 extension SourceRule {
   fileprivate func violations(in inputs: [SourceRuleInput]) throws -> [SourceViolation] {
+    let files = inputs.map { SourceRuleFile(tree: $0.tree, relativePath: $0.relativePath) }
+    let checks = guards.map { ($0, $0.prepare(files)) }
     var matched = false
     var findings: [SourceViolation] = []
     for input in inputs {
       let matches = target.matches(in: input.tree)
       matched = matched || !matches.isEmpty
       for match in matches {
-        for check in guards {
-          for node in check.violations(match, input.relativePath) {
+        for (check, violations) in checks {
+          for node in violations(match, input.relativePath) {
             let location = input.locations.location(for: node.positionAfterSkippingLeadingTrivia)
             findings.append(
               SourceViolation(
                 guardID: check.id,
+                relativePath: input.relativePath,
                 line: location.line,
                 diagnostic:
-                  "\(location.file):\(location.line):\(location.column): \(id)/\(check.id): \(check.message)"
+                  "\(location.file):\(location.line):\(location.column): \(id)/\(check.id): \(check.message)",
+                ratchetKey: ratchetKey(for: node, relativePath: input.relativePath)
               ))
           }
         }
@@ -151,11 +175,27 @@ extension SourceRule {
   }
 }
 
+private func ratchetKey(for node: Syntax, relativePath: String) -> String {
+  var declarations: [String] = []
+  var ancestor = node.parent
+  while let next = ancestor {
+    if let named = next.asProtocol(NamedDeclSyntax.self) {
+      declarations.append(named.name.text)
+    } else if let extended = next.as(ExtensionDeclSyntax.self) {
+      declarations.append(extended.extendedType.trimmedDescription)
+    }
+    ancestor = next.parent
+  }
+  return [relativePath, declarations.reversed().joined(separator: "."), node.trimmedDescription]
+    .joined(separator: " | ")
+}
+
 private struct ViolationFixture: Decodable {
   let guardID: String
   let mutation: String
   let fixture: String
   let diagnosticLines: [Int]?
+  let supportingFiles: [String]?
 }
 
 extension SourceRule {
@@ -184,8 +224,14 @@ extension SourceRule {
     var problems: [String] = []
     for row in rows {
       do {
-        let input = try SourceRuleInput(row.fixture, in: directory)
-        let findings = try violations(in: [input])
+        let files = [row.fixture] + (row.supportingFiles ?? [])
+        let inputs = try files.map { try SourceRuleInput($0, in: directory) }
+        let findings = try violations(in: inputs)
+        let unexpected = findings.filter { $0.relativePath != row.fixture }
+        guard unexpected.isEmpty else {
+          problems += unexpected.map(\.diagnostic)
+          continue
+        }
         let detected = Set(findings.map(\.guardID))
         if detected == [row.guardID] {
           let detectedLines = findings.map(\.line).sorted()
@@ -245,7 +291,25 @@ func checkSourceRules(_ rules: [SourceRule], root: URL, externalFixtureRules: Se
   for rule in rules {
     problems += try rule.verifyFixtures(in: fixtures.appendingPathComponent(rule.id))
     let inputs = try rule.target.paths(in: root).map { try SourceRuleInput($0, in: root) }
-    problems += try rule.violations(in: inputs).map(\.diagnostic)
+    let findings = try rule.violations(in: inputs)
+    if let ratchet = rule.ratchet {
+      let path = root.appendingPathComponent(ratchet)
+      let allowed = try String(contentsOf: path, encoding: .utf8)
+        .split(separator: "\n").map(String.init)
+      var remaining = Dictionary(grouping: allowed, by: { $0 }).mapValues(\.count)
+      for finding in findings {
+        if let count = remaining[finding.ratchetKey], count > 0 {
+          remaining[finding.ratchetKey] = count - 1
+        } else {
+          problems.append("\(finding.diagnostic) [\(finding.ratchetKey)]")
+        }
+      }
+      for (key, count) in remaining.sorted(by: { $0.key < $1.key }) where count > 0 {
+        problems.append("\(rule.id): remove \(count) obsolete ratchet entries for \(key)")
+      }
+    } else {
+      problems += findings.map(\.diagnostic)
+    }
   }
   return problems
 }

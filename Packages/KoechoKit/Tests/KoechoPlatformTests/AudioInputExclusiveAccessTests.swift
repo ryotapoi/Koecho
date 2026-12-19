@@ -1,3 +1,4 @@
+import KoechoCore
 import Testing
 
 @testable import KoechoPlatform
@@ -17,7 +18,8 @@ struct AudioInputExclusiveAccessTests {
   @Test func acquireCallsOnAcquireHandler() {
     let access = AudioInputExclusiveAccess()
     var called = false
-    access.markAsActive {
+    var monitorOwner = AsyncOperationOwner()
+    access.markAsActive(id: monitorOwner.begin()) {
       called = true
     }
     #expect(access.isInUse == true)
@@ -29,7 +31,9 @@ struct AudioInputExclusiveAccessTests {
   @Test func clearActiveResetsState() {
     let access = AudioInputExclusiveAccess()
     var called = false
-    let id = access.markAsActive { called = true }
+    var idOwner = AsyncOperationOwner()
+    let id = idOwner.begin()
+    access.markAsActive(id: id) { called = true }
     #expect(access.isInUse == true)
 
     access.clearActive(id)
@@ -40,16 +44,36 @@ struct AudioInputExclusiveAccessTests {
 
   @Test func staleMonitorCleanupDoesNotReleaseRecognitionOrNewMonitor() {
     let access = AudioInputExclusiveAccess()
-    let oldID = access.markAsActive {}
+    var oldIDOwner = AsyncOperationOwner()
+    let oldID = oldIDOwner.begin()
+    access.markAsActive(id: oldID) {}
     let recognitionID = access.acquire()
     access.clearActive(oldID)
     #expect(access.isInUse)
     access.release(recognitionID)
-    let newID = access.markAsActive {}
+    var newIDOwner = AsyncOperationOwner()
+    let newID = newIDOwner.begin()
+    access.markAsActive(id: newID) {}
     access.clearActive(oldID)
     #expect(access.isInUse)
     access.clearActive(newID)
     #expect(!access.isInUse)
+  }
+
+  @Test func staleCancellationCannotRemoveNewMonitoringRequest() {
+    let access = AudioInputExclusiveAccess()
+    let recognition = access.acquire()
+    var resumed: [String] = []
+    let old = access.resumeMonitoringOnRelease { resumed.append("A") }
+    let current = access.resumeMonitoringOnRelease { resumed.append("B") }
+
+    access.cancelMonitoringResume(old)
+    access.release(recognition)
+    #expect(resumed == ["B"])
+
+    access.cancelMonitoringResume(current)
+    access.release(access.acquire())
+    #expect(resumed == ["B"])
   }
 
   @Test func separateInstancesDoNotShareExclusiveAccessState() {

@@ -1,0 +1,7 @@
+Koecho/AppTermination.swift | AppTermination.quit | isWaitingForRestoration
+Koecho/ScriptExecutionService.swift | ScriptExecutionService.execute | runningTask
+Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift | ClipboardPaster.paste | restoreTask
+Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerLocaleManager.swift | SpeechAnalyzerLocaleManager.loadLocales | isLoading
+Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerLocaleManager.swift | SpeechAnalyzerLocaleManager.loadLocales | supportedLocales
+Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerLocaleManager.swift | SpeechAnalyzerLocaleManager.refreshReservations | publishedRefreshRevision
+Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerLocaleManager.swift | SpeechAnalyzerLocaleManager.refreshReservations | reservations

@@ -1,0 +1,9 @@
+[
+  {
+    "guardID": "owned-assignment",
+    "mutation": "Assign state directly after suspension, including through a guard or switch and when scope exit runs a defer",
+    "fixture": "refresh.swift",
+    "supportingFiles": ["owners.swift"],
+    "diagnosticLines": [13, 18, 39, 54, 60, 68, 71, 101, 106, 121, 144, 171, 177, 182, 188, 193, 229, 258, 262, 279, 289, 298, 311, 326, 337, 355, 365, 381, 383, 385, 391, 396, 402]
+  }
+]

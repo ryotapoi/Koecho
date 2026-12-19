@@ -12,8 +12,9 @@ final class AudioInputLevelMonitor {
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "AudioInputLevelMonitor")
   @ObservationIgnored private let exclusiveAccess: AudioInputExclusiveAccess
 
-  @ObservationIgnored private var resumeID: UUID?
-  @ObservationIgnored private var activeCapture: (id: UUID, auhal: AUHALCapture?)?
+  @ObservationIgnored private var resumeID: AsyncOperationToken?
+  @ObservationIgnored private var captureOwner = AsyncOperationOwner()
+  @ObservationIgnored private var activeCapture: (id: AsyncOperationToken, auhal: AUHALCapture?)?
   @ObservationIgnored private var requestedDeviceID: AudioDeviceID?
   @ObservationIgnored private let audioInput:
     (
@@ -93,11 +94,16 @@ final class AudioInputLevelMonitor {
   }
 
   func resumeIfRequested() {
-    guard resumeID != nil, activeCapture == nil, !exclusiveAccess.isInUse else { return }
-    let id = UUID()
+    guard resumeID != nil, captureOwner.current == nil, !exclusiveAccess.isInUse else { return }
+    let id = captureOwner.begin()
+    defer {
+      if activeCapture == nil {
+        captureOwner.applyIfCurrent(id) { captureOwner.invalidate() }
+      }
+    }
     let publishLevel: PublishLevel = { [weak self] level in
-      guard let self, self.activeCapture?.id == id else { return }
-      self.inputLevel = level
+      guard let self else { return }
+      id.applyIfCurrent(activeCapture?.id) { inputLevel = level }
     }
     let auhal: AUHALCapture?
     if let audioInput {
@@ -107,6 +113,10 @@ final class AudioInputLevelMonitor {
       guard let capture = startAudioInput(deviceID: requestedDeviceID, publishLevel: publishLevel)
       else { return }
       auhal = capture
+    }
+    guard captureOwner.owns(id) else {
+      if auhal != nil || activeCapture == nil { stopAudioInput(auhal) }
+      return
     }
     activeCapture = (id, auhal)
     exclusiveAccess.markAsActive(id: id) { [weak self] in
@@ -294,18 +304,23 @@ final class AudioInputLevelMonitor {
   }
 
   private func stopCapture() {
+    captureOwner.invalidate()
     guard let activeCapture else { return }
     self.activeCapture = nil
+    inputLevel = 0
+    stopAudioInput(activeCapture.auhal)
+    exclusiveAccess.clearActive(activeCapture.id)
+    logger.info("Level monitoring AUHAL stopped")
+  }
+
+  private func stopAudioInput(_ capture: AUHALCapture?) {
     if let audioInput {
       audioInput.stop()
-    } else if let capture = activeCapture.auhal {
+    } else if let capture {
       AudioOutputUnitStop(capture.unit)
       AudioUnitUninitialize(capture.unit)
       AudioComponentInstanceDispose(capture.unit)
     }
-    exclusiveAccess.clearActive(activeCapture.id)
-    inputLevel = 0
-    logger.info("Level monitoring AUHAL stopped")
   }
 
   isolated deinit {

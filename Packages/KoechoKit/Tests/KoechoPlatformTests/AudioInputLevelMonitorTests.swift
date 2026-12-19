@@ -143,6 +143,36 @@ struct AudioInputLevelMonitorTests {
     }
   }
 
+  @Test func pendingCaptureCannotPublishOrStopAReentrantReplacement() {
+    let access = AudioInputExclusiveAccess()
+    var monitor: AudioInputLevelMonitor?
+    var stops = 0
+    var currentPublisher: AudioInputLevelMonitor.PublishLevel?
+    monitor = AudioInputLevelMonitor(exclusiveAccess: access, audioInput: (
+      start: { device, publish in
+        publish(0.25)
+        #expect(monitor?.inputLevel == 0)
+        if device == 11 {
+          monitor?.start(deviceID: 22)
+          currentPublisher?(0.5)
+          publish(0.75)
+        } else {
+          currentPublisher = publish
+        }
+        return true
+      },
+      stop: { stops += 1 }
+    ))
+    monitor?.start(deviceID: 11)
+    #expect(stops == 0)
+    #expect(access.isInUse)
+    #expect(monitor?.inputLevel == 0.5)
+    monitor?.stop()
+    #expect(stops == 1)
+    #expect(!access.isInUse)
+    monitor = nil
+  }
+
   @Test func lateLevelFromStoppedCaptureCannotReplaceZero() throws {
     let capture = Capture()
     let monitor = AudioInputLevelMonitor(

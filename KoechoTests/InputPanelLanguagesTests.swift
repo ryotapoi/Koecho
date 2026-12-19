@@ -149,6 +149,41 @@ struct InputPanelLanguagesTests {
     #expect(corrections.isEmpty)
   }
 
+  @Test func newerRefreshAloneCorrectsTheSameUnavailableSelection() async throws {
+    let suiteName = "downloaded-locales-\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let voiceInput = VoiceInputSettings(defaults: defaults)
+    voiceInput.speechAnalyzerLocale = "fr-FR"
+
+    let (reads, arrivals) = AsyncStream<CheckedContinuation<[Locale], Never>>.makeStream()
+    var requests = reads.makeAsyncIterator()
+    let languages = fixture {
+      await withCheckedContinuation { arrivals.yield($0) }
+    }
+    var olderCorrections: [String] = []
+    var newerCorrections: [String] = []
+    let olderRefresh = Task {
+      await languages.refresh(voiceInput: voiceInput) { olderCorrections.append($0) }
+    }
+    let olderRead = try #require(await requests.next())
+    let newerRefresh = Task {
+      await languages.refresh(voiceInput: voiceInput) { newerCorrections.append($0) }
+    }
+    let newerRead = try #require(await requests.next())
+
+    let newerItems = [Locale(identifier: "en-US")]
+    newerRead.resume(returning: newerItems)
+    await newerRefresh.value
+    olderRead.resume(returning: [Locale(identifier: "ja-JP")])
+    await olderRefresh.value
+    arrivals.finish()
+
+    #expect(keys(languages.locales) == keys(newerItems))
+    #expect(olderCorrections.isEmpty)
+    #expect(newerCorrections == ["en-US"])
+  }
+
   @Test func latestRefreshPublishesCandidatesWithoutCorrectingAChangedSelection() async throws {
     let suiteName = "downloaded-locales-\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suiteName))

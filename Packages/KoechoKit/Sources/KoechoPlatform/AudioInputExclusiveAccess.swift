@@ -1,52 +1,50 @@
 import Foundation
+import KoechoCore
 
 @MainActor
 public final class AudioInputExclusiveAccess {
   public static let shared = AudioInputExclusiveAccess()
 
-  public var isInUse: Bool { !recognitionIDs.isEmpty || activeMonitorID != nil }
+  public var isInUse: Bool { !recognitionIDs.isEmpty || activeMonitor != nil }
   private var recognitionIDs: Set<UUID> = []
-  private var activeMonitorID: UUID?
-  private var onAcquire: (() -> Void)?
-  private var releaseHandler: (id: UUID, handler: () -> Void)?
+  private var activeMonitor: (id: AsyncOperationToken, onAcquire: () -> Void)?
+  private var resumeOwner = AsyncOperationOwner()
+  private var releaseHandler: (() -> Void)?
 
   /// Acquire audio input. Stops any active level monitor first.
   @discardableResult
   public func acquire() -> UUID {
     let id = UUID()
     recognitionIDs.insert(id)
-    onAcquire?()
+    activeMonitor?.onAcquire()
     return id
   }
 
   /// Release recognition input after its capture has stopped.
   public func release(_ id: UUID) {
     guard recognitionIDs.remove(id) != nil, recognitionIDs.isEmpty else { return }
-    releaseHandler?.handler()
+    releaseHandler?()
   }
 
-  func resumeMonitoringOnRelease(_ handler: @escaping () -> Void) -> UUID {
-    let id = UUID()
-    releaseHandler = (id, handler)
-    return id
+  func resumeMonitoringOnRelease(_ handler: @escaping () -> Void) -> AsyncOperationToken {
+    let token = resumeOwner.begin()
+    releaseHandler = handler
+    return token
   }
 
-  func cancelMonitoringResume(_ id: UUID) {
-    guard releaseHandler?.id == id else { return }
-    releaseHandler = nil
+  func cancelMonitoringResume(_ token: AsyncOperationToken) {
+    resumeOwner.applyIfCurrent(token) {
+      resumeOwner.invalidate()
+      releaseHandler = nil
+    }
   }
 
   /// Register the active capture separately from the pending monitoring request.
-  @discardableResult
-  func markAsActive(id: UUID = UUID(), onAcquire handler: @escaping () -> Void) -> UUID {
-    activeMonitorID = id
-    onAcquire = handler
-    return id
+  func markAsActive(id: AsyncOperationToken, onAcquire handler: @escaping () -> Void) {
+    activeMonitor = (id, handler)
   }
 
-  func clearActive(_ id: UUID) {
-    guard activeMonitorID == id else { return }
-    activeMonitorID = nil
-    onAcquire = nil
+  func clearActive(_ id: AsyncOperationToken) {
+    id.applyIfCurrent(activeMonitor?.id) { activeMonitor = nil }
   }
 }

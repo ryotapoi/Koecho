@@ -68,14 +68,15 @@ public final class SpeechAnalyzerLocaleManager {
 
   private enum SelectionDownload: Equatable {
     case idle
-    case preparing(id: UUID, showsProgress: Bool)
+    case preparing(showsProgress: Bool)
     case failed(String)
   }
 
+  @ObservationIgnored private var downloadOwner = AsyncOperationOwner()
   private var selectionDownload: SelectionDownload = .idle
 
   public var isDownloading: Bool {
-    if case .preparing(_, showsProgress: true) = selectionDownload { return true }
+    if case .preparing(showsProgress: true) = selectionDownload { return true }
     return false
   }
 
@@ -167,8 +168,8 @@ public final class SpeechAnalyzerLocaleManager {
     else { return }
 
     let isVerified = verificationCache.isVerified(localeKey: localeKey)
-    let requestID = UUID()
-    selectionDownload = .preparing(id: requestID, showsProgress: !isVerified)
+    let token = downloadOwner.begin()
+    selectionDownload = .preparing(showsProgress: !isVerified)
 
     var completion: SelectionDownload = .idle
     do {
@@ -177,10 +178,10 @@ public final class SpeechAnalyzerLocaleManager {
       if !Task.isCancelled { completion = .failed(error.localizedDescription) }
     }
 
-    guard case .preparing(let activeID, _) = selectionDownload, activeID == requestID else {
-      return
+    downloadOwner.applyIfCurrent(token) {
+      downloadOwner.invalidate()
+      selectionDownload = completion
     }
-    selectionDownload = completion
   }
 
   public func downloadLocale(_ item: LocaleItem) async throws {
