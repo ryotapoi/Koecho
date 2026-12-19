@@ -1,4 +1,6 @@
 import Foundation
+import KoechoCore
+import KoechoPlatform
 import SwiftUI
 import Testing
 
@@ -6,6 +8,36 @@ import Testing
 
 @MainActor
 struct HistoryListTests {
+  @Test(arguments: [false, true])
+  func historyWarningAppearsEvenWhenEmptyAndClearsAfterSaving(purgeAtLaunch: Bool) throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("koecho-test-\(UUID())")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = HistorySettings(defaults: defaults)
+    settings.isHistoryEnabled = true
+    let store = HistoryStore(directoryURL: dir)
+    let view = HistoryView(historyStore: store, historySettings: settings)
+    let blocker = dir.appendingPathComponent("history.json")
+    try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: false)
+
+    #expect(view.saveWarning == nil)
+    if purgeAtLaunch {
+      store.purge(settings: settings)
+    } else {
+      store.add(text: "unsaved", settings: settings)
+    }
+    #expect(store.entries.isEmpty)
+    let warning = try #require(view.saveWarning)
+    #expect(String(localized: warning) == String(localized: "History Has Not Been Saved"))
+
+    try FileManager.default.removeItem(at: blocker)
+    #expect(store.clear())
+    #expect(view.saveWarning == nil)
+  }
+
   @Test func dismissingPreviousFullTextKeepsNewSelection() {
     let firstID = UUID()
     let secondID = UUID()

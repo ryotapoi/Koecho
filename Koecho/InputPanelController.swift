@@ -139,6 +139,9 @@ final class InputPanelController {
     if voiceEnabled { voiceCoordinator.prepareForShow() }
     else { voiceCoordinator.resetState() }
     clearTextView(in: editor.round, startEngine: voiceEnabled)
+    if historyStore.consumeAddFailure() {
+      appState.errorMessage = String(localized: "Could Not Save Previous History Entry")
+    }
     logger.info("Panel shown, isKeyWindow: \(self.panel.isKeyWindow)")
   }
 

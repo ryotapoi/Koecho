@@ -27,8 +27,11 @@ struct HistoryView: View {
 
   var body: some View {
     VStack(spacing: 8) {
-      HistorySettingsGroup(settings: historySettings, historyStore: historyStore)
-        .layoutPriority(1)
+      HistorySettingsGroup(
+        settings: historySettings, historyStore: historyStore,
+        isShowingClearError: $isShowingClearError
+      )
+      .layoutPriority(1)
 
       if historyStore.isUnavailable {
         HistoryUnavailableContent(
@@ -36,6 +39,14 @@ struct HistoryView: View {
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
+        if let saveWarning {
+          Label {
+            Text(saveWarning)
+          } icon: {
+            Image(systemName: "exclamationmark.triangle")
+          }
+          .padding(.horizontal, 20)
+        }
         HistorySearchField(searchText: $searchText)
           .fixedSize(horizontal: false, vertical: true)
           .padding(.horizontal, 20)
@@ -83,6 +94,11 @@ struct HistoryView: View {
     } message: {
       Text("Your history has not been cleared. Check available disk space and write permissions, then try again.")
     }
+  }
+
+  var saveWarning: LocalizedStringResource? {
+    guard historyStore.hasSaveFailure else { return nil }
+    return "History Has Not Been Saved"
   }
 
   private func clearHistory() {

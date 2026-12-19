@@ -305,25 +305,27 @@ struct HistoryStoreTests {
     settings.historyMaxCount = 2
     settings.historyRetentionDays = 30
 
-    func applyMutation() {
+    func applyMutation(expecting outcome: HistoryStore.SaveOutcome) {
       switch mutation {
       case .add:
-        store.add(text: "new", settings: settings)
+        #expect(store.add(text: "new", settings: settings) == outcome)
       case .purge:
-        store.purge(settings: settings)
+        #expect(store.purge(settings: settings) == outcome)
       case .delete:
         store.deleteEntry(id: recent.id)
       }
     }
 
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
-    applyMutation()
+    applyMutation(expecting: .failed)
     #expect(store.entries == savedEntries)
     #expect(try Data(contentsOf: fileURL) == original)
     #expect(!store.isUnavailable)
+    #expect(store.hasSaveFailure == (mutation != .delete))
 
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-    applyMutation()
+    applyMutation(expecting: .saved)
+    #expect(!store.hasSaveFailure)
     let expectedTexts =
       switch mutation {
       case .add: ["new", "recent"]
@@ -359,12 +361,13 @@ struct HistoryStoreTests {
     #expect(store.entries.isEmpty)
     #expect(store.isUnavailable)
 
-    store.purge(settings: settings)
-    store.add(text: "new entry", settings: settings)
+    #expect(store.purge(settings: settings) == .skipped)
+    #expect(store.add(text: "new entry", settings: settings) == .skipped)
     #expect(!store.clear())
     store.deleteEntry(id: UUID())
 
     #expect(store.entries.isEmpty)
+    #expect(!store.hasSaveFailure)
     #expect(try! Data(contentsOf: fileURL) == original)
   }
 

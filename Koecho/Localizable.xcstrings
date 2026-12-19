@@ -370,6 +370,16 @@
         }
       }
     },
+    "Could Not Save Previous History Entry" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の履歴を保存できませんでした"
+          }
+        }
+      }
+    },
     "Could not confirm that the paste target application is in front." : {
       "localizations" : {
         "ja" : {
@@ -717,6 +727,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "履歴を初期化できませんでした"
+          }
+        }
+      }
+    },
+    "History Has Not Been Saved" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "履歴を保存できていません"
           }
         }
       }

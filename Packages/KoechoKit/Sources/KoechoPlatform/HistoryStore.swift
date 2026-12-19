@@ -11,6 +11,14 @@ public final class HistoryStore {
   private var savedHistory = SavedHistory()
   public var entries: [HistoryEntry] { savedHistory.entries }
   public private(set) var isUnavailable = false
+  public private(set) var hasSaveFailure = false
+  @ObservationIgnored private var hasUnreportedAddFailure = false
+
+  public enum SaveOutcome: Equatable {
+    case skipped
+    case saved
+    case failed
+  }
 
   public init(directoryURL: URL, legacyDirectoryURL: URL? = nil) {
     self.fileURL = directoryURL.appendingPathComponent("history.json")
@@ -49,11 +57,20 @@ public final class HistoryStore {
     }
   }
 
-  public func add(text: String, settings: HistorySettings) {
-    guard settings.isHistoryEnabled, !isUnavailable else { return }
+  @discardableResult
+  public func add(text: String, settings: HistorySettings) -> SaveOutcome {
+    guard settings.isHistoryEnabled, !isUnavailable else { return .skipped }
     var candidates = entries
     candidates.insert(HistoryEntry(text: text), at: 0)
-    saveAndPublish(retainedEntries(from: candidates, settings: settings))
+    let outcome = saveReportingFailure(retainedEntries(from: candidates, settings: settings))
+    if outcome == .failed { hasUnreportedAddFailure = true }
+    return outcome
+  }
+
+  public func consumeAddFailure() -> Bool {
+    guard hasUnreportedAddFailure else { return false }
+    hasUnreportedAddFailure = false
+    return true
   }
 
   @discardableResult
@@ -91,11 +108,20 @@ public final class HistoryStore {
     return writeText(entry.text, pasteboard)
   }
 
-  public func purge(settings: HistorySettings) {
-    guard !isUnavailable else { return }
+  @discardableResult
+  public func purge(settings: HistorySettings) -> SaveOutcome {
+    guard !isUnavailable else { return .skipped }
     let retained = retainedEntries(from: entries, settings: settings)
-    guard entries.isEmpty || retained.count < entries.count else { return }
-    saveAndPublish(retained)
+    guard entries.isEmpty || retained.count < entries.count else { return .skipped }
+    return saveReportingFailure(retained)
+  }
+
+  private func saveReportingFailure(_ entries: [HistoryEntry]) -> SaveOutcome {
+    guard saveAndPublish(entries) else {
+      hasSaveFailure = true
+      return .failed
+    }
+    return .saved
   }
 
   private func retainedEntries(
@@ -117,6 +143,7 @@ public final class HistoryStore {
   private func saveAndPublish(_ savedEntries: [HistoryEntry]) -> Bool {
     do {
       savedHistory = try savedHistory.saving(savedEntries, to: fileURL)
+      hasSaveFailure = false
       return true
     } catch {
       logger.error("Failed to save history: \(error.localizedDescription)")

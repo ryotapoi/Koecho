@@ -5,6 +5,7 @@ import SwiftUI
 struct HistorySettingsGroup: View {
   @Bindable var settings: HistorySettings
   let historyStore: HistoryStore
+  @Binding var isShowingClearError: Bool
 
   var body: some View {
     Form {
@@ -27,6 +28,8 @@ struct HistorySettingsGroup: View {
   }
 
   private func purgeHistory() {
-    historyStore.purge(settings: settings)
+    if historyStore.purge(settings: settings) == .failed {
+      isShowingClearError = true
+    }
   }
 }

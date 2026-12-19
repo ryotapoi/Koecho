@@ -44,14 +44,17 @@ func makeController(
   makeScriptRunner: (() -> ScriptRunner)? = nil,
   appState: AppState = makeTestAppState(),
   languages: InputPanelLanguages? = nil,
-  makeRecognitionEngine: InputPanelController.VoiceEngineFactory? = nil
+  makeRecognitionEngine: InputPanelController.VoiceEngineFactory? = nil,
+  historyDirectory: URL? = nil
 ) -> TestContext {
   let p = paster ?? MockPaster()
   let d = ducker ?? MockVolumeDucker()
   // Default to a mock returning nil so tests don't pick up whatever text is
   // actually selected on the machine running them.
   let reader: any SelectedTextReading = selectedTextReader ?? MockSelectedTextReader()
-  let dir = FileManager.default.temporaryDirectory
+  let dir =
+    historyDirectory
+    ?? FileManager.default.temporaryDirectory
     .appendingPathComponent("koecho-test-\(UUID().uuidString)")
   let historyStore = HistoryStore(directoryURL: dir)
   let controller = InputPanelController(

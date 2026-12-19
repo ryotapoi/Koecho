@@ -265,6 +265,80 @@ struct AppStartupSettingsTests {
     #expect(registeredNames == ["InputPanel", "InputPanel"])
   }
 
+  private func historyLimitFields(in view: NSView) -> [NSTextField] {
+    if let field = view as? NSTextField, field.isEditable { return [field] }
+    return view.subviews.flatMap { historyLimitFields(in: $0) }
+  }
+
+  @Test(arguments: [false, true])
+  func changingHistoryLimitShowsAlertOnlyWhenThisPurgeFails(changeRetentionDays: Bool) throws {
+    let limit =
+      changeRetentionDays ? \HistorySettings.historyRetentionDays : \HistorySettings.historyMaxCount
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("koecho-test-\(UUID())")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+      try? FileManager.default.removeItem(at: dir)
+    }
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = HistorySettings(defaults: defaults)
+    settings.historyMaxCount = 10
+    settings.historyRetentionDays = 60
+    let file = dir.appendingPathComponent("history.json")
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    try encoder.encode([
+      HistoryEntry(text: "recent"),
+      HistoryEntry(text: "old", timestamp: Date().addingTimeInterval(-20 * 86_400)),
+      HistoryEntry(text: "older", timestamp: Date().addingTimeInterval(-25 * 86_400)),
+    ]).write(to: file)
+    let store = HistoryStore(directoryURL: dir)
+    try #require(store.entries.count == 3)
+    var isShowingClearError = false
+    let alert = Binding(get: { isShowingClearError }, set: { isShowingClearError = $0 })
+    let host = NSHostingView(
+      rootView: HistorySettingsGroup(settings: settings, historyStore: store, isShowingClearError: alert)
+        .environment(\.locale, Locale(identifier: "en_US"))
+    )
+    let window = NSWindow(contentViewController: NSViewController())
+    window.contentView = host
+    window.setContentSize(NSSize(width: 600, height: 240))
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+    host.layoutSubtreeIfNeeded()
+    let placeholder = changeRetentionDays ? "30" : "500"
+    let field = try #require(historyLimitFields(in: host).first { $0.placeholderString == placeholder })
+
+    func commitLimit(_ value: String) throws {
+      try #require(window.makeFirstResponder(field))
+      let editor = try #require(field.currentEditor() as? NSTextView)
+      editor.insertText(value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+      try #require(window.makeFirstResponder(nil))
+      #expect(settings[keyPath: limit] == Int(value))
+    }
+
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+
+    try commitLimit("2")
+    #expect(isShowingClearError)
+    alert.wrappedValue = false
+    try commitLimit("30")
+    #expect(!isShowingClearError)
+    #expect(HistoryView(historyStore: store, historySettings: settings).saveWarning != nil)
+    try commitLimit("2")
+    #expect(isShowingClearError)
+
+    alert.wrappedValue = false
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+    try commitLimit("1")
+    #expect(!isShowingClearError)
+    #expect(HistoryView(historyStore: store, historySettings: settings).saveWarning == nil)
+  }
+
   @Test func historySettingsFieldsApplyLimitsOnlyAfterEditingEnds() throws {
     let suite = "koecho-history-field-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -294,8 +368,9 @@ struct AppStartupSettingsTests {
     try encoder.encode(entries).write(to: file)
     let store = HistoryStore(directoryURL: directory)
     let host = NSHostingView(
-      rootView: HistorySettingsGroup(settings: settings, historyStore: store).environment(
-        \.locale, Locale(identifier: "en_US"))
+      rootView: HistorySettingsGroup(
+        settings: settings, historyStore: store, isShowingClearError: .constant(false)
+      ).environment(\.locale, Locale(identifier: "en_US"))
     )
     let window = NSWindow(contentViewController: NSViewController())
     window.contentView = host
@@ -306,11 +381,7 @@ struct AppStartupSettingsTests {
     }
     host.layoutSubtreeIfNeeded()
 
-    func textFields(in view: NSView) -> [NSTextField] {
-      if let field = view as? NSTextField { return [field] }
-      return view.subviews.flatMap { textFields(in: $0) }
-    }
-    let fields = textFields(in: host).filter(\.isEditable)
+    let fields = historyLimitFields(in: host)
     for (placeholder, limit, value, expectedLimit, remainingCount) in [
       ("500", \HistorySettings.historyMaxCount, "+1,000", 1000, 502),
       ("500", \HistorySettings.historyMaxCount, "500", 500, 500),

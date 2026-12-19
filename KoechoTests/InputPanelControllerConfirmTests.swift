@@ -1466,6 +1466,53 @@ extension InputPanelControllerTests {
     #expect(paster.pastedTexts == ["hello!!"])
   }
 
+  @Test(arguments: [false, true])
+  func historySaveFailureAppearsOnNextOpenOnly(deferred: Bool) async throws {
+    let suite = "test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let state = AppState(settings: Settings(defaults: defaults))
+    state.settings.voiceInput.isVoiceInputEnabled = false
+    state.settings.history.isHistoryEnabled = true
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("koecho-test-\(UUID())")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let ctx = makeController(appState: state, historyDirectory: dir)
+    let blocker = dir.appendingPathComponent("history.json")
+    try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: false)
+
+    ctx.controller.showPanel()
+    await Task.yield()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
+    ctx.paster.suspendsPaste = true
+    let confirmation = try #require(ctx.controller.confirm())
+    await ctx.paster.waitForPasteStart()
+    if deferred { ctx.controller.showPanel() }
+    ctx.paster.finishPaste()
+    await confirmation.value
+    #expect(ctx.paster.pastedTexts == ["hello"])
+    #expect(ctx.historyStore.entries.isEmpty)
+    #expect(state.isInputPanelVisible == deferred)
+    if !deferred {
+      #expect(state.errorMessage == nil)
+      try FileManager.default.removeItem(at: blocker)
+      #expect(ctx.historyStore.purge(settings: state.settings.history) == .saved)
+      #expect(
+        HistoryView(historyStore: ctx.historyStore, historySettings: state.settings.history)
+          .saveWarning == nil)
+      ctx.controller.showPanel()
+    }
+    await Task.yield()
+    #expect(ctx.controller.panel.isVisible)
+    #expect(state.errorMessage == String(localized: "Could Not Save Previous History Entry"))
+    textView.insertText("next", replacementRange: NSRange(location: 0, length: 0))
+    #expect(state.errorMessage == nil)
+    ctx.controller.cancel()
+    ctx.controller.showPanel()
+    #expect(state.errorMessage == nil)
+  }
+
   @Test(arguments: [0, 3])
   func successfulPasteOpensOnlyOneRequestedPanel(openRequestCount: Int) async throws {
     let reader = MockSelectedTextReader()
