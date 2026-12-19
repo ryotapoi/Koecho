@@ -138,7 +138,7 @@ struct KoechoApp: App {
       MenuBarContent(
         appState: appState,
         historyStore: historyStore,
-        downloadedLocales: inputPanelLanguages.locales,
+        languages: inputPanelLanguages,
         onOpenPanel: { ensurePanelController().showPanel() },
         onCancelInput: { ensurePanelController().cancelEntirePanel() },
         onSwitchLanguage: { newLocale in
@@ -163,23 +163,25 @@ struct KoechoApp: App {
       guard !Self.isTesting else { return }
       hotkeyService?.updateConfig(newConfig)
     }
-    .onChange(of: appState.settings.voiceInput.speechAnalyzerLocale, initial: true) {
+    .onChange(of: ObjectIdentifier(inputPanelLanguages), initial: true) {
       guard !Self.isTesting else { return }
-      Task { await refreshDownloadedLocales() }
-    }
-    .onChange(of: appState.settings.voiceInput.isVoiceInputEnabled) {
-      guard !Self.isTesting else { return }
-      Task { await refreshDownloadedLocales() }
+      Task {
+        await Self.loadRecognitionLanguagesOnStartup(
+          appState: appState, languages: inputPanelLanguages, panelController: { panelController })
+      }
     }
 
     Window("Settings", id: "settings") {
       SettingsView(
         appState: appState,
         historyStore: historyStore,
-        onChangeRecognition: { await changeRecognition($0) },
-        onSpeechLocalesChanged: { await refreshDownloadedLocales() }
+        onChangeRecognition: { change in
+          await Self.changeRecognition(
+            change, appState: appState, panelController: panelController,
+            languages: inputPanelLanguages)
+        },
+        languages: inputPanelLanguages
       )
-        .onDisappear { Task { await refreshDownloadedLocales() } }
     }
     .defaultSize(width: 780, height: 460)
   }
@@ -348,17 +350,30 @@ struct KoechoApp: App {
     }
   }
 
-  private func changeRecognition(_ change: InputPanelState.RecognitionChange) async {
+  static func changeRecognition(
+    _ change: InputPanelState.RecognitionChange,
+    appState: AppState, panelController: InputPanelController?,
+    languages: InputPanelLanguages
+  ) async {
     if let panelController {
       await panelController.changeRecognition(change)
-    } else {
-      appState.changeRecognition(change)
+    } else if appState.changeRecognition(change) {
+      await languages.refresh(voiceInput: appState.settings.voiceInput) { corrected in
+        appState.changeRecognition(.language(corrected))
+      }
     }
   }
 
-  private func refreshDownloadedLocales() async {
-    await inputPanelLanguages.refresh(voiceInput: appState.settings.voiceInput) { corrected in
-      await changeRecognition(.language(corrected))
+  static func loadRecognitionLanguagesOnStartup(
+    appState: AppState, languages: InputPanelLanguages,
+    panelController: @MainActor () -> InputPanelController?
+  ) async {
+    await languages.refresh(voiceInput: appState.settings.voiceInput) { corrected in
+      if let panelController = panelController() {
+        await panelController.changeRecognition(.language(corrected))
+      } else {
+        appState.changeRecognition(.language(corrected))
+      }
     }
   }
 

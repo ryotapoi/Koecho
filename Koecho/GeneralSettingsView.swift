@@ -7,14 +7,14 @@ struct GeneralSettingsView: View {
   @Bindable var paste: PasteSettings
   @Bindable var volumeDucking: VolumeDuckingSettings
   let onChangeRecognition: @MainActor (InputPanelState.RecognitionChange) async -> Void
-  let onSpeechLocalesChanged: @MainActor () async -> Void
+  let languages: InputPanelLanguages
 
   var body: some View {
     Form {
       VoiceInputSection(
         appState: appState,
         onChangeRecognition: onChangeRecognition,
-        onSpeechLocalesChanged: onSpeechLocalesChanged
+        languages: languages
       )
       VolumeDuckingSection(volumeDucking: volumeDucking)
       Section("Clipboard") {
@@ -44,7 +44,7 @@ struct GeneralSettingsView: View {
     paste: settings.paste,
     volumeDucking: settings.volumeDucking,
     onChangeRecognition: { appState.changeRecognition($0) },
-    onSpeechLocalesChanged: {}
+    languages: InputPanelLanguages()
   )
   .frame(width: 500, height: 600)
 }

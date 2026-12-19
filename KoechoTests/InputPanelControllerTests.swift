@@ -408,7 +408,7 @@ struct InputPanelControllerTests {
         await ctx.controller.changeRecognition(change)
         changeFinished.continuation.yield(())
       },
-      onSpeechLocalesChanged: {}
+      languages: testInputPanelLanguages()
     )
     var completions = changeFinished.stream.makeAsyncIterator()
     let finishStop = AsyncStream<Void>.makeStream()
@@ -505,7 +505,7 @@ struct InputPanelControllerTests {
     settings.speechAnalyzerLocale = "en-US"
     let section = VoiceInputSection(
       appState: ctx.appState, onChangeRecognition: ctx.controller.changeRecognition,
-      onSpeechLocalesChanged: {}
+      languages: testInputPanelLanguages()
     )
     defer { ctx.controller.cancel() }
     ctx.controller.showPanel()
@@ -539,17 +539,13 @@ struct InputPanelControllerTests {
       engines.append(engine)
       locales.append(appState?.settings.voiceInput.speechAnalyzerLocale)
       return engine
-    })
+    }, languages: testInputPanelLanguages(reserved: ["ja-JP", "en-US"]))
     appState = ctx.appState
     defer { ctx.controller.cancel() }
     let key = ShortcutKey(modifiers: [.control], character: "l")!
     ctx.appState.settings.voiceInput.nextLanguageShortcutKey = key
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = voiceEnabled
     ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
-    ctx.controller.availableLocales = ["ja-JP", "en-US"].map {
-      LocaleItem(identifier: $0, displayName: $0,
-        normalizedKey: SpeechLocale.normalizationKey($0), isReserved: true)
-    }
     #expect(ctx.controller.panel.onShortcutKey?(key) == false)
     ctx.controller.showPanel()
     await Task.yield()
@@ -568,7 +564,7 @@ struct InputPanelControllerTests {
   }
 
   @Test func languageShortcutIgnoresUnassignedDifferentAndSingleLanguage() async {
-    let ctx = makeController()
+    let ctx = makeController(languages: testInputPanelLanguages(reserved: ["en_US"]))
     defer { ctx.controller.cancel() }
     let key = ShortcutKey(modifiers: [.control], character: "l")!
     ctx.appState.settings.voiceInput.speechAnalyzerLocale = "en-US"
@@ -577,10 +573,6 @@ struct InputPanelControllerTests {
     ctx.appState.settings.voiceInput.nextLanguageShortcutKey = key
     #expect(ctx.controller.panel.onShortcutKey?(ShortcutKey(modifiers: [.option], character: "l")!) == false)
     let engine = ctx.controller.voiceCoordinator.engine
-    ctx.controller.availableLocales = [
-      LocaleItem(identifier: "en_US", displayName: "English",
-        normalizedKey: SpeechLocale.normalizationKey("en_US"), isReserved: true)
-    ]
     #expect(ctx.controller.panel.onShortcutKey?(key) == true)
     await ctx.controller.languageShortcutTask?.value
     #expect(ctx.appState.settings.voiceInput.speechAnalyzerLocale == "en-US")

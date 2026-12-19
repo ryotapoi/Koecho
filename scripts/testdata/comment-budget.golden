@@ -8,7 +8,7 @@
   "Koecho/AudioVolumeSettingsRow.swift": 2,
   "Koecho/HostedTestDefaults.swift": 4,
   "Koecho/InputPanelController.swift": 6,
-  "Koecho/InputPanelLanguages.swift": 2,
+  "Koecho/InputPanelLanguages.swift": 1,
   "Koecho/InputPanelToolbar.swift": 1,
   "Koecho/KoechoApp.swift": 2,
   "Koecho/MenuBarContent.swift": 3,

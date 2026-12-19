@@ -1,35 +1,35 @@
 import Foundation
 import KoechoCore
 import KoechoPlatform
-import Observation
 
-@MainActor @Observable
+@MainActor
 final class InputPanelLanguages {
-  @ObservationIgnored private var latestRefreshID: UUID?
-  var locales: [LocaleItem] = []
+  let manager: SpeechAnalyzerLocaleManager
 
+  init(manager: SpeechAnalyzerLocaleManager = SpeechAnalyzerLocaleManager()) {
+    self.manager = manager
+  }
+
+  var locales: [LocaleItem] { manager.reservedLocales }
   var hasMultipleLanguages: Bool { locales.count > 1 }
 
   func refresh(
     voiceInput: VoiceInputSettings,
-    loadLocales: () async -> [LocaleItem] = {
-      await SpeechAnalyzerLocaleManager().refreshMenuLocales()
-    },
     correctLanguage: @MainActor (String) async -> Void
   ) async {
-    let refreshID = UUID()
-    latestRefreshID = refreshID
-    let selectionAtStart = voiceInput.speechAnalyzerLocale
-    let items = await loadLocales()
-    guard latestRefreshID == refreshID else { return }
-    locales = items
+    let selection = voiceInput.speechAnalyzerLocale
+    await manager.refreshReservations()
+    guard !Task.isCancelled, voiceInput.speechAnalyzerLocale == selection
+    else { return }
 
-    guard voiceInput.speechAnalyzerLocale == selectionAtStart else { return }
+    await correctUnavailableSelection(selection, using: correctLanguage)
+  }
 
-    // Preserve the Settings Picker tag when AssetInventory uses an equivalent identifier.
-    let manager = SpeechAnalyzerLocaleManager()
-    if manager.findNormalizedMatch(for: selectionAtStart, in: items) == nil,
-      let corrected = manager.correctSelection(currentSelection: selectionAtStart, items: items)
+  func correctUnavailableSelection(
+    _ selection: String, using correctLanguage: @MainActor (String) async -> Void
+  ) async {
+    if manager.findNormalizedMatch(for: selection, in: locales) == nil,
+      let corrected = manager.correctSelection(currentSelection: selection, items: locales)
     {
       await correctLanguage(corrected)
     }

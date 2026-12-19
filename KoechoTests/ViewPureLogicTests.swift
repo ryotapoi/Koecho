@@ -21,17 +21,8 @@ struct ViewPureLogicTests {
   }
 
   @Test func languageMenuRequiresMultipleAvailableLanguages() {
-    let languages = InputPanelLanguages()
-    #expect(!languages.hasMultipleLanguages)
-    languages.locales = [
-      LocaleItem(
-        identifier: "ja_JP", displayName: "Japanese", normalizedKey: "ja--JP", isReserved: true)
-    ]
-    #expect(!languages.hasMultipleLanguages)
-    languages.locales.append(
-      LocaleItem(
-        identifier: "en_US", displayName: "English", normalizedKey: "en--US", isReserved: true)
-    )
+    #expect(!testInputPanelLanguages().hasMultipleLanguages)
+    let languages = testInputPanelLanguages(reserved: ["ja-JP", "en-US"])
     #expect(languages.hasMultipleLanguages)
   }
 

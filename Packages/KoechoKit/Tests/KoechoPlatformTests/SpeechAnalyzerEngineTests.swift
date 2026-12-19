@@ -66,6 +66,41 @@ private enum PreparationStage: CaseIterable, Sendable {
 
 extension SpeechAnalyzerEngineTests {
   @Test(arguments: [false, true])
+  func successfulModelPreparationNotifiesWithAndWithoutCachedVerification(cached: Bool) async throws {
+    let locale = Locale(identifier: "ja-JP")
+    let localeKey = SpeechLocale.normalizationKey(locale)
+    let cache = SpeechModelVerificationCache()
+    if cached {
+      cache.markVerified(localeKey: localeKey, after: cache.releaseRevision)
+    }
+    var requests = 0
+    var preparations = 0
+    var dependencies = SpeechAnalyzerEngine.Dependencies()
+    dependencies.permissionAction = { .proceed }
+    dependencies.installationRequest = { _ in
+      requests += 1
+      return nil
+    }
+    dependencies.audioInput = { _, _ in throw VoiceInputEngineError.noAudioInputDevice }
+
+    let engine = SpeechAnalyzerEngine(
+      locale: locale, deviceUID: nil, verificationCache: cache,
+      audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies,
+      onModelPrepared: {
+        #expect(cache.isVerified(localeKey: localeKey))
+        preparations += 1
+      }
+    )
+    defer { engine.cancel() }
+
+    engine.start()
+    await (try #require(engine.startTask)).value
+
+    #expect(requests == (cached ? 0 : 1))
+    #expect(preparations == 1)
+  }
+
+  @Test(arguments: [false, true])
   func modelCancellationFromSpeechReportsFailureAndAllowsStart(download: Bool) async throws {
     var requests = 0
     var dependencies = SpeechAnalyzerEngine.Dependencies()

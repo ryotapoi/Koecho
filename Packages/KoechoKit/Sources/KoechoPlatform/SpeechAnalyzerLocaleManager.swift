@@ -51,7 +51,19 @@ public final class SpeechAnalyzerLocaleManager {
     }
   }
 
-  public private(set) var allLocales: [LocaleItem] = []
+  private var supportedLocales: [LocaleItem] = []
+  private var reservations: [LocaleItem]
+  @ObservationIgnored private var refreshRevision: UInt64 = 0
+  @ObservationIgnored private var publishedRefreshRevision: UInt64 = 0
+
+  public var allLocales: [LocaleItem] {
+    let reservedKeys = Set(reservations.map(\.normalizedKey))
+    return supportedLocales.map { item in
+      var item = item
+      item.isReserved = reservedKeys.contains(item.normalizedKey)
+      return item
+    }
+  }
   public private(set) var isLoading = true
 
   private enum SelectionDownload: Equatable {
@@ -72,50 +84,52 @@ public final class SpeechAnalyzerLocaleManager {
     return nil
   }
 
-  public convenience init() {
-    self.init(verificationCache: .shared)
+  public convenience init(initialReservations: [LocaleItem] = []) {
+    self.init(verificationCache: .shared, initialReservations: initialReservations)
   }
 
-  init(verificationCache: SpeechModelVerificationCache, dependencies: Dependencies = Dependencies())
-  {
+  init(
+    verificationCache: SpeechModelVerificationCache,
+    dependencies: Dependencies = Dependencies(),
+    initialReservations: [LocaleItem] = []
+  ) {
     self.verificationCache = verificationCache
     self.dependencies = dependencies
+    reservations = initialReservations
   }
 
   public var reservedLocales: [LocaleItem] {
-    allLocales.filter { $0.isReserved }
+    reservations.map { reservation in
+      guard
+        var item = supportedLocales.first(where: {
+          $0.normalizedKey == reservation.normalizedKey
+        })
+      else { return reservation }
+      item.isReserved = true
+      return item
+    }
   }
 
   public func loadLocales(currentSelection: String) async -> String? {
-    async let supportedTask = dependencies.supportedLocales()
-    let reservations = await readReservations()
-    let supported = await supportedTask
-    let reservedKeys = Set(
-      await currentReservations(startingWith: reservations).map {
-        SpeechLocale.normalizationKey($0)
-      })
+    let revision = verificationCache.releaseRevision
+    async let supported = dependencies.supportedLocales()
+    await refreshReservations()
+    let items = localeItems(await supported, isReserved: false)
+    guard !Task.isCancelled else { return nil }
 
-    var items = supported.map { locale -> LocaleItem in
-      let key = SpeechLocale.normalizationKey(locale)
-      return makeLocaleItem(
-        from: locale, normalizedKey: key, isReserved: reservedKeys.contains(key))
-    }
-    items.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-
-    allLocales = items
-
+    supportedLocales = items
     let correctedSelection = correctSelection(currentSelection: currentSelection, items: items)
 
     isLoading = false
 
     let effectiveSelection = correctedSelection ?? currentSelection
     let selectionKey = SpeechLocale.normalizationKey(effectiveSelection)
-    guard !verificationCache.wasReleased(localeKey: selectionKey, after: reservations.revision)
+    guard !verificationCache.wasReleased(localeKey: selectionKey, after: revision)
     else { return nil }
 
     await downloadAsset(for: effectiveSelection, currentSelection: effectiveSelection)
 
-    guard !verificationCache.wasReleased(localeKey: selectionKey, after: reservations.revision)
+    guard !verificationCache.wasReleased(localeKey: selectionKey, after: revision)
     else { return nil }
 
     return correctedSelection
@@ -123,21 +137,28 @@ public final class SpeechAnalyzerLocaleManager {
 
   public func refreshReservedList(currentSelection: String) async -> String? {
     let revision = verificationCache.releaseRevision
-    let reservedKeys = Set(await currentReservations().map { SpeechLocale.normalizationKey($0) })
+    guard await refreshReservations() else { return nil }
 
-    for i in allLocales.indices {
-      allLocales[i].isReserved = reservedKeys.contains(allLocales[i].normalizedKey)
-    }
-
-    let reservedItems = reservedLocales
-    guard !reservedItems.isEmpty else {
+    guard !reservations.isEmpty else {
       let selectionKey = SpeechLocale.normalizationKey(currentSelection)
       if !verificationCache.wasReleased(localeKey: selectionKey, after: revision) {
         await downloadAsset(for: currentSelection, currentSelection: currentSelection)
       }
       return nil
     }
-    return correctSelection(currentSelection: currentSelection, items: reservedItems)
+    return correctSelection(currentSelection: currentSelection, items: reservedLocales)
+  }
+
+  @discardableResult
+  public func refreshReservations() async -> Bool {
+    guard !Task.isCancelled else { return false }
+    refreshRevision += 1
+    let revision = refreshRevision
+    let reserved = await currentReservations()
+    guard !Task.isCancelled, revision > publishedRefreshRevision else { return false }
+    publishedRefreshRevision = revision
+    reservations = localeItems(reserved, isReserved: true)
+    return true
   }
 
   public func downloadAsset(for identifier: String, currentSelection: String) async {
@@ -180,22 +201,14 @@ public final class SpeechAnalyzerLocaleManager {
     if let reservedLocale = reserved.first(where: matches) {
       let didRelease = await dependencies.release(reservedLocale)
       if !didRelease, await currentReservations().contains(where: matches) {
-        setReservation(true, for: targetKey)
+        await refreshReservations()
         return .stillReserved
       }
     }
 
     verificationCache.recordRelease(localeKey: targetKey)
-    setReservation(false, for: targetKey)
+    reservations.removeAll { $0.normalizedKey == targetKey }
     return .released
-  }
-
-  public func refreshMenuLocales() async -> [LocaleItem] {
-    let reserved = await currentReservations()
-    return reserved.map { locale in
-      let key = SpeechLocale.normalizationKey(locale)
-      return makeLocaleItem(from: locale, normalizedKey: key, isReserved: true)
-    }.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
   }
 
   /// Canonical stale-selection correction: returns a replacement identifier
@@ -231,17 +244,17 @@ public final class SpeechAnalyzerLocaleManager {
     return items.first { $0.normalizedKey == sourceKey }
   }
 
-  private func makeLocaleItem(from locale: Locale, normalizedKey: String, isReserved: Bool)
-    -> LocaleItem
-  {
-    let identifier = locale.identifier
-    let displayName = Locale.current.localizedString(forIdentifier: identifier) ?? identifier
-    return LocaleItem(
-      identifier: identifier,
-      displayName: displayName,
-      normalizedKey: normalizedKey,
-      isReserved: isReserved
-    )
+  private func localeItems(_ locales: [Locale], isReserved: Bool) -> [LocaleItem] {
+    locales.map { locale in
+      let identifier = locale.identifier
+      let displayName = Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+      return LocaleItem(
+        identifier: identifier,
+        displayName: displayName,
+        normalizedKey: SpeechLocale.normalizationKey(locale),
+        isReserved: isReserved
+      )
+    }.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
   }
 
   private struct ReservationSnapshot {
@@ -254,15 +267,8 @@ public final class SpeechAnalyzerLocaleManager {
     return ReservationSnapshot(revision: revision, locales: await dependencies.reservedLocales())
   }
 
-  private func currentReservations(startingWith initial: ReservationSnapshot? = nil) async
-    -> [Locale]
-  {
-    var snapshot: ReservationSnapshot
-    if let initial {
-      snapshot = initial
-    } else {
-      snapshot = await readReservations()
-    }
+  private func currentReservations() async -> [Locale] {
+    var snapshot = await readReservations()
     while snapshot.revision != verificationCache.releaseRevision {
       snapshot = await readReservations()
     }
@@ -283,19 +289,7 @@ public final class SpeechAnalyzerLocaleManager {
     )
     try Task.checkCancellation()
     guard !verificationCache.wasReleased(localeKey: localeKey, after: revision) else { return }
-    let reserved = await dependencies.reservedLocales()
+    await refreshReservations()
     try Task.checkCancellation()
-    guard !verificationCache.wasReleased(localeKey: localeKey, after: revision) else { return }
-
-    setReservation(
-      reserved.contains { SpeechLocale.normalizationKey($0) == localeKey }, for: localeKey)
-  }
-
-  private func setReservation(_ isReserved: Bool, for localeKey: String) {
-    for index in allLocales.indices
-    where allLocales[index].normalizedKey == localeKey && allLocales[index].isReserved != isReserved
-    {
-      allLocales[index].isReserved = isReserved
-    }
   }
 }

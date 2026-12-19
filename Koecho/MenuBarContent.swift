@@ -6,7 +6,7 @@ import SwiftUI
 struct MenuBarContent: View {
   let appState: AppState
   let historyStore: HistoryStore
-  let downloadedLocales: [LocaleItem]
+  let languages: InputPanelLanguages
   let onOpenPanel: () -> Void
   let onCancelInput: () -> Void
   let onSwitchLanguage: (String) -> Void
@@ -81,7 +81,7 @@ struct MenuBarContent: View {
 
   var recognitionLanguageMenu: RecognitionLanguageMenu<Text> {
     RecognitionLanguageMenu(
-      locales: downloadedLocales,
+      locales: languages.locales,
       selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
       panelActions: appState.panelActions,
       onSelect: onSwitchLanguage,
@@ -102,7 +102,7 @@ struct MenuBarContent: View {
   return MenuBarContent(
     appState: appState,
     historyStore: store,
-    downloadedLocales: [],
+    languages: InputPanelLanguages(),
     onOpenPanel: {},
     onCancelInput: {},
     onSwitchLanguage: { _ in },

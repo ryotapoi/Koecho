@@ -16,7 +16,7 @@ struct MenuBarContentTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let history = HistoryStore(directoryURL: directory)
     let menu = MenuBarContent(
-      appState: appState, historyStore: history, downloadedLocales: [],
+      appState: appState, historyStore: history, languages: testInputPanelLanguages(),
       onOpenPanel: {}, onCancelInput: {}, onSwitchLanguage: { _ in }, onQuit: {})
     let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
@@ -73,7 +73,7 @@ struct MenuBarContentTests {
       appState.advanceInputPanel(.openWithHotkey(UUID()))
       beginTestConfirmation(in: appState)
       let busyToolbar = makeToolbar(
-        appState: appState, locales: toolbar.languages.locales, onSelect: { _ in })
+        appState: appState, languages: toolbar.languages, onSelect: { _ in })
       #expect(menuBar.recognitionLanguageMenu.panelActions.recognitionDisabled)
       #expect(busyToolbar.recognitionLanguageMenu.panelActions.recognitionDisabled)
     }
@@ -129,19 +129,19 @@ struct MenuBarContentTests {
       LocaleItem(identifier: "ja-JP", displayName: "Japanese", normalizedKey: SpeechLocale.normalizationKey("ja-JP"), isReserved: true),
       LocaleItem(identifier: "en-US", displayName: "English (US)", normalizedKey: SpeechLocale.normalizationKey("en-US"), isReserved: true),
     ].prefix(localeCount))
+    let languages = InputPanelLanguages(
+      manager: SpeechAnalyzerLocaleManager(initialReservations: locales))
     let menuBar = MenuBarContent(
-      appState: appState, historyStore: HistoryStore(directoryURL: directory), downloadedLocales: locales,
+      appState: appState, historyStore: HistoryStore(directoryURL: directory), languages: languages,
       onOpenPanel: {}, onCancelInput: {}, onSwitchLanguage: onMenuBarSelect, onQuit: {})
-    let toolbar = makeToolbar(appState: appState, locales: locales, onSelect: onToolbarSelect)
+    let toolbar = makeToolbar(appState: appState, languages: languages, onSelect: onToolbarSelect)
     try check(menuBar, toolbar, appState)
   }
 
   private func makeToolbar(
-    appState: AppState, locales: [LocaleItem], onSelect: @escaping (String) async -> Void
+    appState: AppState, languages: InputPanelLanguages, onSelect: @escaping (String) async -> Void
   ) -> InputPanelToolbar {
-    let languages = InputPanelLanguages()
-    languages.locales = locales
-    return InputPanelToolbar(
+    InputPanelToolbar(
       availableWidth: 350,
       isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
       panelActions: appState.panelActions,

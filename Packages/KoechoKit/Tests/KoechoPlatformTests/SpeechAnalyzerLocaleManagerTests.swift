@@ -133,6 +133,40 @@ struct SpeechAnalyzerLocaleManagerTests {
   }
 
   @Test(arguments: [false, true])
+  func cancelledSettingsLoadLeavesCurrentReservationsAvailable(settingsFinishesFirst: Bool) async {
+    let models = LocaleModels()
+    let manager = models.manager()
+    let startupRead = SpeechPreparationSuspension<[Locale]>()
+    let settingsRead = SpeechPreparationSuspension<[Locale]>()
+    let startupReservations = models.reserved
+    let settingsReservations = startupReservations + [Locale(identifier: "fr_FR")]
+
+    models.reservationRead = { await startupRead.wait() }
+    let startup = Task { await manager.refreshReservations() }
+    await startupRead.waitForArrival()
+
+    models.reservationRead = { await settingsRead.wait() }
+    let settings = Task { await manager.loadLocales(currentSelection: "en-US") }
+    await settingsRead.waitForArrival()
+    settings.cancel()
+
+    if settingsFinishesFirst {
+      settingsRead.resume(returning: settingsReservations)
+      #expect(await settings.value == nil)
+      startupRead.resume(returning: startupReservations)
+      #expect(await startup.value)
+    } else {
+      startupRead.resume(returning: startupReservations)
+      #expect(await startup.value)
+      settingsRead.resume(returning: settingsReservations)
+      #expect(await settings.value == nil)
+    }
+
+    #expect(manager.reservedLocales.map(\.identifier) == startupReservations.map(\.identifier))
+    #expect(models.installationRequests.isEmpty)
+  }
+
+  @Test(arguments: [false, true])
   func oldReservationReadCannotRestoreTheReleasedLanguage(anotherLanguageIsReserved: Bool)
     async throws
   {
@@ -356,7 +390,8 @@ struct SpeechAnalyzerLocaleManagerTests {
   @Test func nextSelectionUsesMenuOrderAndWrapsWithNormalizedIdentifiers() {
     let manager = SpeechAnalyzerLocaleManager()
     let items = ["fr-FR", "ja-JP", "en_US"].map {
-      LocaleItem(identifier: $0, displayName: $0,
+      LocaleItem(
+        identifier: $0, displayName: $0,
         normalizedKey: SpeechLocale.normalizationKey($0), isReserved: true)
     }
     #expect(manager.nextSelection(currentSelection: "fr-FR", items: items) == "ja-JP")

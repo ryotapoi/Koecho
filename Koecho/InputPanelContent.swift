@@ -33,6 +33,27 @@ struct InputPanelContent: View {
     appState.inputPanel.confirmationTarget ?? foregroundApplications?.displayedPasteTarget
   }
 
+  func toolbar(availableWidth: CGFloat) -> InputPanelToolbar {
+    InputPanelToolbar(
+      availableWidth: availableWidth,
+      isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
+      panelActions: appState.panelActions,
+      languages: languages,
+      selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
+      onSelectLanguage: onSelectLanguage,
+      scriptSettings: appState.settings.script,
+      onSelectAutoScript: appState.selectAutoRunScript,
+      hasPromptScript: hasPromptScript,
+      hotkeyConfig: appState.settings.hotkey.hotkeyConfig,
+      pasteTarget: displayedPasteTarget,
+      isPasteTargetPinned: foregroundApplications?.isPasteTargetPinned ?? false,
+      onTogglePasteTargetPin: onTogglePasteTargetPin,
+      onSwitchEngine: onSwitchEngine,
+      onUndoScript: onUndoScript,
+      onConfirm: onConfirm
+    )
+  }
+
   var body: some View {
     let panelActions = appState.panelActions
     GeometryReader { geometry in
@@ -50,24 +71,7 @@ struct InputPanelContent: View {
           .padding(.top, 0)
           .padding(.bottom, 8)
 
-          InputPanelToolbar(
-            availableWidth: geometry.size.width,
-            isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
-            panelActions: panelActions,
-            languages: languages,
-            selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
-            onSelectLanguage: onSelectLanguage,
-            scriptSettings: appState.settings.script,
-            onSelectAutoScript: appState.selectAutoRunScript,
-            hasPromptScript: hasPromptScript,
-            hotkeyConfig: appState.settings.hotkey.hotkeyConfig,
-            pasteTarget: displayedPasteTarget,
-            isPasteTargetPinned: foregroundApplications?.isPasteTargetPinned ?? false,
-            onTogglePasteTargetPin: onTogglePasteTargetPin,
-            onSwitchEngine: onSwitchEngine,
-            onUndoScript: onUndoScript,
-            onConfirm: onConfirm
-          )
+          toolbar(availableWidth: geometry.size.width)
           .opacity(hasPromptScript ? 0.45 : 1.0)
         }
         .frame(minHeight: geometry.size.height)

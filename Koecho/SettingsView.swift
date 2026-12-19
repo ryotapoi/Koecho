@@ -7,19 +7,19 @@ struct SettingsView: View {
   private var settings: KoechoCore.Settings { appState.settings }
   let historyStore: HistoryStore
   let onChangeRecognition: @MainActor (InputPanelState.RecognitionChange) async -> Void
-  let onSpeechLocalesChanged: @MainActor () async -> Void
+  let languages: InputPanelLanguages
   @State private var selection: SettingsPage = .general
 
   init(
     appState: AppState,
     historyStore: HistoryStore,
     onChangeRecognition: @escaping @MainActor (InputPanelState.RecognitionChange) async -> Void,
-    onSpeechLocalesChanged: @escaping @MainActor () async -> Void = {}
+    languages: InputPanelLanguages
   ) {
     self.appState = appState
     self.historyStore = historyStore
     self.onChangeRecognition = onChangeRecognition
-    self.onSpeechLocalesChanged = onSpeechLocalesChanged
+    self.languages = languages
   }
 
   var body: some View {
@@ -38,7 +38,7 @@ struct SettingsView: View {
           paste: settings.paste,
           volumeDucking: settings.volumeDucking,
           onChangeRecognition: onChangeRecognition,
-          onSpeechLocalesChanged: onSpeechLocalesChanged
+          languages: languages
         )
       case .shortcuts:
         HotkeySettingsView(
@@ -105,7 +105,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   return SettingsView(
     appState: appState,
     historyStore: store,
-    onChangeRecognition: { appState.changeRecognition($0) }
+    onChangeRecognition: { appState.changeRecognition($0) },
+    languages: InputPanelLanguages()
   )
   .frame(width: 700, height: 500)
 }

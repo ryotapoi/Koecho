@@ -1,9 +1,9 @@
 import AppKit
 import Foundation
 import KoechoCore
-import KoechoPlatform
 
 @testable import Koecho
+@testable import KoechoPlatform
 
 /// Holds an InputPanelController and its collaborators for one test,
 /// and closes the panel when the test finishes.
@@ -41,11 +41,13 @@ func makeController(
   selectedTextReader: (any SelectedTextReading)? = nil,
   makeEngine: (() -> any VoiceInputEngine)? = nil,
   ducker: MockVolumeDucker? = nil,
-  makeScriptRunner: (() -> ScriptRunner)? = nil
+  makeScriptRunner: (() -> ScriptRunner)? = nil,
+  appState: AppState = makeTestAppState(),
+  languages: InputPanelLanguages? = nil,
+  makeRecognitionEngine: InputPanelController.VoiceEngineFactory? = nil
 ) -> TestContext {
   let p = paster ?? MockPaster()
   let d = ducker ?? MockVolumeDucker()
-  let appState = makeTestAppState()
   // Default to a mock returning nil so tests don't pick up whatever text is
   // actually selected on the machine running them.
   let reader: any SelectedTextReading = selectedTextReader ?? MockSelectedTextReader()
@@ -60,9 +62,10 @@ func makeController(
     makeScriptRunner: makeScriptRunner ?? {
       ScriptRunner(timeout: appState.settings.script.scriptTimeout)
     },
-    makeEngine: makeEngine ?? { MockVoiceInputEngine() },
+    makeEngine: makeRecognitionEngine ?? { _, _, _ in makeEngine?() ?? MockVoiceInputEngine() },
     historyStore: historyStore,
-    ducker: d
+    ducker: d,
+    languages: languages ?? testInputPanelLanguages()
   ) { $0.center() }
   return TestContext(
     controller: controller,
@@ -83,4 +86,27 @@ func findVoiceInputTextView(in controller: InputPanelController) -> VoiceInputTe
     return nil
   }
   return controller.panel.contentView.flatMap { find(in: $0) }
+}
+
+@MainActor
+func testInputPanelLanguages(
+  reserved: [String] = []
+) -> InputPanelLanguages {
+  let initial = reserved.map {
+    LocaleItem(
+      identifier: $0, displayName: $0,
+      normalizedKey: SpeechLocale.normalizationKey($0), isReserved: true)
+  }
+  return InputPanelLanguages(
+    manager: SpeechAnalyzerLocaleManager(
+      verificationCache: SpeechModelVerificationCache(),
+      dependencies: .init(
+        supportedLocales: { reserved.map(Locale.init(identifier:)) },
+        reservedLocales: { reserved.map(Locale.init(identifier:)) },
+        release: { _ in false },
+        installationRequest: { _ in nil }
+      ),
+      initialReservations: initial
+    )
+  )
 }

@@ -19,10 +19,6 @@ final class InputPanelController {
   @ObservationIgnored private var scriptService: ScriptExecutionService!
   @ObservationIgnored private(set) var shortcutScriptTask: Task<Void, Never>?
   private let panelLanguages: InputPanelLanguages
-  var availableLocales: [LocaleItem] {
-    get { panelLanguages.locales }
-    set { panelLanguages.locales = newValue }
-  }
   @ObservationIgnored private(set) var languageShortcutTask: Task<Void, Never>?
   @ObservationIgnored private(set) var voiceShortcutTask: Task<Void, Never>?
   // Internal getter so tests can reach local finalization state directly instead of
@@ -30,13 +26,19 @@ final class InputPanelController {
   @ObservationIgnored private(set) var voiceCoordinator: VoiceInputCoordinator!
   @ObservationIgnored private var lifecycleManager: PanelLifecycleManager!
 
+  typealias VoiceEngineFactory = (
+    Locale, String?, @escaping @MainActor () -> Void
+  ) -> any VoiceInputEngine
+
   init(
     appState: AppState,
     foregroundApplications: ForegroundApplications,
     selectedTextReader: any SelectedTextReading,
     paster: any Pasting,
     makeScriptRunner: @escaping () -> ScriptRunner,
-    makeEngine: (() -> any VoiceInputEngine)? = nil,
+    makeEngine: @escaping VoiceEngineFactory = { locale, deviceUID, onModelPrepared in
+      SpeechAnalyzerEngine(locale: locale, deviceUID: deviceUID, onModelPrepared: onModelPrepared)
+    },
     historyStore: HistoryStore,
     ducker: any VolumeDucking,
     languages: InputPanelLanguages = InputPanelLanguages(),
@@ -57,18 +59,16 @@ final class InputPanelController {
       panel: panel
     )
 
-    let engineFactory =
-      makeEngine ?? { () -> any VoiceInputEngine in
-        let locale = Locale(identifier: appState.settings.voiceInput.speechAnalyzerLocale)
-        return SpeechAnalyzerEngine(
-          locale: locale,
-          deviceUID: appState.settings.voiceInput.audioInputDeviceUID
-        )
-      }
-
     self.voiceCoordinator = VoiceInputCoordinator(
       appState: appState,
-      makeEngine: engineFactory
+      makeEngine: {
+        let settings = appState.settings.voiceInput
+        return makeEngine(
+          Locale(identifier: settings.speechAnalyzerLocale), settings.audioInputDeviceUID
+        ) {
+          Task { await languages.manager.refreshReservations() }
+        }
+      }
     )
 
     self.replacementService = ReplacementService(
@@ -288,6 +288,14 @@ final class InputPanelController {
   }
 
   func changeRecognition(_ change: InputPanelState.RecognitionChange) async {
+    guard await applyRecognitionChange(change) else { return }
+    await panelLanguages.refresh(voiceInput: appState.settings.voiceInput) { corrected in
+      _ = await applyRecognitionChange(.language(corrected))
+    }
+  }
+
+  @discardableResult
+  private func applyRecognitionChange(_ change: InputPanelState.RecognitionChange) async -> Bool {
     let voiceInput = appState.settings.voiceInput
     let changesEngine =
       switch change {
@@ -298,13 +306,15 @@ final class InputPanelController {
           && SpeechLocale.normalizationKey(identifier)
             != SpeechLocale.normalizationKey(voiceInput.speechAnalyzerLocale)
       }
-    guard appState.changeRecognition(change), appState.inputPanel.isEditing, changesEngine
-    else { return }
-    if voiceInput.isVoiceInputEnabled {
-      await voiceCoordinator.switchEngine()
-    } else {
-      await voiceCoordinator.disableEngine()
+    guard appState.changeRecognition(change) else { return false }
+    if appState.inputPanel.isEditing, changesEngine {
+      if voiceInput.isVoiceInputEnabled {
+        await voiceCoordinator.switchEngine()
+      } else {
+        await voiceCoordinator.disableEngine()
+      }
     }
+    return true
   }
 
   func selectLanguage(_ identifier: String) async {
@@ -317,9 +327,8 @@ final class InputPanelController {
 
   private func cycleLanguage() async {
     guard appState.inputPanel.isEditing else { return }
-    let manager = SpeechAnalyzerLocaleManager()
-    guard let next = manager.nextSelection(
-      currentSelection: appState.settings.voiceInput.speechAnalyzerLocale, items: availableLocales
+    guard let next = panelLanguages.manager.nextSelection(
+      currentSelection: appState.settings.voiceInput.speechAnalyzerLocale, items: panelLanguages.locales
     ) else { return }
     await selectLanguage(next)
   }

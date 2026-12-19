@@ -6,6 +6,7 @@ import os
 @MainActor
 public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartable {
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "SpeechAnalyzerEngine")
+  private let onModelPrepared: @MainActor () -> Void
   private let locale: Locale
   private let deviceUID: String?
   private let verificationCache: SpeechModelVerificationCache
@@ -72,12 +73,17 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     return preset
   }
 
-  public convenience init(locale: Locale = .current, deviceUID: String? = nil) {
+  public convenience init(
+    locale: Locale = .current,
+    deviceUID: String? = nil,
+    onModelPrepared: @escaping @MainActor () -> Void = {}
+  ) {
     self.init(
       locale: locale,
       deviceUID: deviceUID,
       verificationCache: .shared,
-      audioInputExclusiveAccess: .shared
+      audioInputExclusiveAccess: .shared,
+      onModelPrepared: onModelPrepared
     )
   }
 
@@ -86,8 +92,10 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     deviceUID: String?,
     verificationCache: SpeechModelVerificationCache,
     audioInputExclusiveAccess: AudioInputExclusiveAccess,
-    dependencies: Dependencies = Dependencies()
+    dependencies: Dependencies = Dependencies(),
+    onModelPrepared: @escaping @MainActor () -> Void = {}
   ) {
+    self.onModelPrepared = onModelPrepared
     self.dependencies = dependencies
     self.locale = locale
     self.deviceUID = deviceUID
@@ -280,6 +288,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
     guard canStart(owner: owner) else { return }
 
+    onModelPrepared()
     _ = await startCapture(transcriber: transcriber, owner: owner)
   }
 

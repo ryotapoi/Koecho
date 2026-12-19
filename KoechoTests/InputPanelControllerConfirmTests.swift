@@ -823,7 +823,7 @@ extension InputPanelControllerTests {
     let settingsToggle = VoiceInputSection(
       appState: ctx.appState,
       onChangeRecognition: ctx.controller.changeRecognition,
-      onSpeechLocalesChanged: {}
+      languages: testInputPanelLanguages()
     ).voiceInputEnabled
 
     ctx.controller.showPanel()

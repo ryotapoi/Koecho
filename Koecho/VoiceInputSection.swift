@@ -7,7 +7,7 @@ struct VoiceInputSection: View {
   let appState: AppState
   private var voiceInput: VoiceInputSettings { appState.settings.voiceInput }
   let onChangeRecognition: @MainActor (InputPanelState.RecognitionChange) async -> Void
-  let onSpeechLocalesChanged: @MainActor () async -> Void
+  let languages: InputPanelLanguages
 
   var voiceInputEnabled: Binding<Bool> {
     Binding(
@@ -23,16 +23,20 @@ struct VoiceInputSection: View {
     )
   }
 
+  var languageSection: SpeechAnalyzerLanguageSection {
+    SpeechAnalyzerLanguageSection(
+      selection: speechAnalyzerLocale,
+      isSelectionDisabled: !appState.inputPanel.canChangeRecognition,
+      languages: languages
+    )
+  }
+
   var body: some View {
     @Bindable var voiceInput = voiceInput
     Section("Voice Input") {
       Toggle("Enable voice input", isOn: voiceInputEnabled)
         .disabled(!appState.inputPanel.canChangeRecognition)
-      SpeechAnalyzerLanguageSection(
-        selection: speechAnalyzerLocale,
-        isSelectionDisabled: !appState.inputPanel.canChangeRecognition,
-        onSpeechLocalesChanged: onSpeechLocalesChanged
-      )
+      languageSection
     }
     Section("Microphone Settings") {
       AudioInputDeviceSection(
@@ -50,13 +54,30 @@ struct VoiceInputSection: View {
   }
 }
 
-private struct SpeechAnalyzerLanguageSection: View {
+struct SpeechAnalyzerLanguageSection: View {
   @Binding var selection: String
   let isSelectionDisabled: Bool
-  let onSpeechLocalesChanged: @MainActor () async -> Void
+  let languages: InputPanelLanguages
 
-  @State private var manager = SpeechAnalyzerLocaleManager()
+  private var manager: SpeechAnalyzerLocaleManager { languages.manager }
   @State private var isManageSheetPresented = false
+
+  var pickerLocales: [LocaleItem] { manager.isLoading ? [] : manager.reservedLocales }
+
+  var pickerSelection: Binding<String> {
+    speechAnalyzerPickerSelection($selection, locales: pickerLocales)
+  }
+
+  func loadLanguages() async {
+    await updateSpeechAnalyzerSelection(selection: $selection) { currentSelection in
+      await manager.loadLocales(currentSelection: currentSelection)
+    }
+  }
+
+  func prepareSelection() async {
+    guard !manager.isLoading else { return }
+    await manager.downloadAsset(for: selection, currentSelection: selection)
+  }
 
   var body: some View {
     Group {
@@ -65,14 +86,14 @@ private struct SpeechAnalyzerLanguageSection: View {
           .controlSize(.small)
       } else {
         VStack(alignment: .leading, spacing: 4) {
-          let reservedLocales = manager.reservedLocales
+          let reservedLocales = pickerLocales
           if reservedLocales.isEmpty {
             Text("No languages downloaded")
               .foregroundStyle(.secondary)
           } else {
             Picker(
               "Language",
-              selection: speechAnalyzerPickerSelection($selection, locales: reservedLocales)
+              selection: pickerSelection
             ) {
               ForEach(reservedLocales) { locale in
                 Text(locale.displayLabel).tag(locale.identifier)
@@ -99,17 +120,8 @@ private struct SpeechAnalyzerLanguageSection: View {
         }
       }
     }
-    .task {
-      await updateSpeechAnalyzerSelection(selection: $selection) { currentSelection in
-        await manager.loadLocales(currentSelection: currentSelection)
-      }
-    }
-    .task(id: selection) {
-      guard !manager.isLoading else { return }
-      await manager.downloadAsset(for: selection, currentSelection: selection)
-      guard !Task.isCancelled else { return }
-      await onSpeechLocalesChanged()
-    }
+    .task { await loadLanguages() }
+    .task(id: selection) { await prepareSelection() }
     .sheet(
       isPresented: $isManageSheetPresented,
       onDismiss: {
@@ -121,8 +133,8 @@ private struct SpeechAnalyzerLanguageSection: View {
       }
     ) {
       LanguageManagementSheet(
-        manager: manager,
-        onSpeechLocalesChanged: onSpeechLocalesChanged
+        selection: $selection,
+        languages: languages
       )
     }
   }
@@ -161,7 +173,7 @@ func updateSpeechAnalyzerSelection(
   selection.wrappedValue = corrected
 }
 
-private struct LanguageManagementSheet: View {
+struct LanguageManagementSheet: View {
   private enum LanguageOperation: Equatable {
     case downloading
     case releasing
@@ -169,8 +181,9 @@ private struct LanguageManagementSheet: View {
     case releaseFailed
   }
 
-  let manager: SpeechAnalyzerLocaleManager
-  let onSpeechLocalesChanged: @MainActor () async -> Void
+  @Binding var selection: String
+  let languages: InputPanelLanguages
+  private var manager: SpeechAnalyzerLocaleManager { languages.manager }
 
   @Environment(\.dismiss) private var dismiss
   @State private var operations: [String: LanguageOperation] = [:]
@@ -221,28 +234,32 @@ private struct LanguageManagementSheet: View {
     .frame(minWidth: 400, minHeight: 300)
   }
 
-  private func downloadLocale(_ item: LocaleItem) async {
+  func downloadLocale(_ item: LocaleItem) async {
     operations[item.normalizedKey] = .downloading
     do {
       try await manager.downloadLocale(item)
-      await onSpeechLocalesChanged()
+      await correctUnavailableSelection()
       operations[item.normalizedKey] = nil
     } catch {
       operations[item.normalizedKey] = .downloadFailed(error.localizedDescription)
     }
   }
 
-  private func releaseLocale(_ item: LocaleItem) async {
+  func releaseLocale(_ item: LocaleItem) async {
     let key = item.normalizedKey
     guard operations[key] != .releasing else { return }
     operations[key] = .releasing
     switch await manager.releaseLocale(item) {
     case .released:
       operations[key] = nil
-      await onSpeechLocalesChanged()
+      await correctUnavailableSelection()
     case .stillReserved:
       operations[key] = .releaseFailed
     }
+  }
+
+  private func correctUnavailableSelection() async {
+    await languages.correctUnavailableSelection(selection) { selection = $0 }
   }
 }
 
@@ -327,7 +344,7 @@ private struct AudioInputDeviceSection: View {
     VoiceInputSection(
       appState: appState,
       onChangeRecognition: { appState.changeRecognition($0) },
-      onSpeechLocalesChanged: {}
+      languages: InputPanelLanguages()
     )
   }
   .formStyle(.grouped)
@@ -343,7 +360,7 @@ private struct AudioInputDeviceSection: View {
     VoiceInputSection(
       appState: appState,
       onChangeRecognition: { appState.changeRecognition($0) },
-      onSpeechLocalesChanged: {}
+      languages: InputPanelLanguages()
     )
   }
   .formStyle(.grouped)

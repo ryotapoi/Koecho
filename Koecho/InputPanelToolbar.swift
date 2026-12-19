@@ -241,15 +241,14 @@ extension HotkeyConfig {
 #Preview("Voice button widths") {
   let defaults = UserDefaults(suiteName: "preview-toolbar-voice-widths")!
   let scriptSettings = ScriptSettings(defaults: defaults)
-  let languages = InputPanelLanguages()
-  languages.locales = [
+  let languages = InputPanelLanguages(manager: SpeechAnalyzerLocaleManager(initialReservations: [
     LocaleItem(
       identifier: "ja-JP", displayName: "Japanese",
       normalizedKey: SpeechLocale.normalizationKey("ja-JP"), isReserved: true),
     LocaleItem(
       identifier: "en-US", displayName: "English (US)",
       normalizedKey: SpeechLocale.normalizationKey("en-US"), isReserved: true),
-  ]
+  ]))
   return VStack(spacing: 0) {
     ForEach(["Voice", "音声", "ja-JP", "en-US"], id: \.self) { title in
       InputPanelToolbar(
@@ -282,15 +281,14 @@ extension HotkeyConfig {
   titleOnly.display = .init(name: "Title only", symbolName: "")
   scriptSettings.scripts = [both, symbolOnly, titleOnly]
   scriptSettings.autoRunScriptId = both.id
-  let languages = InputPanelLanguages()
-  languages.locales = [
+  let languages = InputPanelLanguages(manager: SpeechAnalyzerLocaleManager(initialReservations: [
     LocaleItem(
       identifier: "ja-JP", displayName: "Japanese",
       normalizedKey: SpeechLocale.normalizationKey("ja-JP"), isReserved: true),
     LocaleItem(
       identifier: "en-US", displayName: "English (US)",
       normalizedKey: SpeechLocale.normalizationKey("en-US"), isReserved: true),
-  ]
+  ]))
   return InputPanelToolbar(
     availableWidth: 560,
     isVoiceInputEnabled: true,
@@ -310,15 +308,14 @@ extension HotkeyConfig {
 #Preview("Confirm states") {
   let defaults = UserDefaults(suiteName: "preview-toolbar-running")!
   let settings = KoechoCore.Settings(defaults: defaults)
-  let languages = InputPanelLanguages()
-  languages.locales = [
+  let languages = InputPanelLanguages(manager: SpeechAnalyzerLocaleManager(initialReservations: [
     LocaleItem(
       identifier: "ja-JP", displayName: "Japanese",
       normalizedKey: SpeechLocale.normalizationKey("ja-JP"), isReserved: true),
     LocaleItem(
       identifier: "en-US", displayName: "English (US)",
       normalizedKey: SpeechLocale.normalizationKey("en-US"), isReserved: true),
-  ]
+  ]))
   let id = UUID()
   let script = Script(name: "Format", scriptPath: "format.sh")
   let target = NSRunningApplication.current
@@ -372,15 +369,14 @@ extension HotkeyConfig {
     Script(name: "Format", scriptPath: "format.sh"),
     Script(name: "AI", scriptPath: "ai.sh"),
   ]
-  let languages = InputPanelLanguages()
-  languages.locales = [
+  let languages = InputPanelLanguages(manager: SpeechAnalyzerLocaleManager(initialReservations: [
     LocaleItem(
       identifier: "ja-JP", displayName: "Japanese",
       normalizedKey: SpeechLocale.normalizationKey("ja-JP"), isReserved: true),
     LocaleItem(
       identifier: "en-US", displayName: "English (US)",
       normalizedKey: SpeechLocale.normalizationKey("en-US"), isReserved: true),
-  ]
+  ]))
   return InputPanelToolbar(
     availableWidth: 350,
     isVoiceInputEnabled: false,
