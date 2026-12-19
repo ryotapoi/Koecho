@@ -39,7 +39,7 @@ Build with Xcode.
 
 ## Permissions
 
-The system will prompt for these permissions on first launch:
+Koecho requires these permissions:
 
 - Pasting text and reading selected text from the foreground app require permission in Accessibility on macOS 27.0–27.2 or in System & App Protection Override under Privacy & Security on macOS 27.3 and later. Koecho shows the steps in the app.
 - Input Monitoring: required for detecting global hotkeys
