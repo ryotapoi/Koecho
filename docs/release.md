@@ -11,6 +11,7 @@
 - Xcode project のバージョンと build number を更新する。
 - 不要になった backlog の分割ファイル・案内とその参照も整理する。
 - 両 CHANGELOG・README の更新と、対象版の backlog グループの削除を同じコミットに揃える。
+- 前の版のタグを引数に `scripts/human-review.sh` を実行し、一覧を利用者と確かめる（手順は `release` skill の「利用者と変化を確かめる」）。
 - [必須 gate](verification.md) を実行してコミットしたら、一旦停止する。この段階ではタグ作成・push・GitHub Release の公開は行わない。
 
 ## 本人による署名・公証
