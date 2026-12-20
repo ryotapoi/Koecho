@@ -558,7 +558,7 @@ struct VoiceInputTextViewTests {
     }
   }
 
-  @Test(arguments: Array(0...12), [false, true])
+  @Test(arguments: Array(0...11), [false, true])
   func caretPreviewCancelsForInputLifecycleAndStartsFresh(scenario: Int, wasDisplayed: Bool) throws {
     let view = makeTextView()
     view.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
@@ -588,13 +588,12 @@ struct VoiceInputTextViewTests {
       var changed = rules
       changed[0].matchesWholeWord = true
       view.showReplacementCandidates(candidates, rules: changed) { _ in }
-    case 6: view.showReplacementPreviews(candidates)
-    case 7: view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
+    case 6: view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
                                replacementRange: NSRange(location: NSNotFound, length: 0))
-    case 8: view.setVolatileText("voice", at: 2)
-    case 9: window.makeFirstResponder(nil)
-    case 10: view.isHidden = true
-    case 11:
+    case 7: view.setVolatileText("voice", at: 2)
+    case 8: window.makeFirstResponder(nil)
+    case 9: view.isHidden = true
+    case 10:
       view.clearReplacementPreviews()
       window.orderOut(nil)
     default:

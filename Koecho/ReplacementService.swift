@@ -21,18 +21,12 @@ final class ReplacementService {
     guard appState.inputPanel.isEditing
     else { return }
     let rules = appState.settings.replacement.replacementRules
-    guard !rules.isEmpty else {
+    guard !rules.isEmpty, textView?.volatileRange == nil, textView?.hasMarkedText() != true
+    else {
       clearPreviews()
       return
     }
-
-    if let textView, textView.volatileRange != nil {
-      textView.clearReplacementPreviews()
-    } else if let textView, textView.hasMarkedText() {
-      showPreview(rules: rules)
-    } else {
-      applyNow(rules: rules)
-    }
+    applyNow(rules: rules)
   }
 
   func handleInput() {
@@ -45,25 +39,16 @@ final class ReplacementService {
 
   func refreshCandidates() {
     guard let textView else { return }
-    guard appState.inputPanel.isEditing,
-      textView.volatileRange == nil
+    guard appState.inputPanel.isEditing, !appState.settings.replacement.isAutoReplacementEnabled,
+      !textView.hasMarkedText(), textView.volatileRange == nil
     else {
       clearPreviews()
       return
     }
     let rules = appState.settings.replacement.replacementRules
-    if appState.settings.replacement.isAutoReplacementEnabled {
-      if textView.hasMarkedText() { showPreview(rules: rules) }
-      else { clearPreviews() }
-      return
-    }
     let text = textView.string
     let matches = findReplacementCandidates(rules, in: text)
-    if textView.hasMarkedText() {
-      textView.showReplacementPreviews(matches)
-    } else {
-      showCandidates(matches, in: text, rules: rules)
-    }
+    showCandidates(matches, in: text, rules: rules)
   }
 
   private func showCandidates(_ matches: [ReplacementMatch], in text: String, rules: [ReplacementRule]) {
@@ -179,19 +164,5 @@ final class ReplacementService {
     guard appState.settings.replacement.addReplacementRule(rule) else { return }
     appState.pendingReplacementPattern = nil
     handleInput()
-  }
-
-  private func showPreview(rules: [ReplacementRule]) {
-    let currentText = textView?.string ?? ""
-    guard !currentText.isEmpty else {
-      textView?.clearReplacementPreviews()
-      return
-    }
-    let matches = findReplacementMatches(rules, in: currentText)
-    if matches.isEmpty {
-      textView?.clearReplacementPreviews()
-    } else {
-      textView?.showReplacementPreviews(matches)
-    }
   }
 }

@@ -4,7 +4,7 @@
   "Koecho/KoechoApp.swift": 1,
   "Koecho/MenuBarContent.swift": 2,
   "Koecho/ReplacementRuleEditView.swift": 1,
-  "Koecho/VoiceInputTextView.swift": 10,
+  "Koecho/VoiceInputTextView.swift": 8,
   "KoechoTests/InputLevelMeterAccessibilityTests.swift": 1,
   "KoechoTests/InputPanelControllerConfirmTests.swift": 3,
   "KoechoTests/InputPanelControllerScriptTests.swift": 1,

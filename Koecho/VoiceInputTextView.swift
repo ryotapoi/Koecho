@@ -34,8 +34,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     return preview.isDeleted
   }
 
-  /// Subviews must not be added during IME composition — doing so corrupts
-  /// the marked text state and causes duplicate text.
   private var previewMatches: [ReplacementMatch] = []
   private var previewRules: [ReplacementRule] = []
   private var navigatedCandidate: (text: String, rules: [ReplacementRule], match: ReplacementMatch)?
@@ -272,13 +270,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     isSuppressingCallbacks = true
     operation()
     isSuppressingCallbacks = wasSuppressingCallbacks
-  }
-
-  func showReplacementPreviews(_ matches: [ReplacementMatch]) {
-    resetCaretReplacementPreview()
-    previewMatches = matches
-    onReplaceCandidate = nil
-    needsDisplay = true
   }
 
   func showReplacementCandidates(

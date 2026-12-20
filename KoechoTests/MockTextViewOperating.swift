@@ -72,11 +72,6 @@ final class MockTextViewOperating: TextViewOperating {
     return position + insertFinalizedText(text, at: position).utf16.count
   }
 
-  var showReplacementPreviewsCalls: [[ReplacementMatch]] = []
-  func showReplacementPreviews(_ matches: [ReplacementMatch]) {
-    showReplacementPreviewsCalls.append(matches)
-  }
-
   var replacementCandidates: [ReplacementMatch] = []
   var replacementCandidateRules: [ReplacementRule] = []
   var onReplaceCandidate: (([ReplacementMatch]) -> Void)?

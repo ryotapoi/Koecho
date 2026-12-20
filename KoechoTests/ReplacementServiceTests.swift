@@ -161,30 +161,29 @@ import Testing
     #expect(appState.inputText == "hello")
   }
 
-  @Test func applyOrPreviewShowsPreviewWhenMarkedText() {
-    let (service, appState, mockTV, _) = makeService(inputText: "hello")
-    appState.settings.replacement.addReplacementRule(
-      ReplacementRule(pattern: "hello", replacement: "bye")
-    )
-    mockTV.markedText = true
+  @Test(arguments: [true, false], [true, false])
+  func markedTextRemovesReplacementCandidates(autoReplacement: Bool, refreshing: Bool) {
+    let (service, appState, view, _) = makeService(inputText: "漢字")
+    appState.settings.replacement.isAutoReplacementEnabled = false
+    appState.settings.replacement.replacementRules = [ReplacementRule(pattern: "漢字", replacement: "かんじ")]
+    service.refreshCandidates()
+    #expect(view.replacementCandidates.count == 1)
+    #expect(view.onReplaceCandidate != nil)
 
-    service.applyOrPreview()
+    appState.settings.replacement.isAutoReplacementEnabled = autoReplacement
+    view.markedText = true
+    view.string = "漢字漢字"
+    if refreshing {
+      service.refreshCandidates()
+    } else {
+      service.handleInput()
+    }
 
-    #expect(mockTV.showReplacementPreviewsCalls.count == 1)
-
-    mockTV.string = "goodbye"
-    service.applyOrPreview()
-
-    #expect(mockTV.clearReplacementPreviewsCallCount == 1)
-    #expect(mockTV.showReplacementPreviewsCalls.count == 1)
-    #expect(appState.inputText == "hello")
-
-    mockTV.string = ""
-    service.applyOrPreview()
-
-    #expect(mockTV.clearReplacementPreviewsCallCount == 2)
-    #expect(mockTV.showReplacementPreviewsCalls.count == 1)
-    #expect(appState.inputText == "hello")
+    #expect(view.replacementCandidates.isEmpty)
+    #expect(view.onReplaceCandidate == nil)
+    #expect(view.replaceTextSelectingCalls.isEmpty)
+    #expect(view.string == "漢字漢字")
+    #expect(appState.inputText == "漢字")
   }
 
   @Test func replacementCoordinatesFeedRealTextViewAndFollowingVoice() {
@@ -269,24 +268,6 @@ import Testing
     #expect(appState.inputText == "abcz")
     #expect(coordinator.voiceInsertionPoint == 3)
     #expect(textView.selectedRange() == NSRange(location: 3, length: 0))
-  }
-
-  @Test func markedChainPreviewUsesFinalContentWithoutEditingText() {
-    let (service, appState, textView, coordinator) = makeService(inputText: "a b")
-    appState.settings.replacement.addReplacementRule(ReplacementRule(pattern: "a", replacement: "long"))
-    appState.settings.replacement.addReplacementRule(ReplacementRule(pattern: "long", replacement: "x"))
-    coordinator.handleCursorMoved(1)
-    textView.markedText = true
-
-    service.applyOrPreview()
-
-    #expect(textView.showReplacementPreviewsCalls.last == [
-      ReplacementMatch(range: UTF16Range(location: 0, length: 1), replacement: "x")
-    ])
-    #expect(textView.string == "a b")
-    #expect(appState.inputText == "a b")
-    #expect(coordinator.voiceInsertionPoint == 1)
-    #expect(textView.replaceTextSelectingCalls.isEmpty)
   }
 
   @Test func addingRuleFromPanelKeepsDraftOpenWhileSavedRulesAreProtected() {
@@ -435,7 +416,7 @@ import Testing
     view.markedText = true
     action?([match])
     #expect(state.inputText == "a")
-    #expect(view.showReplacementPreviewsCalls.last == [match])
+    #expect(view.replacementCandidates.isEmpty)
     view.markedText = false
     view.volatileRange = NSRange(location: 0, length: 1)
     action?([match])
@@ -469,18 +450,16 @@ import Testing
     #expect(state.inputText == "long")
   }
 
-  @Test func volatileStartClearsMarkedPreviewAndFinalRestoresManualCandidates() {
+  @Test func volatileStartClearsManualCandidatesAndFinalRestoresThem() {
     let (service, state, view, coordinator) = makeService(inputText: "a")
     state.settings.replacement.isAutoReplacementEnabled = false
     state.settings.replacement.addReplacementRule(ReplacementRule(pattern: "a", replacement: "long"))
     coordinator.textView = view
     coordinator.onReplacementInput = { service.handleInput() }
-    view.markedText = true
     service.handleInput()
-    #expect(view.showReplacementPreviewsCalls.last?.count == 1)
+    #expect(view.replacementCandidates.count == 1)
     coordinator.voiceInput(didUpdateVolatile: "voice")
-    #expect(view.clearReplacementPreviewsCallCount > 0)
-    view.markedText = false
+    #expect(view.replacementCandidates.isEmpty)
     coordinator.voiceInput(didFinalize: "voice")
     #expect(view.replacementCandidates.count == 1)
     #expect(state.inputText == "voicea")

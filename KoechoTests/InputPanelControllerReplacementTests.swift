@@ -436,16 +436,36 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "hello!")
   }
 
-  @Test func typedCandidateRemainsAvailableWithAutoReplacementOff() throws {
+  enum CandidateInput: CaseIterable {
+    case typing, compositionInsert, compositionUnmark
+  }
+
+  @Test(arguments: CandidateInput.allCases)
+  func committedTextOffersManualReplacementCandidate(input: CandidateInput) throws {
     let ctx = makeController()
     ctx.appState.settings.replacement.isAutoReplacementEnabled = false
     ctx.appState.settings.replacement.replacementRules = [
       ReplacementRule(pattern: "hello", replacement: "bye")
     ]
     let view = try makeReplacementEditor(in: ctx)
-    view.insertText("hell", replacementRange: NSRange(location: 0, length: 0))
-    view.insertText("o", replacementRange: NSRange(location: 4, length: 0))
+    switch input {
+    case .typing:
+      view.insertText("hell", replacementRange: NSRange(location: 0, length: 0))
+      view.insertText("o", replacementRange: NSRange(location: 4, length: 0))
+    case .compositionInsert, .compositionUnmark:
+      let marked = input == .compositionInsert ? "hell" : "hello"
+      view.setMarkedText(
+        marked, selectedRange: NSRange(location: marked.utf16.count, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
+      try #require(view.hasMarkedText())
+      if input == .compositionInsert {
+        view.insertText("hello", replacementRange: NSRange(location: NSNotFound, length: 0))
+      } else {
+        view.unmarkText()
+      }
+    }
 
+    #expect(!view.hasMarkedText())
     #expect(view.string == "hello")
     #expect(ctx.appState.inputText == "hello")
 
