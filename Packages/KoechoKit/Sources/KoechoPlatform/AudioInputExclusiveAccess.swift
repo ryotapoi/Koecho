@@ -39,7 +39,6 @@ public final class AudioInputExclusiveAccess {
     }
   }
 
-  /// Register the active capture separately from the pending monitoring request.
   func markAsActive(id: AsyncOperationToken, onAcquire handler: @escaping () -> Void) {
     activeMonitor = (id, handler)
   }

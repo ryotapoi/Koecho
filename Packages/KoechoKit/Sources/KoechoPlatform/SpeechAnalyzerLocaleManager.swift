@@ -212,9 +212,6 @@ public final class SpeechAnalyzerLocaleManager {
     return .released
   }
 
-  /// Canonical stale-selection correction: returns a replacement identifier
-  /// when `currentSelection` matches no item (normalized match wins, then
-  /// ja-JP, then the first item), or nil when the selection is already valid.
   public func correctSelection(currentSelection: String, items: [LocaleItem]) -> String? {
     guard !items.isEmpty else { return nil }
     let allIdentifiers = Set(items.map(\.identifier))
@@ -230,7 +227,6 @@ public final class SpeechAnalyzerLocaleManager {
     return items[0].identifier
   }
 
-  /// Advances in menu order, correcting a stale selection before cycling.
   public func nextSelection(currentSelection: String, items: [LocaleItem]) -> String? {
     guard !items.isEmpty else { return nil }
     let key = SpeechLocale.normalizationKey(currentSelection)

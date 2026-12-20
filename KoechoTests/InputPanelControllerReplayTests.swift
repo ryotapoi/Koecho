@@ -6,8 +6,6 @@ import Testing
 
 @testable import Koecho
 
-// Integration tests against the real VoiceInputTextView cover selection,
-// volatile finalization, and cursor movement through the panel wiring.
 
 private enum VoiceRecoveryAction: CaseIterable, Sendable {
   case key, cursor, voiceToggle

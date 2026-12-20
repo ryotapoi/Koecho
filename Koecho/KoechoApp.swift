@@ -123,12 +123,11 @@ struct KoechoApp: App {
     }
     let identifier = bundleIdentifier()
     let support = applicationSupportURL()
-    // The historical name identifies migration eligibility, not the runtime identity.
-    let legacyName = "com.ryotapoi.koecho"
+    let legacyMigrationDirectoryName = "com.ryotapoi.koecho"
     return HistoryStore(
       directoryURL: support.appendingPathComponent(identifier),
-      legacyDirectoryURL: identifier.lowercased() == legacyName
-        ? support.appendingPathComponent(legacyName) : nil
+      legacyDirectoryURL: identifier.lowercased() == legacyMigrationDirectoryName
+        ? support.appendingPathComponent(legacyMigrationDirectoryName) : nil
     )
   }
 

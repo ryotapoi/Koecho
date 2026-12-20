@@ -52,7 +52,6 @@ struct ReplacementRuleEditView: View {
   private var plainPatternSection: some View {
     Section {
       // Removing an empty row in onChange can discard uncommitted Japanese input.
-      // Keep row removal explicit while a TextField is being edited.
       ForEach($rule.patterns) { $pattern in
         HStack {
           TextField(

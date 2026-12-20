@@ -55,7 +55,6 @@ struct AppStartupSettingsTests {
     #expect(normal.entries.map(\.text) == ["legacy"])
     let normalFile = support.appendingPathComponent("com.ryotapoi.Koecho/history.json")
     let normalData = try Data(contentsOf: normalFile)
-    // Keep a legacy fixture even when the migration moved the original file.
     if !FileManager.default.fileExists(atPath: legacy.appendingPathComponent("history.json").path) {
       HistoryStore(directoryURL: legacy).add(text: "old fixture", settings: settings)
     }
@@ -128,7 +127,6 @@ struct AppStartupSettingsTests {
       return normal
     }
 
-    // Use the same default test detection and construction as the App's @State.
     let state = KoechoApp.makeInitialAppState(
       normalDefaults: normalDefaults(), testingSuiteName: hostedName
     )

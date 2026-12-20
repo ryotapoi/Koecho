@@ -7,7 +7,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 
 規則は [入力パネルのモデル](../../../specs/input-panel/InputPanel.tla)、[編集中の音声モデル](../../../specs/input-panel/VoiceLocalFinalization.tla)、[クリップボードのモデル](../../../specs/input-panel/Pasteboard.tla) にある。過去の照合は [書き直し前の照合で確認した不一致](#書き直し前の照合で確認した不一致) を参照する。
 
-[ADR 0040](../../../decisions/0040-input-panel-transitions.md) はモデルと実装の対応の保ち方を定める。モデルの動作から Swift の入口と遷移イベントを引くには [対応表](../../../specs/input-panel/links.tsv) を使う。イベントは状態型の `transition` に渡す `Action` の case を `状態型.case` で示す。`-` はその欄に対応がない動作を示す。
+モデルの動作から Swift の入口と遷移イベントを引くには [対応表](../../../specs/input-panel/links.tsv) を使う。イベントは状態型の `transition` に渡す `Action` の case を `状態型.case` で示す。`-` はその欄に対応がない動作を示す。
 
 ## 守る規則
 
@@ -37,7 +37,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 
 ### 本文編集中の音声
 
-ローカル確定は、キー入力やカーソル移動で、表示中の未確定音声を本文に取り込むことを指す。本文を集めてパネルを確定する操作は上の規則①を参照する。ローカル確定した音声を削除しても、取り込んだ時点の認識器から届く確定結果は後続区間も含めて捨てる。パネル確定、Voice オフ、言語切替の停止待ちにも同じ規則を適用する。[ADR 0039](../../../decisions/0039-discard-results-from-captured-recognizer.md)
+ローカル確定は、キー入力やカーソル移動で、表示中の未確定音声を本文に取り込むことを指す。本文を集めてパネルを確定する操作は上の規則①を参照する。ローカル確定した音声を削除しても、取り込んだ時点の認識器から届く確定結果は後続区間も含めて捨てる。パネル確定、Voice オフ、言語切替の停止待ちにも同じ規則を適用する。認識結果を捨てる入口と遷移は、[対応表](../../../specs/input-panel/links.tsv) の `VoiceLocalFinalization` からたどる。
 
 | 規則 | 破れたときの害 | 検査名 |
 | --- | --- | --- |

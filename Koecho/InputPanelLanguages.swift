@@ -40,7 +40,6 @@ final class InputPanelLanguages {
 
   static func displayCode(for identifier: String) -> String {
     let code = identifier.replacingOccurrences(of: "_", with: "-")
-    // Cantonese is the only supported code longer than five characters.
     return code == "yue-CN" ? "yueCN" : code
   }
 }

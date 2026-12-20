@@ -68,7 +68,6 @@ public final class AppState {
   }
 
   public func retainLastContent(_ text: String) {
-    // Closing an empty panel must not discard the previous recoverable content.
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
     lastContent = text
   }

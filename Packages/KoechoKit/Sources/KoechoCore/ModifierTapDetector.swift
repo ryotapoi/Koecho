@@ -18,8 +18,8 @@ public struct ModifierTapDetector: Sendable {
   public var maxHoldDuration: TimeInterval = 0.4
   public var doubleTapInterval: TimeInterval = 0.3
 
-  // kVK_Function = 63
-  public var targetKeyCode: UInt16 = 63
+  private static let fnKeyCode: UInt16 = 63
+  public var targetKeyCode: UInt16 = Self.fnKeyCode
 
   public init() {}
 
@@ -41,7 +41,6 @@ public struct ModifierTapDetector: Sendable {
 
     case .waitingForRelease(let pressTime):
       if targetFlagIsSet {
-        // Duplicate press (e.g. global + local monitor both fire) — ignore
         return .none
       }
       let elapsed = now - pressTime
@@ -55,7 +54,6 @@ public struct ModifierTapDetector: Sendable {
 
     case .waitingForSecondTap(let firstTapTime):
       if !targetFlagIsSet {
-        // Delayed release from global/local monitor overlap — ignore
         return .none
       }
       if now - firstTapTime <= doubleTapInterval {
@@ -67,7 +65,6 @@ public struct ModifierTapDetector: Sendable {
 
     case .waitingForSecondRelease(let pressTime):
       if targetFlagIsSet {
-        // Duplicate press (global + local) — ignore
         return .none
       }
       let elapsed = now - pressTime
@@ -81,7 +78,6 @@ public struct ModifierTapDetector: Sendable {
     }
   }
 
-  /// If still waiting for second tap, returns `.singleTap`.
   public mutating func expireDoubleTapWindow() -> TapResult {
     if case .waitingForSecondTap = state {
       state = .idle
@@ -90,7 +86,6 @@ public struct ModifierTapDetector: Sendable {
     return .none
   }
 
-  /// Handle a keyDown event. Any key press cancels pending tap detection.
   public mutating func handleKeyDown() {
     state = .idle
   }

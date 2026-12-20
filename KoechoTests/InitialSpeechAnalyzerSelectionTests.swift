@@ -79,7 +79,6 @@ struct InitialSpeechAnalyzerSelectionTests {
     if cancel {
       task.cancel()
     } else {
-      // This writes through the same Binding and persistence path as the Picker.
       selection.wrappedValue = "ja-JP"
     }
     let expected = cancel ? "en_US" : "ja-JP"

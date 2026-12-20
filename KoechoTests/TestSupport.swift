@@ -5,8 +5,6 @@ import KoechoPlatform
 
 @testable import Koecho
 
-/// Creates an AppState backed by an isolated UserDefaults suite so tests
-/// never read or write the real app preferences.
 @MainActor
 func makeTestAppState() -> AppState {
   let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
@@ -24,7 +22,6 @@ func makeTestVoiceCoordinator(
   )
 }
 
-/// Callers are responsible for removing the file if they care about cleanup.
 func makeScript(_ content: String) throws -> String {
   let dir = FileManager.default.temporaryDirectory
   let path = dir.appendingPathComponent("koecho-test-\(UUID().uuidString).sh").path

@@ -83,7 +83,7 @@ final class ShortcutKeyRecorderView: NSView {
     recordButton.action = #selector(startRecording)
 
     clearButton.bezelStyle = .inline
-    clearButton.title = "\u{00D7}"  // ×
+    clearButton.title = "\u{00D7}"
     clearButton.font = .systemFont(ofSize: 11)
     clearButton.isBordered = false
     clearButton.target = self
@@ -212,7 +212,6 @@ final class ShortcutKeyRecorderView: NSView {
   private final class RecordButton: ShortcutButton {
     weak var recorder: ShortcutKeyRecorderView?
 
-    // Capture combinations before other controls handle their key equivalents.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
       if recorder?.handleKeyEvent(event) == true { return true }
       return super.performKeyEquivalent(with: event)

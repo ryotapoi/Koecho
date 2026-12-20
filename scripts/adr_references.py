@@ -10,11 +10,6 @@ from surfaces import compare_golden
 REFERENCE_ROOTS = ('Koecho/', 'Packages/', 'KoechoTests/', 'KoechoUITests/', 'scripts/',
                    'specs/', 'docs/', 'AGENTS.md', '.agents/', '.claude/')
 GOLDEN = Path('scripts/testdata/adr-files.golden')
-RETIRED = frozenset({
-    '0001', '0003', '0004', '0005', '0009', '0010', '0011', '0012', '0013', '0016',
-    '0017', '0018', '0019', '0020', '0021', '0023', '0024', '0025', '0029', '0032',
-    '0035', '0036', '0038',
-})
 REFERENCE = re.compile(r'(?<![A-Za-z0-9_])(?:ADR[^\S\r\n]+|decisions/)(0[0-9]{3})(?![0-9])')
 
 
@@ -22,7 +17,7 @@ def reference_files(root):
     paths = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard',
          '--', *REFERENCE_ROOTS], cwd=root)
-    return sorted({os.fsdecode(path) for path in paths.split(b'\0') if path})
+    return sorted({os.fsdecode(path) for path in paths.split(b'\0') if path} - {GOLDEN.as_posix()})
 
 
 def reference_problems(root, paths):
@@ -36,9 +31,8 @@ def reference_problems(root, paths):
             continue
         for number, line in enumerate(content.decode('utf-8', errors='replace').splitlines(), 1):
             for match in REFERENCE.finditer(line):
-                if match[1] in RETIRED:
-                    problems.append({'location': f'{name}:{number}',
-                                     'reference': match[0], 'fix': 'Remove the retired ADR reference.'})
+                problems.append({'location': f'{name}:{number}',
+                                 'reference': match[0], 'fix': 'Remove the numbered ADR reference.'})
     return problems
 
 

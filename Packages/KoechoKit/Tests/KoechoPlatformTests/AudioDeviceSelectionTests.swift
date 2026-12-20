@@ -43,7 +43,6 @@ struct AudioDeviceSelectionTests {
     #expect(targetChanged)
     #expect(state.target?.explicitDeviceID == 42)
 
-    // A connected explicit selection is unaffected by unrelated/default changes.
     targetChanged = state.refresh(resolvedID: 42, systemDefaultID: 9)
     #expect(!targetChanged)
     #expect(state.target?.deviceID == 42)

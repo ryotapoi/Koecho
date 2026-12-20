@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check the input panel specification, reachability witnesses, and deliberate faults."""
 
 import argparse
 from collections import Counter
@@ -31,7 +30,6 @@ ManualCapturesInput ManualStartsAfterStop ManualFailureKeepsInput
 DestinationChosenAtConfirm PinFollowsFirstActivation NoTargetPreservesBody
 """.split()
 
-# (fault, violated rule). Each run checks only the named rule.
 FAULTS = (
     ("lose-speech", "SpeechPreserved"),
     ("skip-switch-stop", "SpeechPreserved"),
@@ -91,7 +89,6 @@ FAULTS = (
     ("open-after-failure", "RetryRestoresBeforeScript"),
 )
 
-# (predicate that must be reached, minimum bounds for the witness).
 WITNESSES = (
     ("LateSpeechDuringStop", 1, 1),
     ("SwitchOverlapsConfirm", 1, 1),
@@ -260,10 +257,8 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
             "action": rf"^Action property {rule} is violated\.",
             "temporal": r"^Temporal propert(y|ies).*violated",
         }[kind]
-        # Each counterexample case checks one property. A parse error, crash, or
-        # unrelated failure is never a successful mutation or reachability run.
-        exit_code = 12 if kind == "invariant" else 13
-        ok = run.returncode == exit_code and len(errors) == 1 and re.search(pattern, errors[0])
+        expected_violation_exit_code = 12 if kind == "invariant" else 13
+        ok = run.returncode == expected_violation_exit_code and len(errors) == 1 and re.search(pattern, errors[0])
         result = "REACHED" if witness else f"DETECTED {rule}"
     if not ok or warnings:
         raise SystemExit(f"{label}: unexpected result ({run.returncode})\n{log[-7000:]}")
@@ -342,7 +337,8 @@ def run_suite(work, jar):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Check the input panel specification, reachability witnesses, and deliberate faults.")
     parser.add_argument("--logs", type=Path, help="keep configurations and TLC output in a new directory")
     args = parser.parse_args()
     jar = verified_jar()

@@ -76,21 +76,20 @@ nonisolated struct ScriptRunnerTests {
 
   @Test(arguments: ["success", "nonzero", "empty"])
   func earlyStdinClosurePreservesExitResult(resultKind: String) async throws {
-    // Exceed pipe capacity so closure interrupts an active write, not just an empty send.
-    let input = String(repeating: "日本語🗣", count: 100000)
+    let inputBeyondPipeCapacity = String(repeating: "日本語🗣", count: 100000)
     let command = "exec 0<&-; \(resultKind == "empty" ? ":" : "printf done"); printf diagnostic >&2; exit \(resultKind == "nonzero" ? 2 : 0)"
     let runner = ScriptRunner()
     switch resultKind {
     case "success":
-      let result = try await runner.run(command: .init(configuredText: command), input: input)
+      let result = try await runner.run(command: .init(configuredText: command), input: inputBeyondPipeCapacity)
       #expect(result == ScriptRunnerResult(output: "done", stderr: "diagnostic"))
     case "nonzero":
       await #expect(throws: ScriptRunnerError.nonZeroExit(code: 2, stderr: "diagnostic")) {
-        try await runner.run(command: .init(configuredText: command), input: input)
+        try await runner.run(command: .init(configuredText: command), input: inputBeyondPipeCapacity)
       }
     default:
       await #expect(throws: ScriptRunnerError.emptyOutput) {
-        try await runner.run(command: .init(configuredText: command), input: input)
+        try await runner.run(command: .init(configuredText: command), input: inputBeyondPipeCapacity)
       }
     }
   }

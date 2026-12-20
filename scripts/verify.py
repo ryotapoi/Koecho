@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Run Koecho's CLI gates with bounded execution and retained evidence."""
 import argparse
 from contextlib import suppress
 import ctypes
@@ -77,7 +76,6 @@ def load_host_record(path, run_id=None, owned_path=None):
 
 
 def recorded_hosts(directory, run_id, current):
-    """Identify detached hosts by this run's launch records, never by a shared cache path."""
     owned = {}
     for path in directory.glob('*.json') if directory else []:
         try:
@@ -86,13 +84,11 @@ def recorded_hosts(directory, run_id, current):
             if process and all(process[key] == record[key] for key in ('started', 'command')):
                 owned[record['pid']] = process
         except (OSError, ValueError, KeyError, TypeError):
-            # Invalid or incomplete records are reported by defaults recovery after exit.
             continue
     return owned
 
 
 def cleanup_hosted_defaults(records, run_id=None, owned_path=None):
-    """Recover exact launch records only, after the recorded host has stopped."""
     outcomes = []
     for path in records:
         outcome = {'record': str(path), 'success': False}
@@ -100,7 +96,6 @@ def cleanup_hosted_defaults(records, run_id=None, owned_path=None):
             record = load_host_record(path, run_id, owned_path)
             suite = record['suiteName']
             outcome['suite'] = suite
-            # Refuse even a reused PID; recovery never stops processes itself.
             if record['pid'] in processes():
                 raise RuntimeError('Recorded host PID is still present; stop and verify it first')
             def read_domain():
@@ -137,7 +132,6 @@ def cleanup_hosted_defaults(records, run_id=None, owned_path=None):
 
 def run_logged(command, evidence, timeout=600, owned_path=None, environment=None,
                hosted_records=None, run_id=None):
-    """Identify residue by process group, launch records, or an exclusive output path."""
     before = processes()
     if owned_path and any(str(owned_path) in p['command'] for p in before.values()):
         raise RuntimeError('Output path is in use; do not touch another run')
@@ -342,11 +336,10 @@ def app_stringsdata(build_command, timeout):
             break
     else:
         raise RuntimeError('No build settings for the Koecho target')
-    sources = {path.stem for path in (ROOT / 'Koecho').rglob('*.swift')}
-    # Objects of deleted sources outlive them and would keep their strings from turning stale.
+    live_source_stems = {path.stem for path in (ROOT / 'Koecho').rglob('*.swift')}
     return sorted(path for architecture in architectures
                   for path in (objects / architecture).glob('*.stringsdata')
-                  if path.stem in sources or path.stem.startswith(('Generated', 'Extracted')))
+                  if path.stem in live_source_stems or path.stem.startswith(('Generated', 'Extracted')))
 
 
 def xcode_json(value, indent=''):
@@ -387,10 +380,6 @@ def catalog_problems(before, after):
 
 
 def check_catalog(build_command, timeout):
-    """Rewrite the catalog as an Xcode build would, then require it unchanged, translated and free of stale keys.
-
-    Xcode rewrites the file only when its content changes, so formatting alone is not a problem.
-    """
     files = app_stringsdata(build_command, timeout)
     if not files:
         raise RuntimeError('No stringsdata for the Koecho target; build first')
@@ -585,7 +574,6 @@ def check_comment_budget(evidence, compilation, timeout, *, update=False):
 
 
 def check(run, timeout):
-    """Run every automatic gate so a change never depends on choosing the right subset."""
     evidence = ROOT / '.tmp/verification/cli' / run
     evidence.mkdir(parents=True, exist_ok=False)
     steps = []

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Own only the fixed Koecho verification process."""
 import argparse
 from contextlib import suppress
 import hashlib

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Observe or open windows in the owned, signed verification app."""
 import argparse
 import json
 from pathlib import Path
@@ -22,7 +21,8 @@ def build_tool():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Observe or open windows in the owned, signed verification app.")
     parser.add_argument('--run', required=True)
     actions = parser.add_subparsers(dest='action', required=True)
     actions.add_parser('state')

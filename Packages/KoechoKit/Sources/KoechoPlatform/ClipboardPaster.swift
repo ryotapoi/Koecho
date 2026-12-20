@@ -185,8 +185,6 @@ public final class ClipboardPaster: Pasting {
     logger.debug(
       "Requested activation of target app: \(target.localizedName ?? "unknown", privacy: .public)")
 
-    // CancellationError here is safe: clipboard is set but paste won't fire,
-    // and the caller's catch block will call restoreClipboard().
     try await waitAfterActivation()
 
     guard pendingRestore === restore else { throw CancellationError() }

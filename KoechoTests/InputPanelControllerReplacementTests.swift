@@ -165,7 +165,6 @@ extension InputPanelControllerTests {
     view.replaceText(text, selecting: NSRange(location: 0, length: 0))
     #expect(panel.onShortcutKey?(next) == true)
     #expect(view.selectedRange() == NSRange(location: 1, length: 0))
-    // An ordinary placement at the same offset belongs to the candidate on the left.
     view.setSelectedRange(NSRange(location: 1, length: 0))
     #expect(panel.onShortcutKey?(replace) == true)
     #expect(ctx.appState.inputText == "A乙 丙")

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Build, launch and observe the owned Koecho verification app."""
 import argparse
 import json
 from pathlib import Path

@@ -1,7 +1,5 @@
 import Foundation
 
-/// Locale-key utilities for SpeechAnalyzer asset matching.
-///
 /// SpeechAnalyzer APIs report locales in differing identifier string forms
 /// (`-` vs `_`, with or without script), so comparisons go through a
 /// normalized `languageCode-script-region` key instead of raw identifiers.

@@ -366,7 +366,6 @@ struct ClipboardPasterTests {
     }
     let copyCount = pasteboard.changeCount
     if immediate { paster.restoreClipboard() }
-    // Observe past the restore deadline, including a cancelled immediate-restore task.
     try await Task.sleep(for: .milliseconds(300))
     #expect(pasteboard.string(forType: .string) == "new copy")
     #expect(pasteboard.changeCount == copyCount)

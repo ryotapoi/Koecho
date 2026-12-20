@@ -1,15 +1,7 @@
-/// Session-scoped cache of locales whose SpeechAnalyzer model has been
-/// verified as installed. Keys are `SpeechLocale.normalizationKey` values.
-///
-/// The shared instance is used because both `SpeechAnalyzerEngine` and the
-/// throwaway `SpeechAnalyzerLocaleManager` instances consult it. The cache
-/// avoids repeated model checks after `assetInstallationRequest` has verified
-/// the locale, because released models can still appear in `installedLocales`
-/// while requiring a fresh reservation/download before use.
-/// macOS 26 observations also showed that reboot or disk pressure can remove model files;
-/// a verification from a previous app session must not be persisted as availability.
 @MainActor
 final class SpeechModelVerificationCache {
+  // Released models can still appear in installedLocales until re-reserved or downloaded.
+  // Reboot or disk pressure can remove model files, so never persist this verification.
   static let shared = SpeechModelVerificationCache()
 
   private var verifiedLocaleKeys: Set<String> = []

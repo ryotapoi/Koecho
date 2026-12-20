@@ -47,7 +47,6 @@ public struct ReplacementRule: Identifiable, Equatable, Sendable {
     )
   }
 
-  /// First pattern, used by regex mode which always operates on a single pattern.
   public var pattern: String {
     get { patterns.first?.text ?? "" }
     set {
@@ -126,7 +125,7 @@ extension ReplacementRule: Codable {
 
 public struct ReplacementMatch: Equatable {
   private let replacementUTF16Range: NSRange
-  public let replacement: String  // Replacement content for a candidate or final preview region
+  public let replacement: String
 
   public var range: UTF16Range {
     UTF16Range(utf16NSRange: nsRange())

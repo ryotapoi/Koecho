@@ -15,7 +15,6 @@ struct AudioInputLevelMonitorTests {
     monitor.start(deviceID: 11)
     let oldID = access.acquire()
     let newID = access.acquire()
-    // A device change while recognition owns input must update the pending request.
     monitor.start(deviceID: 22)
     let firstID = newRecognitionEndsFirst ? newID : oldID
     let lastID = newRecognitionEndsFirst ? oldID : newID
@@ -62,7 +61,6 @@ struct AudioInputLevelMonitorTests {
     #expect(capture.deviceID == nil)
     access.release(recognitionID)
     #expect(capture.deviceID == 11)
-    // A duplicate release must not clear the active monitor or restart its capture.
     access.release(recognitionID)
     #expect(capture.deviceID == 11)
     monitor.stop()
@@ -76,7 +74,6 @@ struct AudioInputLevelMonitorTests {
       exclusiveAccess: access, audioInput: (capture.start, capture.stop))
     monitor.start(deviceID: 11)
     let recognitionID = access.acquire()
-    // Used by both Settings disappearance and Voice off.
     monitor.stop()
     access.release(recognitionID)
     #expect(capture.deviceID == nil)
@@ -98,7 +95,6 @@ struct AudioInputLevelMonitorTests {
     access.release(recognitionID)
     #expect(capture.deviceID == 22)
     recognitionID = access.acquire()
-    // AudioDeviceManager tears down the request when no target remains.
     monitor.stop()
     access.release(recognitionID)
     #expect(capture.deviceID == nil)

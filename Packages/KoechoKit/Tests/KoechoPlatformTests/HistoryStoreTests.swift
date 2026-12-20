@@ -66,7 +66,6 @@ struct HistoryStoreTests {
     #expect(HistoryStore(directoryURL: destination).entries.map(\.text) == ["legacy"])
     #expect(try Data(contentsOf: unrelated) == Data("keep".utf8))
     #expect(store.clear())
-    // A leftover old file must never override the authoritative destination.
     HistoryStore(directoryURL: legacy).add(text: "stale", settings: settings)
     let oldData = try Data(contentsOf: legacy.appendingPathComponent("history.json"))
     let reloaded = HistoryStore(directoryURL: destination, legacyDirectoryURL: legacy)
@@ -93,7 +92,7 @@ struct HistoryStoreTests {
     #expect(!HistoryStore(directoryURL: destination, legacyDirectoryURL: legacy).isUnavailable)
   }
 
-  @Test func migrationFailureProtectsLegacyAndDoesNotCreateEmptyDestination() throws {
+  @Test func failedMigrationProtectsLegacyUntilExplicitReset() throws {
     let root = makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     let legacy = root.appendingPathComponent("legacy")
@@ -111,8 +110,6 @@ struct HistoryStoreTests {
     #expect(!store.clear())
     #expect(!store.initializeUnavailableHistory())
     #expect(try Data(contentsOf: oldFile) == oldData)
-    // Removing the fixture obstruction allows the explicit reset; the old file
-    // then remains ignored on subsequent launches.
     try FileManager.default.removeItem(at: blocker)
     #expect(store.initializeUnavailableHistory())
     #expect(HistoryStore(directoryURL: destination, legacyDirectoryURL: legacy).entries.isEmpty)

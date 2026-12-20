@@ -51,7 +51,6 @@ public nonisolated final class ScriptRunner: Sendable {
     self.killDelay = killDelay
   }
 
-  /// Run a shell command, passing `input` via stdin and returning stdout.
   public func run(
     command: ShellCommand,
     input: String,
@@ -162,7 +161,7 @@ public nonisolated final class ScriptRunner: Sendable {
           }
           state.deliverCancellation()
 
-          // Schedule timeout only after process is running (pid is valid)
+          // Timeout must wait for launch because process-tree cleanup needs a valid PID.
           state.scheduleTimeout(after: timeout) {
             guard state.beginTimeout() else { return }
             interrupt()
@@ -205,8 +204,6 @@ public nonisolated final class ScriptRunner: Sendable {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
     process.arguments = ["-c", command.text]
-    // Avoid inheriting the app process cwd and private TCC-related variables.
-    // Inheriting __CF_* values has triggered microphone permission prompts in child processes.
     process.currentDirectoryURL = FileManager.default.temporaryDirectory
 
     var env: [String: String] = [:]
@@ -216,13 +213,13 @@ public nonisolated final class ScriptRunner: Sendable {
     env["KOECHO_SELECTION_START"] = context.selectionStart
     env["KOECHO_SELECTION_END"] = context.selectionEnd
     env["KOECHO_PROMPT"] = context.prompt
+    // Inheriting __CF_* values has triggered microphone permission prompts in child processes.
     process.environment = env
 
     return process
   }
 }
 
-/// Thread-safe mutable state shared between timeout and termination handlers.
 nonisolated private final class RunState: Sendable {
   private struct State {
     var didTimeout = false
@@ -438,8 +435,8 @@ nonisolated private final class PipeCollector: Sendable {
       let finished = self.state.withLock { state in
         guard !state.stopped && !state.finished else { return false }
         var buffer = [UInt8](repeating: 0, count: 4096)
-        // Limit each callback so shutdown can always acquire this lock.
-        for _ in 0..<64 {
+        let maxReadsBeforeReleasingLock = 64
+        for _ in 0..<maxReadsBeforeReleasingLock {
           let count = Darwin.read(self.pipe.fileHandleForReading.fileDescriptor, &buffer, buffer.count)
           if count > 0 {
             let retainedCount = min(count, self.byteLimit - state.data.count)

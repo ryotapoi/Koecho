@@ -45,7 +45,7 @@ struct MenuBarContent: View {
     Button("Settings...") {
       openWindow(id: "settings")
       Task { @MainActor in
-        await bringSettingsWindowToFront()
+        await bringSettingsWindowForwardAfterMenuDismisses()
       }
     }
 
@@ -68,8 +68,7 @@ struct MenuBarContent: View {
   /// LSUIElement apps can open Settings behind another app after the menu
   /// dismisses, so bump the level while activating the new window.
   @MainActor
-  private func bringSettingsWindowToFront() async {
-    // Let menu dismissal and window creation settle before looking up the window.
+  private func bringSettingsWindowForwardAfterMenuDismisses() async {
     try? await Task.sleep(for: .milliseconds(100))
     let settingsWindow = NSApplication.shared.windows
       .first { $0.identifier?.rawValue.contains("settings") == true }

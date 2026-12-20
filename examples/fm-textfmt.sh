@@ -7,9 +7,9 @@ script_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 rules_file="$script_dir/fm-textfmt-prompt.md"
 schema_file="$script_dir/fm-textfmt.schema.json"
 
-# Sentinel preserves trailing newlines while reading stdin.
-input="$(cat; printf '\036')"
-input="${input%$'\036'}"
+trailing_newline_sentinel=$'\036'
+input="$(cat; printf '%s' "$trailing_newline_sentinel")"
+input="${input%"$trailing_newline_sentinel"}"
 
 if [[ -z "$input" ]] || [[ -z "${input//[[:space:]]/}" ]]; then
   printf "%s" "$input"

@@ -12,7 +12,7 @@ enum SpeechAudioCaptureFormat {
   }
 }
 
-/// One converter belongs to one capture stream, including its resampling state.
+// Sharing a converter would carry resampling state into another capture stream.
 final class SpeechAudioConverter: Sendable {
   private let converter: AVAudioConverter?
   private let outputFormat: AVAudioFormat

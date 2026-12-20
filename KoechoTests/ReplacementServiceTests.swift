@@ -76,7 +76,7 @@ import Testing
 
   @Test func applyOrPreviewAdjustsVoiceInsertionPoint() {
     let (service, appState, _, coordinator) = makeService(inputText: "えーと天気")
-    coordinator.handleCursorMoved(5)  // after "えーと天気" = 5 UTF-16 units
+    coordinator.handleCursorMoved(5)
     appState.settings.replacement.addReplacementRule(
       ReplacementRule(pattern: "えーと", replacement: "")
     )

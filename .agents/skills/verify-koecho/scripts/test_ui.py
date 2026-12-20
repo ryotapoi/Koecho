@@ -1,4 +1,3 @@
-"""Check the verification CLI's ownership and command boundaries."""
 import contextlib
 import io
 from pathlib import Path

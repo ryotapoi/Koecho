@@ -8,8 +8,9 @@ struct ModifierTapDetectorTests {
 
   @Test func otherModifierKeyDoesNotFire() {
     var detector = ModifierTapDetector()
-    detector.targetKeyCode = 55  // Left Command
+    let leftCommandKeyCode: UInt16 = 55
     let rightCommandKeyCode: UInt16 = 54
+    detector.targetKeyCode = leftCommandKeyCode
 
     let press = detector.handleFlagsChanged(
       keyCode: rightCommandKeyCode, targetFlagIsSet: true, now: 1.0)
@@ -203,7 +204,6 @@ struct ModifierTapDetectorTests {
     _ = detector.handleFlagsChanged(keyCode: fnKeyCode, targetFlagIsSet: false, now: 1.1)
     #expect(detector.state == .waitingForSecondTap(firstTapTime: 1.1))
 
-    // Delayed release from first tap (global/local overlap)
     let result = detector.handleFlagsChanged(keyCode: fnKeyCode, targetFlagIsSet: false, now: 1.11)
     #expect(result == .none)
     #expect(detector.state == .waitingForSecondTap(firstTapTime: 1.1))

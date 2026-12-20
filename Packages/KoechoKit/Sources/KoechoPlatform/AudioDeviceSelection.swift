@@ -13,7 +13,6 @@ enum AudioDeviceSelection {
       isInputLevelEnabled = monitorInputLevel
     }
 
-    // Keep the request even when fallback or no device is currently available.
     mutating func refresh(resolvedID: AudioDeviceID?, systemDefaultID: AudioDeviceID?) -> Bool {
       guard isRequested else { return false }
       let newTarget = monitoringTarget(

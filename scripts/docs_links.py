@@ -1,4 +1,3 @@
-"""Validate relative Markdown links and heading fragments."""
 from collections import Counter
 import html
 import os

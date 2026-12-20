@@ -20,4 +20,4 @@ Koecho（こえこ / Ko-echo）は macOS 27.0 以降で使う軽量な音声入�
 - Mac App Store では配布しない。
 - 後方互換性の維持は原則として行わない。旧シンボルのリネーム保持・re-export・deprecated コメント・旧形式へのフォールバック分岐は、互換性が明示的に要求された場合に限る。
 
-実装全体にまたがる技術判断は [`decisions/`](../decisions/) の current な ADR、外部スクリプトとの契約は [script-interface.md](script-interface.md) を参照する。
+実装全体にまたがる制約はコード・テストと [機械で強制している規則](enforced-rules.md) を参照する。検査に置き換えられていない判断は [`decisions/`](../decisions/)、外部スクリプトとの契約は [script-interface.md](script-interface.md) にある。

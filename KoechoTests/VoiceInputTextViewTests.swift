@@ -27,7 +27,6 @@ struct VoiceInputTextViewTests {
     textView.textContainer?.widthTracksTextView = true
     scrollView.documentView = textView
 
-    // Keep a document tail beyond the inserted speech so scrolling to the document end fails.
     let prefix = "😀Start."
     let suffix = String(repeating: "\nExisting tail", count: 80)
     textView.string = prefix + suffix
@@ -475,7 +474,6 @@ struct VoiceInputTextViewTests {
     let manager = try #require(textView.layoutManager)
     let container = try #require(textView.textContainer)
     manager.ensureLayout(for: container)
-    // Derive the event from the live glyph geometry, without fixed text coordinates.
     let glyphRange = manager.glyphRange(forCharacterRange: candidates[1].range.nsRange, actualCharacterRange: nil)
     let rect = manager.boundingRect(forGlyphRange: glyphRange, in: container)
     let point = textView.convert(NSPoint(
@@ -496,7 +494,6 @@ struct VoiceInputTextViewTests {
       $0.title == String(localized: "Replace This Occurrence")
     } == false)
     textView.clearVolatileText()
-    // Clearing volatile alone cannot revive a cleared candidate callback.
     #expect(textView.menu(for: event)?.items.contains {
       $0.title == String(localized: "Replace This Occurrence")
     } == false)
@@ -590,7 +587,6 @@ struct VoiceInputTextViewTests {
     case 5:
       var changed = rules
       changed[0].matchesWholeWord = true
-      // The candidate array is deliberately unchanged: rules alone invalidate the interval.
       view.showReplacementCandidates(candidates, rules: changed) { _ in }
     case 6: view.showReplacementPreviews(candidates)
     case 7: view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
@@ -599,7 +595,6 @@ struct VoiceInputTextViewTests {
     case 9: window.makeFirstResponder(nil)
     case 10: view.isHidden = true
     case 11:
-      // The panel controller clears previews before ordering its window out.
       view.clearReplacementPreviews()
       window.orderOut(nil)
     default:
@@ -646,7 +641,6 @@ struct VoiceInputTextViewTests {
 }
 
 // Hosted tests suppress app activation; supply only the OS key-window signal.
-// The text view, first-responder transitions, snapshot selection and timers remain real.
 @MainActor
 private final class CaretPreviewWindow: NSWindow {
   var previewIsKey = true

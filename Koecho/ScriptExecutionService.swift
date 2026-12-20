@@ -135,12 +135,11 @@ final class ScriptExecutionService {
   private func executeBuiltin(_ script: Script) {
     guard let builtin = script.builtin else { return }
 
-    // Volatile text is real storage content. Keep it before deriving UTF-16 offsets.
     voiceCoordinator.finalizeVolatileForTextOperation()
-    let currentText = textView?.string ?? appState.inputText
+    let textIncludingFinalizedVoice = textView?.string ?? appState.inputText
     let currentSelection = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
     let result = BuiltinTextOperation.apply(
-      to: currentText,
+      to: textIncludingFinalizedVoice,
       selection: currentSelection,
       builtin: builtin
     )
@@ -152,7 +151,7 @@ final class ScriptExecutionService {
       to: result.selection.location + result.selection.length,
       in: result.text
     )
-    appState.offerScriptUndo(restoring: currentText)
+    appState.offerScriptUndo(restoring: textIncludingFinalizedVoice)
   }
 
   private func makeScriptContext(prompt: String) -> ScriptRunnerContext {

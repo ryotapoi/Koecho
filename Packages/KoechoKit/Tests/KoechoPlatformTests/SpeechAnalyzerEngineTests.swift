@@ -455,7 +455,6 @@ extension SpeechAnalyzerEngineTests {
         if failureStage == .configuration, configurations <= 3 { throw failure }
         if failureStage == .changedFormat { return .init(format: changedFormat, notice: nil) }
       }
-      // Manual rendering exercises the real tap/start lifecycle without microphone I/O.
       if !audio.isInManualRenderingMode {
         try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
         try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
@@ -545,7 +544,7 @@ extension SpeechAnalyzerEngineTests {
     await idleFailure()
     #expect(!delegate.notices.contains(.audioConversionFailure))
     await oldFailure()
-    engine.start() // A duplicate start does not reset the notification allowance.
+    engine.start()
     await oldFailure()
     #expect(delegate.notices.filter { $0 == .audioConversionFailure }.count == 1)
     #expect(await engine.restartTranscriber())
@@ -558,7 +557,7 @@ extension SpeechAnalyzerEngineTests {
     #expect(delegate.notices.filter { $0 == .audioConversionFailure }.count == 1)
     engine.start()
     await engine.startTask?.value
-    await oldFailure() // A queued callback cannot consume the next start's allowance.
+    await oldFailure()
     #expect(delegate.notices.filter { $0 == .audioConversionFailure }.count == 1)
     let newFailure = engine.makeAudioConversionFailureHandler()
     await newFailure()

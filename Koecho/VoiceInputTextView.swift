@@ -9,11 +9,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   var onCompositionEnded: (() -> Void)?
   var onAddReplacementRule: ((String) -> Void)?
   var onCursorMoved: ((Int, Bool) -> Void)?
-  /// Called when volatile text is finalized by keyboard input.
   var onVolatileFinalized: (() -> Void)?
 
-  /// Programmatic storage edits must not flow back through `onTextChanged`.
-  /// Keep this state private so every storage mutation uses the same guard.
   private var isSuppressingCallbacks = false
   private var selectionStartPosition: Int?
   private var markedTextEdit: MarkedTextEdit?
@@ -23,7 +20,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     case changed
   }
 
-  /// SpeechAnalyzer mode: range of volatile (unconfirmed) text in the text storage.
   private(set) var volatileRange: NSRange?
   private var finalizedVoicePreview: FinalizedVoicePreview?
 
@@ -62,7 +58,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     self.isEditable = isEditable
   }
 
-  /// Commits an active IME composition before an operation that may discard it.
   func commitMarkedTextIfNeeded() {
     guard hasMarkedText() else { return }
     suppressCallbacks {
@@ -85,7 +80,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     onDisplayTextChanged?()
   }
 
-  /// Replace the document and its selected result as one suppressed UI update.
   func replaceText(_ text: String, selecting range: NSRange, applying edits: EditorReplacement?) {
     clearReplacementPreviews()
     suppressCallbacks {
@@ -142,7 +136,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     panel.makeFirstResponder(self)
   }
 
-  /// Set volatile text at the given insertion point (UTF-16 offset).
   func setVolatileText(_ text: String, at insertionPoint: Int) {
     clearVolatileText()
     let storage = textStorage!
@@ -201,9 +194,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
     suppressCallbacks {
       storage.beginEditing()
-      // Re-apply typingAttributes to restore normal text appearance.
-      // Simply removing foregroundColor can leave text with no explicit color,
-      // which may render incorrectly in dark mode.
+      // Restore typing attributes so finalized text retains an explicit color in dark mode.
       storage.setAttributes(typingAttributes, range: range)
       storage.endEditing()
       layoutManager?.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
@@ -254,7 +245,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   private func applyVolatileStyling(_ range: NSRange) {
-    // Underlines identify replacement candidates; voice previews use color and background.
     guard let layoutManager else { return }
     layoutManager.addTemporaryAttribute(
       .foregroundColor,
@@ -325,7 +315,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     let caret = UTF16Range(location: candidate.range.location, length: 0).nsRange
     setSelectedRange(caret)
     scrollRangeToVisible(caret)
-    // AppKit's normal selection handling clears the previous explicit target.
     navigatedCandidate = (string, rules, candidate)
     refreshCaretReplacementPreview()
   }
@@ -511,8 +500,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
         actualCharacterRange: nil
       )
 
-      // Enumerate line fragments to draw underlines per visual line,
-      // avoiding a single line spanning the full width across line breaks.
       layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) {
         _, _, _, effectiveRange, _ in
         let clippedRange = NSIntersectionRange(glyphRange, effectiveRange)
@@ -618,24 +605,21 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
   override func menu(for event: NSEvent) -> NSMenu? {
     // AppKit may select the clicked word while building its standard menu.
-    // Interpret the user's existing selection before that side effect.
-    let selection = UTF16Range(utf16NSRange: selectedRange())
+    let selectionBeforeMenu = UTF16Range(utf16NSRange: selectedRange())
     let menu = super.menu(for: event) ?? NSMenu()
     var appItems: [NSMenuItem] = []
     if isEditable, !hasMarkedText(), volatileRange == nil,
       let onReplaceCandidate, let character = replacementCharacter(at: convert(event.locationInWindow, from: nil))
     {
-      let usesSelection = selection.contains(character)
+      let usesSelection = selectionBeforeMenu.contains(character)
       let targets = usesSelection
-        ? replacementTargets(previewMatches, selection: selection)
+        ? replacementTargets(previewMatches, selection: selectionBeforeMenu)
         : previewMatches.filter { $0.range.contains(character) }.prefix(1).map { $0 }
       if !targets.isEmpty {
         let item = NSMenuItem(
           title: usesSelection ? String(localized: "Replace Selection") : String(localized: "Replace This Occurrence"),
           action: #selector(replaceOccurrenceFromMenu(_:)), keyEquivalent: "")
         item.target = self
-        // Capture this menu's candidate and callback, rather than a subsequently
-        // refreshed list. The service validates its document and rules snapshot.
         item.representedObject = ReplacementMenuAction { onReplaceCandidate(targets) }
         appItems.append(item)
       }
@@ -690,7 +674,6 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 }
 
-/// Owns the stop interval and its snapshot; cancellation also invalidates callbacks already queued.
 @MainActor
 final class CaretReplacementPreview {
   struct Snapshot: Equatable {

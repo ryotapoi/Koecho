@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import CoreGraphics
 import KoechoCore
 import os
@@ -22,9 +23,9 @@ public nonisolated struct LiveCGEventClient: CGEventClient {
       throw ClipboardPasterError.failedToCreateCGEvent
     }
 
-    // Key code 9 = V
-    guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
-      let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false)
+    let vKeyCode = CGKeyCode(kVK_ANSI_V)
+    guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
+      let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false)
     else {
       logger.error("Failed to create CGEvent for Cmd+V")
       throw ClipboardPasterError.failedToCreateCGEvent

@@ -1,4 +1,3 @@
-"""Regression tests for verification process ownership and cleanup."""
 import contextlib
 import importlib.util
 import io

@@ -197,7 +197,6 @@ import Testing
     }
     var isFirstStop = true
     oldEngine.onStop = {
-      // SpeechAnalyzerEngine returns immediately when stop is already in progress.
       guard isFirstStop else { return }
       isFirstStop = false
       stopStarted.continuation.yield(())
@@ -381,7 +380,6 @@ import Testing
     mockTV.volatileRange = NSRange(location: 5, length: 6)
     mockTV.string = "hello world"
     mockTV.finalizedString = "hello"
-    // The mock engine exercises the generic volatile-text lifecycle.
 
     coordinator.handleCursorMoved(3)
 
@@ -396,7 +394,6 @@ import Testing
     mockTV.volatileRange = NSRange(location: 5, length: 6)
 
     coordinator.handleCursorMoved(3)
-    // The non-restartable mock leaves restartTranscriberIfNeeded() as a no-op.
     coordinator.voiceInput(didUpdateVolatile: "replay")
 
     #expect(mockTV.setVolatileTextCalls.isEmpty)

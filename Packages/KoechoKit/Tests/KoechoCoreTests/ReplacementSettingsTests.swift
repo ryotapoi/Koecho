@@ -442,7 +442,6 @@ struct ReplacementSettingsTests {
     #expect(settings.replacementRules.isEmpty)
     #expect(settings.isReplacementRulesProtected)
 
-    // Loading an unsupported format must retain its original bytes.
     let data = defaults.data(forKey: "replacementRules")!
     #expect(data == legacyJSON)
   }

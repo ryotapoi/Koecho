@@ -92,15 +92,14 @@ struct InputPanelToolbar: View {
       Task { await onSwitchEngine() }
     } label: {
       Label {
+        let voiceLabelForWidth = Text(verbatim: "Voice").hidden()
+        let fiveCharacterLanguageCodeForWidth = Text(verbatim: "en-US").monospaced().hidden()
+        let localizedVoiceLabelForWidth = Text("Voice").hidden()
+
         ZStack {
-          // Reserve the same compact title width for Voice and five-character language codes.
-          Text(verbatim: "Voice")
-            .hidden()
-          Text(verbatim: "en-US")
-            .monospaced()
-            .hidden()
-          Text("Voice")
-            .hidden()
+          voiceLabelForWidth
+          fiveCharacterLanguageCodeForWidth
+          localizedVoiceLabelForWidth
 
           if languages.hasMultipleLanguages {
             Text(InputPanelLanguages.displayCode(for: selectedLanguage))

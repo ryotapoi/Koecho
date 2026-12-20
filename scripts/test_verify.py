@@ -1,4 +1,3 @@
-"""Regression checks for false passes, truncation and owned timeout cleanup."""
 from contextlib import nullcontext
 import io
 import json

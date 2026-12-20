@@ -181,7 +181,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     }
   }
 
-  /// Wait for the transcriber restart before displaying more volatile text.
   func finalizeVolatileForTextOperation() {
     guard let textView, let range = textView.volatileRange else {
       textView?.finalizeVolatileText()
@@ -246,7 +245,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     restartTranscriberIfNeeded()
   }
 
-  /// Record local finalization before the input operation restarts recognition.
   func recordLocalFinalization() {
     guard appState.inputPanel.isEditing else { return }
     captureCurrentSession()

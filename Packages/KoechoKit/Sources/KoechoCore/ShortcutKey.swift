@@ -3,7 +3,6 @@ import Foundation
 public enum Modifier: String, Codable, Comparable, Sendable {
   case control, option, shift, command
 
-  /// macOS standard display order: ⌃ ⌥ ⇧ ⌘
   public var sortOrder: Int {
     switch self {
     case .control: 0
@@ -19,10 +18,10 @@ public enum Modifier: String, Codable, Comparable, Sendable {
 
   public var symbol: String {
     switch self {
-    case .control: "\u{2303}"  // ⌃
-    case .option: "\u{2325}"  // ⌥
-    case .shift: "\u{21E7}"  // ⇧
-    case .command: "\u{2318}"  // ⌘
+    case .control: "\u{2303}"
+    case .option: "\u{2325}"
+    case .shift: "\u{21E7}"
+    case .command: "\u{2318}"
     }
   }
 }

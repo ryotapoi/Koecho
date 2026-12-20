@@ -15,7 +15,7 @@
 
 ### v2.2.4 ADR とコメントの置き換えの仕上げ
 
-設計の段 4〜5。各タスクは、設計の「段の完了条件」も満たしたら完了とする。
+現行の規則と検証の入口は [機械で強制している規則](../docs/enforced-rules.md) を参照する。既存の ADR を残した理由は以下の二つの ADR 整理タスクに記録している。
 
 - [x] 設定画面と音声入力の作り方を、採らなかった案に戻さない規則を入れる
 
@@ -62,13 +62,56 @@
   - 0039：古いセッションの認識結果を捨て、再生成までの取りこぼしを受け入れる判断と、音量制御を含む Voice オフ時の制約。
   - 0040：型と遷移に責務を集約し、独立する作用を保つ判断と、TLC の操作列の自動再生を見直す条件。対応表の検査は Swift とモデルの意味の同等性を保証しない。
 
-- [ ] 残りのコメントと `decisions/` を消し、情報の置き方の決まりを改める
+- [x] 残りのコメントと `decisions/` を消し、情報の置き方の決まりを改める
 
   設計の段 5。TLA を除く残りのコメントを、名前・型・検査の失敗文に移して消し、上限を下げる。残すコメントは、ファイルと理由の一覧にしてこのタスクに書く。残った ADR が無ければ `decisions/` を消す。`adr-references` を全番号の拒否にし、`docs/information-management.md` と `docs/enforced-rules.md` を改め、設計の文書を消したら完了とする。
 
+  検査に置き換えられていない判断は、上の二つの ADR 整理タスクに残存理由を記録した 15 件にある。新設・差し替えと番号参照は `adr-references` で拒否する。
+
+  計数器の対象 248 ファイルを棚卸しし、非 TLA の上限の合計を 250 行から 86 行に下げた。以下は上限に残る行の理由。
+
+  | ファイル | 行数 | 理由 |
+  | --- | ---: | --- |
+  | `Koecho/HostedTestDefaults.swift` | 1 | Foundation が設定ドメイン削除後に空の plist を残す場合がある。 |
+  | `Koecho/InputPanelController.swift` | 4 | AppKit の最小サイズが Auto Layout に反映されない条件、SwiftUI のフォーカス解除と表示直後のレイアウトが遅れて起きる条件。 |
+  | `Koecho/KoechoApp.swift` | 1 | `MenuBarExtra` の内容が再生成されても共有状態を維持するため、App に状態を置く。 |
+  | `Koecho/MenuBarContent.swift` | 2 | LSUIElement アプリの設定窓がメニューを閉じた後に他のアプリの背後に開く場合がある。 |
+  | `Koecho/ReplacementRuleEditView.swift` | 1 | 空欄を自動削除すると未確定の日本語入力を失う場合がある。 |
+  | `Koecho/VoiceInputTextView.swift` | 10 | IME 中の subview 追加で文字が重複する条件、marked text 編集への再入とロック前に確定する理由、確定後に必要なダークモードの文字色、first responder の設定時期、幅ゼロの挿入矩形、layer 更新で下線描画を通らない条件、標準メニューが既存選択を変える副作用。 |
+  | `KoechoTests/InputLevelMeterAccessibilityTests.swift` | 1 | SwiftUI が公開する Objective-C selector とアクセシビリティ protocol 適合の違い。 |
+  | `KoechoTests/InputPanelControllerConfirmTests.swift` | 3 | NSHostingView が管理する subview の制約と、テストホストで `orderOut` が first responder を解除しない挙動。 |
+  | `KoechoTests/InputPanelControllerScriptTests.swift`、`KoechoTests/InputPanelControllerTests.swift` | 各 1 | AppKit が同じ marked range を再試行し続けるとスタックがあふれる理由。 |
+  | `KoechoTests/VoiceInputTextViewTests.swift` | 1 | hosted test でアプリのアクティブ化を抑制しているため、OS の key-window 通知を代用する。 |
+  | `KoechoUITests/HistoryLoadProtectionUITests.swift` | 1 | XCTest が開いているメニューを開き直す挙動を座標クリックで避ける。 |
+  | `Packages/KoechoKit/Sources/KoechoCore/Array+Move.swift` | 1 | 標準の移動操作に見える API は SwiftUI に依存し、Core の import 制約に触れる。 |
+  | `Packages/KoechoKit/Sources/KoechoCore/ModifierTapDetector.swift` | 3 | 公開 API の契約として、呼び出し側がタイマーを管理する責務と時刻の基準を定める。 |
+  | `Packages/KoechoKit/Sources/KoechoCore/ReplacementEngine.swift` | 20 | 公開 API の契約として、UTF-16 位置の写像、編集順、候補の重なりとゼロ幅の扱い、共有境界の選択、プレビューの戻り値の座標と内容を定める。置換の初期化子は、元の本文に対応する検証済みで重複しない一致範囲を受け取り、生成した本文を再検索せずに適用する。途中の書記素境界への丸めと生成範囲の分割で失う情報、正規表現の選択順で長い一致が隠れる理由も残す。 |
+  | `Packages/KoechoKit/Sources/KoechoCore/ScriptRunner.swift` | 5 | 起動完了前の無効 PID、継承した環境変数によるマイク許可要求、閉じたパイプの SIGPIPE、dispatch source の cancel handler が動く条件、子の EOF を待たずに停止するための非ブロッキング読み取り。 |
+  | `Packages/KoechoKit/Sources/KoechoCore/ShortcutKey.swift` | 1 | 空の Data とキー不在を区別する既存の保存契約。 |
+  | `Packages/KoechoKit/Sources/KoechoCore/SpeechLocale.swift` | 3 | SpeechAnalyzer が異なる形式で返す locale 識別子を正規化して比較する理由。 |
+  | `Packages/KoechoKit/Sources/KoechoPlatform/AudioInputExclusiveAccess.swift` | 2 | 公開 API の契約として、認識前にレベル計測を停止し、認識による取り込みの停止後に解放する順序を定める。 |
+  | `Packages/KoechoKit/Sources/KoechoPlatform/AudioInputLevelMonitor.swift` | 3 | AUHAL にデバイスを指定できる時期と、リアルタイム I/O callback で禁止される処理。 |
+  | `Packages/KoechoKit/Sources/KoechoPlatform/HistoryStore.swift` | 2 | 大文字小文字を区別しないボリュームでは旧パスと新パスが同じファイルになりうる。 |
+  | `Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift` | 2 | 取り消しに応答しない OS の準備処理を待つと停止が滞る理由と、ノード側の tap format 指定の効果。 |
+  | `Packages/KoechoKit/Sources/KoechoPlatform/SpeechAudioCapture.swift` | 2 | 入力機器のリサンプリングに依存せず client format を選び、capture 間でリサンプリング状態を共有しない理由。 |
+  | `Packages/KoechoKit/Sources/KoechoPlatform/SpeechModelVerificationCache.swift` | 2 | 解放済みモデルもインストール済みと報告される場合があり、再起動や空き容量不足でファイルが消える。 |
+  | `Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift` | 2 | `pwd -P` と Foundation でパスの解決結果が異なる事情と、非同期コマンドの標準入力に対する POSIX shell の挙動。 |
+  | `Packages/KoechoKit/Tests/KoechoPlatformTests/SpeechPreparationSuspension.swift` | 1 | 取り消しで復帰しない OS 待ちを代用する fixture。 |
+  | `examples/fm-textfmt.sh` | 1 | 初回利用前に Apple のライセンスへ手動で同意する手順。 |
+  | `scripts/human-review.sh` | 2 | shell の計数器が数えるコード行。引数個数の `$#` と、抑制を検出する正規表現の `#`。 |
+  | `scripts/testdata/source-rule-violations/SR10/Concurrency.swift` | 2 | 検査入力。修飾名の途中に trivia がある場合を検出し、コメントだけに出るトークンを誤検出しないことを確かめる。 |
+  | `scripts/verify.py` | 4 | Foundation が残す空 plist、Python 3.9 の 0 件時の終了値、Swift Testing のレポート方式、xcodebuild による test host への環境伝播。 |
+  | `scripts/xcstrings_key_order.swift` | 1 | Xcode が文字列カタログのキーを `localizedStandardCompare` 順で出力する。 |
+
+  計数から除外される指令も維持した。Python と shell の起動用 shebang、`Packages/KoechoKit/Package.swift` のツール版、`Packages/KoechoKit/Tests/KoechoPlatformTests/HistoryStoreTests.swift` の大小文字を区別するイメージでも同じ契約を確認するための `CHANGE-VERIFY:`。カウンターの fixture に埋め込んだコメント文字列は、検査の入力として維持した。
+
 - [x] Preview の起動ごとに、設定ファイルが `~/Library/Preferences` に残らないようにする
 
-  Preview でアプリを起動するたびに、`com.ryotapoi.Koecho.preview-<UUID>` の suite を作る（[起動の種類](../Koecho/KoechoApp.swift#L32)）。終わった後に中身は消えるが、空の plist が `~/Library/Preferences` に残り、12/17〜19 の 3 日で 73 個溜まった。Markhop は同じ問題を、suite の名前を一時フォルダの中の絶対 path にして、plist を一時フォルダへ書かせて直した（Markhop の 61716d5。CFPreferences は相対の名前のとき home の固定を無視する）。同じ方法が使えるかを確かめて直し、Preview を何度起動しても `~/Library/Preferences` に `com.ryotapoi.Koecho.preview-*.plist` が増えなければ完了とする。今ある分を消すのも、このタスクに含める。
+  Preview でアプリを起動するたびに、`com.ryotapoi.Koecho.preview-<UUID>` の suite を作る（[起動の種類](../Koecho/KoechoApp.swift#L28)）。終わった後に中身は消えるが、空の plist が `~/Library/Preferences` に残り、12/17〜19 の 3 日で 73 個溜まった。Markhop は同じ問題を、suite の名前を一時フォルダの中の絶対 path にして、plist を一時フォルダへ書かせて直した（Markhop の 61716d5。CFPreferences は相対の名前のとき home の固定を無視する）。同じ方法が使えるかを確かめて直し、Preview を何度起動しても `~/Library/Preferences` に `com.ryotapoi.Koecho.preview-*.plist` が増えなければ完了とする。今ある分を消すのも、このタスクに含める。
+
+- [ ] （本人確認）コメント整理後のアプリテストと履歴保護 UI テストを確認する
+
+  `check` のアプリテスト全件と、専用アプリでの `history-ui-tests` 2 件が実行され、合格したら完了。専用アプリのビルド後、macOS が「Enable UI Automation」の本人認証を求め、履歴保護 UI テストは開始前にタイムアウトした。レビュー修正後のアプリテストも 2 回とも IDE セッションの準備で止まり、共有の XCTest サービスが本人認証を待っていることを確認した。認証には Mac の利用者の応答が必要。
 
 ### 症状が出たら調べる
 
@@ -76,7 +119,7 @@
 
 - [ ] 話しても音声入力がしばらく反応しなくなる原因を調べる
 
-  利用中に、話しても途中表示が出ない状態が10秒ほど続き、その後また入るようになることがある。カーソル移動やキー入力の後に認識器を作り直す間は、音声の取り込みを止め、古い認識が終わるのを最大1秒待つ。作り直しを待つ間は途中表示も出さない。ただ、10秒はこの待ち時間より長く、原因は分かっていない。今の認識器のログは保存されない種類（info）で出ているため、後から調べられない。 [認識器の作り直し](../Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift#L475)
+  利用中に、話しても途中表示が出ない状態が10秒ほど続き、その後また入るようになることがある。カーソル移動やキー入力の後に認識器を作り直す間は、音声の取り込みを止め、古い認識が終わるのを最大1秒待つ。作り直しを待つ間は途中表示も出さない。ただ、10秒はこの待ち時間より長く、原因は分かっていない。今の認識器のログは保存されない種類（info）で出ているため、後から調べられない。 [認識器の作り直し](../Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift#L523)
 
   「認識器の作り直しの経過を、後から読めるログに残す」で入れたログを、次に起きたときに集める。原因が分かり、直すかどうかと直す場所を決めたら完了とする。
 
@@ -88,7 +131,7 @@
 
 - [ ] （承認待ち）ScriptRunner のキャンセルテストで PID の書き込み完了を待つ
 
-  優先度は通常。シェルが PID を書くために作ったファイルを、テストが書き込み前に読むことがある。PID を取得できず、プロセスの停止を検証する前にテストが失敗し、Package テストの再実行が必要になった。[キャンセルテスト](../Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift#L244)
+  優先度は通常。シェルが PID を書くために作ったファイルを、テストが書き込み前に読むことがある。PID を取得できず、プロセスの停止を検証する前にテストが失敗し、Package テストの再実行が必要になった。[キャンセルテスト](../Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift#L300)
 
   マーカーファイルが PID の書き込みより先に見える条件でも、テストが PID を取得し、TERM を処理する場合と無視する場合の両方で、キャンセルしたプロセスが消滅することを確認できれば完了とする。
 
@@ -126,19 +169,19 @@
 
 - [ ] カーソルを移動したあとに話すと、前の発話の続きとして句読点が付かないようにする
 
-  音声入力の途中で、入力した文字列の先頭へカーソルを移してから話すと「。こんにちは」のように先頭へ句読点が入る。認識器が直前の発話の続きとして区切りを付けていると見ている。今の実装は、キー入力の後と、未確定の音声を本文に取り込むカーソル移動の後にだけ認識器（transcriber）を作り直す。確定済みの本文の中でカーソルを移すだけでは作り直さない。[カーソル移動](../Koecho/VoiceInputCoordinator.swift#L236)
+  音声入力の途中で、入力した文字列の先頭へカーソルを移してから話すと「。こんにちは」のように先頭へ句読点が入る。認識器が直前の発話の続きとして区切りを付けていると見ている。今の実装は、キー入力の後と、未確定の音声を本文に取り込むカーソル移動の後にだけ認識器（transcriber）を作り直す。確定済みの本文の中でカーソルを移すだけでは作り直さない。[カーソル移動](../Koecho/VoiceInputCoordinator.swift#L225)
 
   キー入力やカーソル移動をした時点で、前の発話の文脈は引き継がなくてよいと利用者が判断した。カーソル移動でも認識器を作り直し、その後の最初の発話の先頭に、前の発話から続く句読点が付かないようにする。キー入力の後にも同じ症状が出るかを実機で確かめ、出るなら合わせて直す。実機で、カーソル移動の後とキー入力の後の発話の先頭に句読点が付かないことを確かめたら完了とする。
 
 - [ ] 置換ショートカットで、同じ置換候補の検索を重ねて行わない
 
-  優先度は通常。置換ショートカットを1回押すと、置換候補の検索が置換前の同じ本文で2回、置換後の本文でも2回走る。置換前は、`replaceSelection` で検索した後、`replaceOccurrences` が本文とルールの一致を確かめてから同じ検索をやり直す。置換後は、本文の書き換えが `onDisplayTextChanged` 経由で候補を再表示し、続けて `replaceOccurrences` も再表示する。本文の長さ × ルール数に比例する検索が約2倍になる。[置換](../Koecho/ReplacementService.swift#L118) · [本文変更の通知](../Koecho/InputPanelController.swift#L494)
+  優先度は通常。置換ショートカットを1回押すと、置換候補の検索が置換前の同じ本文で2回、置換後の本文でも2回走る。置換前は、`replaceSelection` で検索した後、`replaceOccurrences` が本文とルールの一致を確かめてから同じ検索をやり直す。置換後は、本文の書き換えが `onDisplayTextChanged` 経由で候補を再表示し、続けて `replaceOccurrences` も再表示する。本文の長さ × ルール数に比例する検索が約2倍になる。[置換](../Koecho/ReplacementService.swift#L117) · [本文変更の通知](../Koecho/InputPanelController.swift#L496)
 
   検証のための再検索を除くか、置換後の再表示をどちらかに寄せる。クリック経路（候補を表示してから時間が経って押される）でも、本文とルールの一致を確かめた後の再検索が要らないかを先に確かめる。置換1回で、置換前と置換後の検索がそれぞれ1回になり、置換結果と候補の再表示が変わらないことをテストで確かめたら完了とする。
 
 - [ ] verify-koecho の所有記録が書きかけで残っても、後片付けできるようにする
 
-  優先度は通常。`prepare` は所有記録 `owner.json` を作ってから中身を書く。その間に中断すると空のファイルが残り、以後は `require_owner` が JSON の読み込みで失敗して `cleanup` が所有を解放できず、`prepare` も所有記録があるので止まる。戻すには `.tmp/verify-koecho/owner.json` を手で消すしかなく、その手順はどこにも書かれていない。[所有記録の作成](../.agents/skills/verify-koecho/scripts/session.py#L88)
+  優先度は通常。`prepare` は所有記録 `owner.json` を作ってから中身を書く。その間に中断すると空のファイルが残り、以後は `require_owner` が JSON の読み込みで失敗して `cleanup` が所有を解放できず、`prepare` も所有記録があるので止まる。戻すには `.tmp/verify-koecho/owner.json` を手で消すしかなく、その手順はどこにも書かれていない。[所有記録の作成](../.agents/skills/verify-koecho/scripts/session.py#L98)
 
   所有記録を一時ファイルに書いてから置くか、壊れた所有記録を `cleanup` で解放できるようにする。空の所有記録が残った状態から `cleanup` と次の `prepare` が成功することをテストで確かめたら完了とする。
 
@@ -148,7 +191,7 @@
 
 - [ ] クリップボードのモデルと Swift で、更新番号を記録する順序を揃える
 
-  優先度は低い。[クリップボードのモデル](../specs/input-panel/Pasteboard.tla)は貼り付け本文を書いた後に更新番号を記録するが、Swift は `clearContents` の返値を記録してから本文を書く（[記録の位置](../Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift#L111)）。製品の動きは変わらないが、モデルの到達例（CopyLostAfterRecording）やコメント・`specs/input-panel/links.tsv` を読む人が、今の Koecho で同じコピー消失が起きると取り違えうる。Swift で外部のコピーが消えうる隙間は、退避から `clearContents` までの間にある。
+  優先度は低い。[クリップボードのモデル](../specs/input-panel/Pasteboard.tla)は貼り付け本文を書いた後に更新番号を記録するが、Swift は `clearContents` の返値を記録してから本文を書く（[記録の位置](../Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift#L114)）。製品の動きは変わらないが、モデルの到達例（CopyLostAfterRecording）やコメント・`specs/input-panel/links.tsv` を読む人が、今の Koecho で同じコピー消失が起きると取り違えうる。Swift で外部のコピーが消えうる隙間は、退避から `clearContents` までの間にある。
 
   モデルで守りたい性質（後からコピーした内容を消さない）が Swift の実際の隙間を覆うなら説明を改め、覆わないならモデルの順序を Swift に合わせる。モデル・コメント・対応表が Swift の順序と食い違わず、全件の TLC が通り、`verified-inputs.sha256` を更新したら完了とする。
 
@@ -158,6 +201,6 @@
 
   ヘッドレスの範囲で、入力パネルの操作から確定・貼り付けまでを通して確かめる E2E テストを、OS 連携などのモックを大胆に作って書けるようにすることを検討している。
 
-  要件の1つは、テストが実際のキー入力を受けないこと。今の hosted test は実際の入力パネル（`.nonactivatingPanel` で `canBecomeKey` が true）を `makeKeyAndOrderFront` で表示するため、テスト用のパネルが前面アプリを切り替えずに key になり、テスト中に打たれた実キーを本文に受け取りうる。v2.2.1 の作業中、全件テストで本文に余分な文字が入り、再実行で合格する失敗が少なくとも4回あり、原因は未特定のまま。この経路から来たかは確かめていない。製品のパネル設定にテスト用の分岐を足す直し方は採らない。[パネル](../Koecho/InputPanel.swift#L12) · [パネルの表示](../Koecho/InputPanelController.swift#L119)
+  要件の1つは、テストが実際のキー入力を受けないこと。今の hosted test は実際の入力パネル（`.nonactivatingPanel` で `canBecomeKey` が true）を `makeKeyAndOrderFront` で表示するため、テスト用のパネルが前面アプリを切り替えずに key になり、テスト中に打たれた実キーを本文に受け取りうる。v2.2.1 の作業中、全件テストで本文に余分な文字が入り、再実行で合格する失敗が少なくとも4回あり、原因は未特定のまま。この経路から来たかは確かめていない。製品のパネル設定にテスト用の分岐を足す直し方は採らない。[パネル](../Koecho/InputPanel.swift#L12) · [パネルの表示](../Koecho/InputPanelController.swift#L125)
 
   モックで置き換える境界、key window が要るテスト（キャレットの表示など）の扱い、既存の hosted test から移す範囲を決め、実装タスクを追加したら完了とする。

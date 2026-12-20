@@ -7,13 +7,6 @@ import Testing
 
 @testable import Koecho
 
-/// Integration tests for InputPanelController against the real panel and
-/// text view. Split across files by area; all tests share this suite so
-/// they keep running serialized:
-/// - InputPanelControllerConfirmTests.swift — confirm / history
-/// - InputPanelControllerScriptTests.swift — script execution / auto-run
-/// - InputPanelControllerReplacementTests.swift — replacement rules
-/// - InputPanelControllerReplayTests.swift — speech after local finalization
 @MainActor
 @Suite(.serialized)
 struct InputPanelControllerTests {

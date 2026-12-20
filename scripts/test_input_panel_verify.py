@@ -1,5 +1,3 @@
-"""Regression check for the input panel verifier's case directories."""
-
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from tempfile import TemporaryDirectory

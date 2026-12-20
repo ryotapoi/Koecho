@@ -136,8 +136,7 @@ final class HistoryLoadProtectionUITests: XCTestCase {
     statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     let settingsItem = statusItem.menuItems["Settings..."]
     XCTAssertTrue(settingsItem.waitForExistence(timeout: 2))
-    // Closed menu items can exist with an empty frame, so wait for the visible menu.
-    let visibleSettingsItem = XCTNSPredicateExpectation(
+    let settingsItemHasVisibleHittableFrame = XCTNSPredicateExpectation(
       predicate: NSPredicate { _, _ in
         let frame = settingsItem.frame
         return settingsItem.exists && settingsItem.isHittable
@@ -146,7 +145,7 @@ final class HistoryLoadProtectionUITests: XCTestCase {
       },
       object: settingsItem
     )
-    guard XCTWaiter.wait(for: [visibleSettingsItem], timeout: 5) == .completed else {
+    guard XCTWaiter.wait(for: [settingsItemHasVisibleHittableFrame], timeout: 5) == .completed else {
       let hierarchy = XCTAttachment(string: app.debugDescription)
       hierarchy.name = "Settings menu did not open UI hierarchy"
       hierarchy.lifetime = .keepAlways

@@ -115,7 +115,7 @@ private func mapReplacementPoint(_ point: Int, through match: ReplacementMatch) 
   return overflow ? Int.max : mappedPoint
 }
 
-/// Select fully contained occurrences, or one occurrence at the caret.
+/// Returns fully contained occurrences or a single occurrence at the caret.
 /// At an adjacent boundary the leftmost occurrence owns the caret.
 public func replacementTargets(
   _ candidates: [ReplacementMatch], selection: UTF16Range
@@ -135,7 +135,6 @@ public enum ReplacementNavigationDirection: Sendable {
   case previous
 }
 
-/// Move through the ordered candidates returned by findReplacementCandidates.
 /// An explicit target distinguishes the two candidates at a shared caret position.
 public func replacementNavigationTarget(
   _ candidates: [ReplacementMatch], selection: UTF16Range,
@@ -160,12 +159,12 @@ public func replacementNavigationTarget(
   }
 }
 
-/// Apply a validated, non-overlapping snapshot without searching generated text.
-/// Descending edits preserve original ranges for both replacement and UTF-16 point mapping.
 public struct ReplacementApplication {
   public let text: String
   private let edits: [ReplacementMatch]
 
+  /// Pass a validated snapshot of non-overlapping matches in the original `text`.
+  /// Replacements use these ranges without searching the generated text.
   public init(_ matches: [ReplacementMatch], to text: String) {
     let edits = matches.sorted { $0.range.location > $1.range.location }
     self.edits = edits
@@ -205,7 +204,6 @@ public func findReplacementMatches(_ rules: [ReplacementRule], in text: String)
     guard let application = ReplacementRuleApplication(rule: rule, to: intermediateText) else {
       continue
     }
-    // All matches use the pre-rule coordinates, so edit from right to left.
     var boundary = PreviewBoundary(index: segments.endIndex, offset: intermediateText.utf16.count)
     for match in application.matches().reversed() {
       replacePreviewSegment(match, in: &segments, before: &boundary)
@@ -255,7 +253,6 @@ private func replacePreviewSegment(
   while right.index > 0 {
     let segment = segments[right.index - 1]
     let segmentStart = right.offset - segment.units.count
-    // Keep already deleted regions at the insertion point before a zero-width match.
     if start == end && right.offset == end { break }
     if segmentStart < end {
       if end < right.offset && !segment.isReplacement {

@@ -35,7 +35,6 @@ final class ReplacementService {
     }
   }
 
-  /// Ordinary input honors Auto-replace. Manual operations use current candidates.
   func handleInput() {
     if appState.settings.replacement.isAutoReplacementEnabled {
       applyOrPreview()

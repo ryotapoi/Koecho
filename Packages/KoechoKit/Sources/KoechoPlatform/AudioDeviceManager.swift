@@ -28,7 +28,6 @@ public final class AudioDeviceManager {
     monitoringState.target?.deviceID ?? kAudioObjectUnknown
   }
 
-  // CoreAudio listener blocks (retained for removal in deinit).
   @ObservationIgnored private var deviceListListenerBlock: AudioObjectPropertyListenerBlock?
   @ObservationIgnored private var defaultDeviceListenerBlock: AudioObjectPropertyListenerBlock?
   @ObservationIgnored private var volumeListenerBlock: AudioObjectPropertyListenerBlock?

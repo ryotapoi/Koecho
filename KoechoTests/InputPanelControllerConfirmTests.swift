@@ -1036,7 +1036,6 @@ extension InputPanelControllerTests {
     let stopStarted = AsyncStream<Void>.makeStream()
     let finishStop = AsyncStream<Void>.makeStream()
     engine.onStop = {
-      // Model the real engine's immediate return on a second stop request.
       guard engine.stopCallCount == 1 else { return }
       stopStarted.continuation.yield(())
       for await _ in finishStop.stream { break }

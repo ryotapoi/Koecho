@@ -37,7 +37,6 @@ struct SpeechAudioCaptureTests {
     let output = try #require(AVAudioFormat(
       commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false))
     let converter = try SpeechAudioConverter(input: input, output: output)
-    // Alternating constant blocks expose an input mistakenly retained or supplied twice.
     for sign: Float in [1, -1, 1, -1] {
       let buffer = try #require(AVAudioPCMBuffer(pcmFormat: input, frameCapacity: 4096))
       buffer.frameLength = 4096
@@ -51,9 +50,8 @@ struct SpeechAudioCaptureTests {
       #expect(converted.frameLength > 0)
       #expect(Double(converted.frameLength) <= ceil(4096 * 16000 / rate))
       let convertedSamples = try #require(converted.int16ChannelData?[0])
-      // Ignore the resampler's transition/priming region at the front of each block.
-      let tail = Int(converted.frameLength) / 2..<Int(converted.frameLength)
-      #expect(tail.allSatisfy { Float(convertedSamples[$0]) * sign > 4000 })
+      let samplesAfterResamplerPriming = Int(converted.frameLength) / 2..<Int(converted.frameLength)
+      #expect(samplesAfterResamplerPriming.allSatisfy { Float(convertedSamples[$0]) * sign > 4000 })
     }
   }
 

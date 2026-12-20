@@ -1,6 +1,4 @@
 #!/bin/sh
-# echo-env.sh — Koecho 環境変数の確認用スクリプト
-#
 
 echo "=== Input (stdin) ==="
 cat

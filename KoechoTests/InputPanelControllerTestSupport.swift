@@ -5,8 +5,6 @@ import KoechoCore
 @testable import Koecho
 @testable import KoechoPlatform
 
-/// Holds an InputPanelController and its collaborators for one test,
-/// and closes the panel when the test finishes.
 @MainActor
 final class TestContext {
   let controller: InputPanelController
@@ -49,8 +47,6 @@ func makeController(
 ) -> TestContext {
   let p = paster ?? MockPaster()
   let d = ducker ?? MockVolumeDucker()
-  // Default to a mock returning nil so tests don't pick up whatever text is
-  // actually selected on the machine running them.
   let reader: any SelectedTextReading = selectedTextReader ?? MockSelectedTextReader()
   let dir =
     historyDirectory

@@ -21,8 +21,6 @@ final class InputPanelController {
   private let panelLanguages: InputPanelLanguages
   @ObservationIgnored private(set) var languageShortcutTask: Task<Void, Never>?
   @ObservationIgnored private(set) var voiceShortcutTask: Task<Void, Never>?
-  // Internal getter so tests can reach local finalization state directly instead of
-  // production-unused forwarding properties on the controller.
   @ObservationIgnored private(set) var voiceCoordinator: VoiceInputCoordinator!
   @ObservationIgnored private var lifecycleManager: PanelLifecycleManager!
 

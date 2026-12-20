@@ -31,7 +31,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   private var hasAudioTap = false
   private var hasReportedAudioConversionFailure = false
 
-  // Keep the OS suspension points injectable without replacing the engine lifecycle.
   struct Dependencies {
     var permissionAction: @MainActor () -> MicrophonePermissionRule.Action = {
       MicrophonePermissionRule.action(for: AVCaptureDevice.authorizationStatus(for: .audio))
@@ -84,7 +83,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     case reuse(AVAudioFormat)
   }
 
-  /// Shared preset used for both recognition and model download.
   public static var defaultPreset: DictationTranscriber.Preset {
     var preset = DictationTranscriber.Preset.progressiveLongDictation
     preset.transcriptionOptions.insert(.punctuation)
@@ -407,7 +405,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
           } ?? false
         }
       } catch is CancellationError {
-        // Normal during stop/cancel
       } catch {
         guard let self, self.recognitionOwner.owns(owner), !Task.isCancelled,
           self.state == .listening else { return }
@@ -480,7 +477,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     try inputNode.installAudioTap(
       onBus: 0, bufferSize: 4096, format: inputFormat
     ) { @Sendable buffer, _ in
-      // The converter and continuation belong to this tap, never another session.
       let copiedBuffer = AVAudioPCMBuffer(copying: buffer)
       Self.deliverAudioConversion(
         converter.convert(copiedBuffer), to: localContinuation,
@@ -492,7 +488,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
   }
 
-  // Capture ownership when installing a tap; delayed callbacks cannot affect another start.
   func makeAudioConversionFailureHandler() -> @Sendable () async -> Void {
     let owner = recognitionOwner.current
     return { [weak self] in
@@ -524,8 +519,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
   }
 
-  /// Restart the transcriber to clear segment buffer.
-  /// Returns `true` if restart was actually performed.
   @discardableResult
   public func restartTranscriber() async -> Bool {
     guard !Task.isCancelled, !isRestarting, startTask == nil else { return false }
@@ -581,7 +574,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       }
     }
 
-    // Stop or cancel may have run during the preceding await.
     guard canStart(owner: owner) else { return false }
     guard
       await startCapture(

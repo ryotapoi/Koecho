@@ -3,7 +3,6 @@ import Foundation
 import KoechoCore
 import os
 
-/// Owns only the suite created by the actual hosted App startup, never injected fixtures.
 nonisolated final class HostedTestDefaults: @unchecked Sendable {
   struct Record: Codable {
     let version: Int
@@ -26,7 +25,6 @@ nonisolated final class HostedTestDefaults: @unchecked Sendable {
       atexit { HostedTestDefaults.launch.cleanupAtExit() }
       return owner
     } catch {
-      // Do not construct Settings or fall back to normal preferences without ownership.
       fatalError("Cannot record hosted test defaults ownership: \(error)")
     }
   }()
@@ -81,7 +79,6 @@ nonisolated final class HostedTestDefaults: @unchecked Sendable {
     }
     var completed = record
     completed.appCleanup = true
-    // Retain the exact ownership and outcome for post-exit verification and interrupted runs.
     try JSONEncoder().encode(completed).write(to: recordURL, options: .atomic)
     return true
   }
