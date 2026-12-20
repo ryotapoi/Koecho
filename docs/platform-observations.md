@@ -16,6 +16,14 @@
 
 MenuBarExtraの状態所有、Settings前面化の待機、IME編集中の空行削除、`draw(_:)` と `wantsUpdateLayer` の関係は、それぞれの実装の理由コメントに残している。
 
+## macOS 27.3 での履歴 UI テストの警告
+
+macOS 27.3（26C62）と Xcode 27.3 で `scripts/verify.py history-ui-tests --run <未使用のrun名>` を実行すると、2 件のテストが合格し、xcresult の `runtimeWarnings` に「This method should not be called on the main thread as it may lead to UI unresponsiveness.」が各テストで 1 件出た。
+
+履歴の警告ダイアログを待つ間に XCTest が専用アプリのアクセシビリティ階層を取得した。警告を引き起こしたメインスレッドの呼び出し経路は `XCTElementSnapshotRequest` → `AXUIElementCopyHierarchy` → `NSMenu._openForInspection` → `_NSAppleMenu.updateMenu` → `LSSharedFileListItemCopyResolvedURL` → `SecCodeCopySigningInformation` → `SecTrustEvaluateIfNecessary` だった。この経路に Koecho 側のフレームはなく、アプリ側は外側の `NSAlert.runModal()` で待機していた。ダイアログ検索を `firstMatch` に絞っても再現したため、既存の検査と診断収集をそのまま使う。
+
+件数や発生経路が変わったら、同じコマンドで再現し、run の `test-summary.json` と `tests.xcresult` の各テストの警告スタック・診断ログを照合して、発生プロセスと操作を確かめ直す。他の macOS 版は未確認。
+
 ## macOS 27.2.1 でのクリップボード復元
 
 公開 AppKit API には、期待する `changeCount` と一致する場合だけクリップボード全体を置き換える操作がない。`clearContents()` は既存内容を消去し、`writeObjects(_:) -> Bool` は項目の追加結果を返す。貼り付け用の本文を書き込む `setString` と、その直後の `changeCount` の読み取りは別の呼び出しで、読み取りはその時点の番号を返す。別プロセスはこれらの間や、復元直前の確認と消去・書き込みの間にもコピーできる。[NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard) [changeCount](https://developer.apple.com/documentation/appkit/nspasteboard/changecount)

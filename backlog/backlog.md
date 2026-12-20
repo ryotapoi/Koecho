@@ -43,9 +43,9 @@
 
   マーカーファイルが PID の書き込みより先に見える条件でも、テストが PID を取得し、TERM を処理する場合と無視する場合の両方で、キャンセルしたプロセスが消滅することを確認できれば完了とする。
 
-- [ ] 履歴の UI テストで出る「メインスレッドで呼ぶと UI が固まりうる」警告を調べる
+- [x] 履歴の UI テストで出る「メインスレッドで呼ぶと UI が固まりうる」警告を調べる
 
-  優先度は低い。`scripts/verify.py history-ui-tests` の結果（xcresult の `runtimeWarnings`）に、「This method should not be called on the main thread as it may lead to UI unresponsiveness.」が 2 件出る（macOS 27.3。テストは合格）。警告の文には呼び出し元が書かれておらず、アプリ側か UI テストの実行側かは確かめていない。どの呼び出しが出しているかを xcresult から特定し、アプリのコードなら直す。テスト側の仕組みなら、そう確かめて消す。原因を特定し、直すか消すかを決めたら完了とする。
+  XCTest の階層取得に伴う AppKit・Security の処理と特定し、警告は残す。[プラットフォーム観測](../docs/platform-observations.md#macos-273-での履歴-ui-テストの警告)
 
 - [ ] クリップボードのモデルと Swift で、更新番号を記録する順序を揃える
 
