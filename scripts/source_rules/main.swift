@@ -19,6 +19,7 @@ do {
   }
   let rules = [
     productionSettingsRule, panelActionsRule, viewBindingRule, localizationRule, asyncOwnershipRule,
+    rejectedImplementationRule, audioMeteringRule,
   ]
   let externalFixtureRules = Set(sourceArguments.dropFirst())
   let problems =

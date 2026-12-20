@@ -1,0 +1,8 @@
+[
+  {
+    "guardID": "install-tap",
+    "mutation": "allow-tap-in-audio-input-level-monitor",
+    "fixture": "Packages/KoechoKit/Sources/KoechoPlatform/AudioInputLevelMonitor.swift",
+    "diagnosticLines": [2]
+  }
+]

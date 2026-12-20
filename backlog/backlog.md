@@ -17,7 +17,7 @@
 
 設計の段 4〜5。各タスクは、設計の「段の完了条件」も満たしたら完了とする。
 
-- [ ] 設定画面と音声入力の作り方を、採らなかった案に戻さない規則を入れる
+- [x] 設定画面と音声入力の作り方を、採らなかった案に戻さない規則を入れる
 
   設計の SR8a（`Settings` scene、`TextEditor` と swizzling、`startDictation`、`AudioInputLevelMonitor` の `installTap`）。過去の違反が無いので、意図して作った違反の fixture で各 guard が失敗することを示したら完了とする。
 
