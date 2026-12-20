@@ -195,6 +195,12 @@
 
   モデルで守りたい性質（後からコピーした内容を消さない）が Swift の実際の隙間を覆うなら説明を改め、覆わないならモデルの順序を Swift に合わせる。モデル・コメント・対応表が Swift の順序と食い違わず、全件の TLC が通り、`verified-inputs.sha256` を更新したら完了とする。
 
+- [ ] 言語管理シートのテストが出す `@State` の警告を消す
+
+  優先度は低い。[言語管理シートのテスト](../KoechoTests/InputPanelLanguagesTests.swift)の `recognitionLanguageDisplaysFollowEntry` が、表示していない `LanguageManagementSheet` の `downloadLocale` と `releaseLocale` を直接呼ぶ。その中で `@State operations`（[宣言](../Koecho/VoiceInputSection.swift#L189)）を読み書きするため、アプリテストを実行するたびに「Accessing State<Dictionary<String, LanguageOperation>>'s value without being installed on a View」という警告が 8 件出る（テストは合格し、製品の挙動は変わらない）。新しい警告がこの 8 件に紛れて気づきにくく、テスト内では `operations` への書き込みが捨てられるため、二重解放を防ぐ条件（`operations[key] != .releasing`）も確かめられていない。
+
+  警告が出なくなり、二重解放を防ぐ条件がテストで確かめられたら完了とする。状態を View の外に移すか、テストでシートを表示して操作するかは、直す人が選ぶ。直すのに要る以上のもの（同じ規則の新しい写し、そろえ続ける状態、回避のための分岐など）が増えるなら、取り込まない。
+
 ### ヘッドレス E2E テスト
 
 - [ ] ヘッドレスの E2E テストの方針を決める
