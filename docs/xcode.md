@@ -17,7 +17,7 @@ MCP の full path は一時ファイルなので、必要な log・summary・xcr
 
 ## CLI の保存済み入口
 
-run 名は毎回未使用の一つのディレクトリ名。同じ checkout の build / test は直列に実行し、Xcode からの build / test とも重ねない。[`.xcode-version`](../.xcode-version) の版のアプリを `DEVELOPER_DIR=/Applications/<アプリ名>.app/Contents/Developer` で選ぶ（`xcode-select --switch` はしない）。実行に必要な cache / process 読取が sandbox に拒否された場合はその command だけ escalation する。
+run 名は毎回未使用の一つのディレクトリ名。同じ checkout の build / test は直列に実行し、Xcode からの build / test とも重ねない。[`.xcode-version`](../.xcode-version) の版のアプリを `DEVELOPER_DIR=/Applications/<アプリ名>.app/Contents/Developer` で選ぶ（`xcode-select --switch` はしない）。agent の sandbox では、下の command は cache への書き込みと process 一覧の読取を拒否されるので、最初から sandbox の外で実行する（Codex では `require_escalated`）。
 
 ```sh
 scripts/verify.py check --run all-gates
