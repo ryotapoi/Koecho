@@ -125,11 +125,19 @@ extension ReplacementRule: Codable {
 }
 
 public struct ReplacementMatch: Equatable {
-  public let range: UTF16Range
+  private let replacementUTF16Range: NSRange
   public let replacement: String  // Replacement content for a candidate or final preview region
 
+  public var range: UTF16Range {
+    UTF16Range(utf16NSRange: nsRange())
+  }
+
   public init(range: UTF16Range, replacement: String) {
-    self.range = range
+    self.replacementUTF16Range = range.nsRange
     self.replacement = replacement
+  }
+
+  public func nsRange() -> NSRange {
+    replacementUTF16Range
   }
 }

@@ -67,6 +67,7 @@
   "scripts/human-review.sh": 2,
   "scripts/test_input_panel_verify.py": 1,
   "scripts/test_verify.py": 1,
+  "scripts/testdata/source-rule-violations/SR10/Concurrency.swift": 2,
   "scripts/verify.py": 16,
   "scripts/xcstrings_key_order.swift": 1,
   "specs/input-panel/InputPanel.tla": 83,

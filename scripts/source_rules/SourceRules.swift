@@ -6,7 +6,7 @@ struct SourceRule {
   enum Target: CustomStringConvertible {
     case path(String)
     case name(String, paths: [String])
-    case swiftFiles(in: [String])
+    case swiftFiles(in: [String], requiring: [String] = [])
 
     var description: String {
       switch self {
@@ -14,7 +14,7 @@ struct SourceRule {
         "path \(path)"
       case .name(let name, let paths):
         "name \(name) in \(paths.joined(separator: ", "))"
-      case .swiftFiles(let directories):
+      case .swiftFiles(let directories, _):
         "Swift files in \(directories.joined(separator: ", "))"
       }
     }
@@ -26,7 +26,10 @@ struct SourceRule {
         return fileManager.fileExists(atPath: root.appendingPathComponent(path).path) ? [path] : []
       case .name(_, let paths):
         return paths.filter { fileManager.fileExists(atPath: root.appendingPathComponent($0).path) }
-      case .swiftFiles(let directories):
+      case .swiftFiles(let directories, let requiredPaths):
+        for path in requiredPaths where !fileManager.fileExists(atPath: root.appendingPathComponent(path).path) {
+          throw SourceRuleFailure("Required source rule target is missing: \(path)")
+        }
         return try directories.flatMap { try swiftPaths(below: $0, in: root) }.sorted()
       }
     }
@@ -45,6 +48,7 @@ struct SourceRule {
   let target: Target
   let guards: [SourceGuard]
   var ratchet: String? = nil
+  var reportingOnly = false
 }
 
 struct SourceRuleFile {
@@ -290,6 +294,7 @@ func checkSourceRules(_ rules: [SourceRule], root: URL, externalFixtureRules: Se
   var problems: [String] = []
   for rule in rules {
     problems += try rule.verifyFixtures(in: fixtures.appendingPathComponent(rule.id))
+    guard !rule.reportingOnly else { continue }
     let inputs = try rule.target.paths(in: root).map { try SourceRuleInput($0, in: root) }
     let findings = try rule.violations(in: inputs)
     if let ratchet = rule.ratchet {

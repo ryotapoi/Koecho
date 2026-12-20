@@ -1,0 +1,15 @@
+[
+  {
+    "guardID": "text-storage-write",
+    "mutation": "Reference textStorage outside VoiceInputTextView, including reads and key paths",
+    "fixture": "Koecho/OutsideTextView.swift",
+    "supportingFiles": ["Koecho/VoiceInputTextView.swift"],
+    "diagnosticLines": [4, 5, 9, 11, 17, 19, 20, 27, 30, 33, 38, 43, 48, 55, 65, 70, 80, 81, 82, 82, 83]
+  },
+  {
+    "guardID": "replacement-range",
+    "mutation": "Read the stored replacement range from a different method, directly or through a key path",
+    "fixture": "Packages/KoechoKit/Sources/KoechoCore/ReplacementRule.swift",
+    "diagnosticLines": [13, 17, 21, 25]
+  }
+]

@@ -307,7 +307,7 @@ Koecho はすでに `KoechoCore`（Foundation などだけを import）と `Koec
 
 #### R13・M08 本文の書き込みと IME
 
-- 【既存】`private(set) var inputText`。【規則】SR11: `textStorage` を変える呼び出しを `VoiceInputTextView.swift` の中に限る。
+- 【既存】`private(set) var inputText`。【規則】SR11: 製品 Swift での `textStorage` の参照を、読み取りも含めて `Koecho/VoiceInputTextView.swift` の中に限る。
 - 【新】本文を変える入口（音声の確定・途中、置換、スクリプトの出力、ロック、貼り付け失敗の復元、手動操作）を行にし、各行を「変換中の文字がある状態」で実行して、変換中の文字と確定済みの本文が残ることを確かめる表のテスト。92c5d55 の修正を今のコードで戻すとロックの行、fae4943 の修正を戻すと音声の確定の行で失敗する見込み。
 
 #### M07 クリップボード
@@ -404,8 +404,8 @@ guard は実装したときの数で数え直す。下は設計の見込み。1 
 | SR8a | 採らなかった案（Settings scene、TextEditor・swizzling、startDictation、installTap） | 4〜5 | mutation | 対象ファイル以外（N11） |
 | SR8b | 採らなかった案（記録の monitor、Ducker の共有、並べ替え、detector の timer） | 4〜5 | mutation | 対象ファイル以外（N11） |
 | SR9 | await の後の代入を反映 closure に限る（ratchet） | 1 | b2d1530^ の `refresh` | 状態の持ち主以外の型、Combine の sink |
-| SR10 | 抑制の数え上げ | 1 | mutation | なし |
-| SR11 | `textStorage` の変更と UTF-16 の範囲の生の値を 1 ファイルに限る | 2 | mutation | NSTextView の API 越しの変更（`insertText` など） |
+| SR10 | Swift の並行性抑制の数え上げ | 1 | mutation | コメント・文字列・製品とテスト以外のソース |
+| SR11 | 製品 Swift での `textStorage` の識別子参照を読み取りも含めて `Koecho/VoiceInputTextView.swift` に限定し、置換の格納座標を `ReplacementMatch` の初期化と `nsRange()` に閉じる | 2 | mutation | 文字列による KVC、`VoiceInputTextView` が外へ渡した storage の利用、`insertText` などの `NSTextView` API、置換以外の `NSRange` |
 | links | `links.tsv` の両側の実在と、遷移の event の網羅 | 4 | 今の HEAD（4 つの実在しない名前） | 対応が正しいか（N4） |
 | comment-budget | 上限の超過・未更新・更新モードでの引き上げ | 3 | mutation | 入れ替え（N9） |
 | xcode-version | ファイルが無い、版が違う | 2 | mutation | MCP の build、build 番号 |

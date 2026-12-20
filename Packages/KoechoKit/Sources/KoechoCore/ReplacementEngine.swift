@@ -58,7 +58,7 @@ public func applyReplacementRules(
     if !replacedText.utf16.elementsEqual(result.utf16) {
       let source = result as NSString
       let changedMatches = matches.filter {
-        !source.substring(with: $0.range.nsRange).utf16.elementsEqual($0.replacement.utf16)
+        !source.substring(with: $0.nsRange()).utf16.elementsEqual($0.replacement.utf16)
       }
       edits.append(contentsOf: changedMatches.reversed())
     }
@@ -170,7 +170,7 @@ public struct ReplacementApplication {
     let edits = matches.sorted { $0.range.location > $1.range.location }
     self.edits = edits
     self.text = edits.reduce(text) { result, edit in
-      (result as NSString).replacingCharacters(in: edit.range.nsRange, with: edit.replacement)
+      (result as NSString).replacingCharacters(in: edit.nsRange(), with: edit.replacement)
     }
   }
 

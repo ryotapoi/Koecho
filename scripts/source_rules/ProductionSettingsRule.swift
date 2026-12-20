@@ -1,8 +1,8 @@
 import SwiftParser
 import SwiftSyntax
 
-private let productionDirectories = ["Koecho", "Packages/KoechoKit/Sources"]
-private let testDirectories = ["KoechoTests", "Packages/KoechoKit/Tests"]
+let productionDirectories = ["Koecho", "Packages/KoechoKit/Sources"]
+let testDirectories = ["KoechoTests", "Packages/KoechoKit/Tests"]
 private let compositionRoots: Set = ["Koecho/KoechoApp.swift", "Koecho/HostedTestDefaults.swift"]
 private let loggerSubsystemPath = "Packages/KoechoKit/Sources/KoechoCore/LoggerSubsystem.swift"
 

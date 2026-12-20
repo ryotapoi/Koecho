@@ -507,7 +507,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
       else { continue }
 
       let glyphRange = layoutManager.glyphRange(
-        forCharacterRange: match.range.nsRange,
+        forCharacterRange: match.nsRange(),
         actualCharacterRange: nil
       )
 
@@ -699,7 +699,7 @@ final class CaretReplacementPreview {
     let match: ReplacementMatch
 
     var label: String {
-      let original = (text as NSString).substring(with: match.range.nsRange)
+      let original = (text as NSString).substring(with: match.nsRange())
       return "\(original) → \(match.replacement.isEmpty ? "∅" : match.replacement)"
     }
   }

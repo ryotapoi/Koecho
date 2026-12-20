@@ -23,6 +23,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 
@@ -61,19 +62,57 @@ def inventory_changes(inventories):
                 print(f'{sign} {entry}')
 
 
+def swift_command(tool, directory):
+    swift = Path(subprocess.check_output(['xcrun', '--find', tool], text=True).strip())
+    host = swift.parent.parent / 'lib/swift/host'
+    return [
+        'xcrun', '--sdk', 'macosx', tool, '-module-cache-path', str(directory), '-I', str(host), '-L', str(host),
+        '-Xlinker', '-rpath', '-Xlinker', str(host), '-lSwiftSyntax', '-lSwiftParser',
+    ]
+
+
 def swift_tests(sources):
     if not sources:
         return {}
-    swift = Path(subprocess.check_output(['xcrun', '--find', 'swift'], text=True).strip())
-    host = swift.parent.parent / 'lib/swift/host'
     with tempfile.TemporaryDirectory(prefix='koecho-test-inventory-') as directory:
-        command = [
-            str(swift), '-module-cache-path', directory, '-I', str(host), '-L', str(host),
-            '-Xlinker', '-rpath', '-Xlinker', str(host), '-lSwiftSyntax', '-lSwiftParser',
-            'scripts/swift_test_inventory.swift',
-        ]
+        command = swift_command('swift', directory) + ['scripts/swift_test_inventory.swift']
         output = subprocess.check_output(command, input=json.dumps(sources), encoding='utf-8')
     return json.loads(output)
+
+
+def capture_swift_sources(revision, root):
+    with subprocess.Popen(['git', 'archive', revision], stdout=subprocess.PIPE) as archive:
+        with tarfile.open(fileobj=archive.stdout, mode='r|') as files:
+            for entry in files:
+                if entry.isfile() and entry.name.endswith('.swift'):
+                    path = root / entry.name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(files.extractfile(entry).read())
+        if archive.wait() != 0:
+            raise subprocess.CalledProcessError(archive.returncode, archive.args)
+
+
+def swift_suppression_inventories():
+    with tempfile.TemporaryDirectory(prefix='koecho-suppression-inventory-') as directory:
+        root = Path(directory)
+        binary = root / 'source-rules'
+        sources = sorted(Path('scripts/source_rules').glob('*.swift'))
+        subprocess.run(swift_command('swiftc', root) + [*sources, '-o', binary], check=True)
+        inventories = {}
+        for sign, revision in (('-', base), ('+', 'HEAD')):
+            destination = root / sign
+            capture_swift_sources(revision, destination)
+            output = subprocess.check_output([binary, '--suppression-inventory', destination])
+            inventories[sign] = json.loads(output)
+        return inventories
+
+
+def list_swift_suppression_counts(inventories):
+    before = inventories['-']['counts']
+    after = inventories['+']['counts']
+    print('Swift concurrency suppressions (previous -> current, change)')
+    for kind, count in sorted(after.items()):
+        print(f'{kind}: {before[kind]} -> {count} ({count - before[kind]:+d})')
 
 
 def test_inventories():
@@ -108,6 +147,37 @@ def patch(*paths):
         print(text, end='')
 
 
+def list_changed_suppressions(swift_lines):
+    suppression = re.compile(
+        r'swiftlint:(?:disable|enable)'
+        r'|shellcheck\s+disable|#\s*(?:noqa\b|type:\s*ignore\b)|unittest\.skip|@pytest\.mark\.(?:skip|xfail)'
+        r'|\bskipTest\(|\bwithKnownIssue\(|@Test\s*\(\s*\.(?:disabled|enabled)|\bXCTSkip\w*\(')
+    paths = ('*.swift', '*.py', '*.sh', ':(exclude)scripts/human-review.sh')
+    names = diff(*paths, options=('--name-only', '-z')).split('\0')
+    for name in filter(None, names):
+        header = []
+        positions = {}
+        shown = False
+        patch_text = diff(f':(literal){name}', options=('--unified=0',))
+        for line in patch_text.split('\n'):
+            if line.startswith('diff --git '):
+                header = [line]
+                positions = {}
+                shown = False
+            elif hunk := re.match(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@', line):
+                positions = {'-': int(hunk[1]), '+': int(hunk[2])}
+            elif not positions and line.startswith(('--- ', '+++ ')):
+                header.append(line)
+            elif line[:1] in positions:
+                sign = line[0]
+                if positions[sign] in swift_lines[sign].get(name, ()) or suppression.search(line[1:]):
+                    if not shown:
+                        print(*header, sep='\n')
+                        shown = True
+                    print(line)
+                positions[sign] += 1
+
+
 print('Golden changes')
 patch('scripts/testdata/*.golden', ':(exclude)*comment-budget.golden')
 print('\nTest function changes')
@@ -122,24 +192,9 @@ patch('scripts/source_rules/', 'scripts/testdata/source-rule-violations/', 'docs
       '.swiftlint.yml', '.swiftlint.yaml', '.claude/rules/')
 print('\nComment budget and suppressions')
 patch('*comment-budget.golden')
-suppression = re.compile(
-    r'@unchecked\s+Sendable|nonisolated\(unsafe\)|@preconcurrency|swiftlint:(?:disable|enable)'
-    r'|shellcheck\s+disable|#\s*(?:noqa\b|type:\s*ignore\b)|unittest\.skip|@pytest\.mark\.(?:skip|xfail)'
-    r'|\bskipTest\(|\bwithKnownIssue\(|@Test\s*\(\s*\.(?:disabled|enabled)|\bXCTSkip\w*\(')
-header = []
-showed = False
-for line in diff('*.swift', '*.py', '*.sh', ':(exclude)scripts/human-review.sh',
-                 options=('--unified=0',)).splitlines():
-    if line.startswith('diff --git '):
-        header = [line]
-        showed = False
-    elif line.startswith(('--- ', '+++ ')):
-        header.append(line)
-    elif line.startswith(('+', '-')) and suppression.search(line[1:]):
-        if not showed:
-            print(*header, sep='\n')
-            showed = True
-        print(line)
+inventories = swift_suppression_inventories()
+list_swift_suppression_counts(inventories)
+list_changed_suppressions({sign: inventory['lines'] for sign, inventory in inventories.items()})
 print('\nXcode version and formal specifications (including faults)')
 patch('.xcode-version', 'specs/')
 PY

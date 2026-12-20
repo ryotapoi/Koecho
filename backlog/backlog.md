@@ -25,9 +25,9 @@
 
   設計の SR8b（ショートカットの記録の monitor と `onKeyPress`、`OutputVolumeDucker` からの `AudioDeviceManager` の参照、設定の Scripts 一覧の `reorderContainer`、`ModifierTapDetector` の timer）。fixture で各 guard が失敗することを示したら完了とする。
 
-- [ ] 並行性の警告の抑制を一覧に出し、本文と置換の座標を書き換える場所を 1 か所に限る
+- [x] 並行性の警告の抑制を一覧に出し、本文と置換の座標を書き換える場所を 1 か所に限る
 
-  設計の SR10・SR11。抑制（`@unchecked Sendable`、`nonisolated(unsafe)`、`@preconcurrency`）の数を `human-review.sh` の一覧に出し、`textStorage` の変更と UTF-16 の範囲の生の値に触れる場所を限る。fixture で各 guard が失敗することを示したら完了とする。
+  設計の SR10・SR11。抑制（`@unchecked Sendable`、`nonisolated(unsafe)`、`@preconcurrency`）の数を `human-review.sh` の一覧に出し、`textStorage` の読み取りを含む参照と UTF-16 の範囲の生の値に触れる場所を限る。fixture で各 guard が失敗することを示したら完了とする。
 
 - [x] スクリプトのコマンドと置換の座標を、区別した型にする
 
