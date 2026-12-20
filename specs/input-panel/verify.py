@@ -142,8 +142,8 @@ WITNESSES = (
 )
 CLIPBOARD_WITNESSES = (
     "CopyWhileWaitingToSend", "CopyWhileRestoreDue",
-    "ExternalCopyAvailableForPaste", "RecordedCopyAvailableForPaste",
-    "CopyLostAfterRecording", "CopyLostAfterCheck", "ConsecutiveOwnedWrites", "OriginalRestored",
+    "ExternalCopyAvailableForPaste", "CopyAfterPasteClearSurvivesRestore",
+    "CopyLostAfterSave", "CopyLostAfterCheck", "ConsecutiveOwnedWrites", "OriginalRestored",
 )
 CLIPBOARD_RULE = "RestoreSkipsChangedClipboard"
 VOICE_BOUNDS = (2, 3, 2)

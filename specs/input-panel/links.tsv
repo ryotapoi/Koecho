@@ -29,8 +29,9 @@ InputPanel	SendPaste	ClipboardPaster.paste CGEventClient.simulatePaste LiveCGEve
 InputPanel	FinishPaste	InputPanelController.pasteAndRecord ClipboardPaster.restoreClipboard	InputPanelState.finishPaste
 InputPanel	OpenDeferred	KoechoApp.togglePanel InputPanelController.showPanel InputPanelController.pasteAndRecord	InputPanelState.openDeferred
 InputPanel	DropDeferred	InputPanelController.pasteAndRecord	-
-Pasteboard	WritePaste	ClipboardPaster.paste NSPasteboard.snapshot NSPasteboard.writeText	-
-Pasteboard	RecordChangeCount	ClipboardPaster.PendingClipboardRestore.init	-
+Pasteboard	PreparePaste	ClipboardPaster.paste NSPasteboard.snapshot	-
+Pasteboard	ClearForPaste	ClipboardPaster.PendingClipboardRestore.init	-
+Pasteboard	WritePaste	ClipboardPaster.paste NSPasteboard.writeText	-
 Pasteboard	ExternalCopy	-	-
 Pasteboard	SendEnds	ClipboardPaster.paste LiveCGEventClient.simulatePaste InputPanelController.pasteAndRecord	-
 Pasteboard	CheckRestore	ClipboardPaster.restoreClipboard	-

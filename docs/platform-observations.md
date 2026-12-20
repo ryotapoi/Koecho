@@ -26,9 +26,9 @@ macOS 27.3（26C62）と Xcode 27.3 で `scripts/verify.py history-ui-tests --ru
 
 ## macOS 27.2.1 でのクリップボード復元
 
-公開 AppKit API には、期待する `changeCount` と一致する場合だけクリップボード全体を置き換える操作がない。`clearContents()` は既存内容を消去し、`writeObjects(_:) -> Bool` は項目の追加結果を返す。貼り付け用の本文を書き込む `setString` と、その直後の `changeCount` の読み取りは別の呼び出しで、読み取りはその時点の番号を返す。別プロセスはこれらの間や、復元直前の確認と消去・書き込みの間にもコピーできる。[NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard) [changeCount](https://developer.apple.com/documentation/appkit/nspasteboard/changecount)
+公開 AppKit API には、期待する `changeCount` と一致する場合だけクリップボード全体を置き換える操作がない。`clearContents()` は既存内容を消去し、`writeObjects(_:) -> Bool` は項目の追加結果を返す。現在の Koecho は貼り付け用の `clearContents()` が返す更新番号を記録してから、`setString` で本文を書く。別プロセスは退避と消去の間、消去と本文書き込みの間、復元直前の確認と消去・書き込みの間にもコピーできる。[NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard) [changeCount](https://developer.apple.com/documentation/appkit/nspasteboard/changecount)
 
-macOS 27.2.1（26B131）の固有名のクリップボードを使った同期実験では、貼り付け用の消去が番号2を返し、本文の書き込み直後に別プロセスがコピーした。Koecho はそのコピーの番号3を記録した。復元直前にも3を読み、一致したためコピーを消去して退避内容を戻した。別の同期実験では、復元直前の確認後かつ消去前のコピーが消えた。消去後かつ退避内容の書き込み前のコピーは残り、復元側の `writeObjects` は `false` を返した。遅延復元と貼り付け失敗直後の復元で同じ結果を観測した。これらは当該環境での観測で、貼り付け先の読み取りやキーの配送は実験の対象外。
+本文を書いた後に更新番号を読む当時の実装を、macOS 27.2.1（26B131）の固有名のクリップボードを使った同期実験で確認した。貼り付け用の消去が番号2を返し、本文の書き込み直後に別プロセスがコピーした。Koecho はそのコピーの番号3を記録した。復元直前にも3を読み、一致したためコピーを消去して退避内容を戻した。別の同期実験では、復元直前の確認後かつ消去前のコピーが消えた。消去後かつ退避内容の書き込み前のコピーは残り、復元側の `writeObjects` は `false` を返した。遅延復元と貼り付け失敗直後の復元で同じ結果を観測した。これらは当該環境での観測で、貼り付け先の読み取りやキーの配送は実験の対象外。
 
 ## macOS 26 での Speech / Audio 観測
 

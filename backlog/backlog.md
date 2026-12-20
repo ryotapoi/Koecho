@@ -47,7 +47,7 @@
 
   XCTest の階層取得に伴う AppKit・Security の処理と特定し、警告は残す。[プラットフォーム観測](../docs/platform-observations.md#macos-273-での履歴-ui-テストの警告)
 
-- [ ] クリップボードのモデルと Swift で、更新番号を記録する順序を揃える
+- [x] クリップボードのモデルと Swift で、更新番号を記録する順序を揃える
 
   優先度は低い。[クリップボードのモデル](../specs/input-panel/Pasteboard.tla)は貼り付け本文を書いた後に更新番号を記録するが、Swift は `clearContents` の返値を記録してから本文を書く（[記録の位置](../Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift#L114)）。製品の動きは変わらないが、モデルの到達例（CopyLostAfterRecording）やコメント・`specs/input-panel/links.tsv` を読む人が、今の Koecho で同じコピー消失が起きると取り違えうる。Swift で外部のコピーが消えうる隙間は、退避から `clearContents` までの間にある。
 
