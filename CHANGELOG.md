@@ -4,6 +4,17 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.4 — 2026-12-21
+
+### Internal
+
+- Koecho has no user-facing changes in this version.
+- Verification now rejects reintroducing implementation choices that were deliberately avoided for the Settings window, dictation, input level metering, the shortcut recorder, volume ducking, and script list reordering.
+- Script commands and text replacement ranges now use distinct types, so a raw string cannot be passed to the shell and ranges in different units cannot be mixed.
+- Only the input text view can reference its text storage.
+- Previews no longer leave preference files in `~/Library/Preferences`.
+- Most architecture decision records and code comments were removed or replaced by checks.
+
 ## 2.2.3 — 2026-12-20
 
 ### Bug Fixes
