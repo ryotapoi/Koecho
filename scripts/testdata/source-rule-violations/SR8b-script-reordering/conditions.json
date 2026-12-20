@@ -1,0 +1,8 @@
+[
+  {
+    "guardID": "script-reorder-modifiers",
+    "mutation": "allow-script-reorder-modifiers",
+    "fixture": "Koecho/ScriptManagementView.swift",
+    "diagnosticLines": [2, 3]
+  }
+]

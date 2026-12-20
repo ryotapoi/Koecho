@@ -1,0 +1,8 @@
+[
+  {
+    "guardID": "modifier-tap-scheduling",
+    "mutation": "allow-modifier-tap-scheduling",
+    "fixture": "Packages/KoechoKit/Sources/KoechoCore/ModifierTapDetector.swift",
+    "diagnosticLines": [2, 3, 4]
+  }
+]

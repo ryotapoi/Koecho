@@ -61,6 +61,93 @@ let audioMeteringRule = SourceRule(
   ]
 )
 
+let shortcutRecordingRule = SourceRule(
+  id: "SR8b-shortcut-recording",
+  target: .path("Koecho/ShortcutKeyRecorder.swift"),
+  guards: [
+    rejectedReferences(
+      id: "shortcut-event-handling",
+      names: ["addLocalMonitorForEvents", "onKeyPress"],
+      message: "Use performKeyEquivalent to record shortcuts."
+    )
+  ]
+)
+
+let outputVolumeDuckingRule = SourceRule(
+  id: "SR8b-output-volume-ducking",
+  target: .path("Packages/KoechoKit/Sources/KoechoPlatform/OutputVolumeDucker.swift"),
+  guards: [
+    rejectedReferences(
+      id: "audio-device-manager",
+      names: ["AudioDeviceManager"],
+      message: "Use OutputVolumeDucker's own CoreAudio helpers scoped to output devices."
+    )
+  ]
+)
+
+let scriptReorderingRule = SourceRule(
+  id: "SR8b-script-reordering",
+  target: .path("Koecho/ScriptManagementView.swift"),
+  guards: [
+    rejectedReferences(
+      id: "script-reorder-modifiers",
+      names: ["reorderContainer", "reorderable"],
+      message: "Use onMove for script reordering."
+    )
+  ]
+)
+
+let modifierTapTimingRule = SourceRule(
+  id: "SR8b-modifier-tap-timing",
+  target: .path("Packages/KoechoKit/Sources/KoechoCore/ModifierTapDetector.swift"),
+  guards: [
+    rejectedReferences(
+      id: "modifier-tap-scheduling",
+      names: ["Timer", "DispatchQueue", "Task"],
+      message: "Keep scheduling in HotkeyService and pass time into ModifierTapDetector."
+    )
+  ]
+)
+
+private func rejectedReferences(
+  id: String, names: Set<String>, message: String
+) -> SourceGuard {
+  SourceGuard(id: id, message: message) { tree, _ in
+    let visitor = RejectedReferences(names: names)
+    visitor.walk(tree)
+    return visitor.violations
+  }
+}
+
+private final class RejectedReferences: SyntaxVisitor {
+  private let names: Set<String>
+  var violations: [Syntax] = []
+
+  init(names: Set<String>) {
+    self.names = names
+    super.init(viewMode: .sourceAccurate)
+  }
+
+  override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
+    record(node.baseName)
+  }
+
+  override func visit(_ node: IdentifierTypeSyntax) -> SyntaxVisitorContinueKind {
+    record(node.name)
+  }
+
+  override func visit(_ node: MemberTypeSyntax) -> SyntaxVisitorContinueKind {
+    record(node.name)
+  }
+
+  private func record(_ name: TokenSyntax) -> SyntaxVisitorContinueKind {
+    if let identifier = name.identifier, names.contains(identifier.name) {
+      violations.append(Syntax(name))
+    }
+    return .visitChildren
+  }
+}
+
 private func referenceName(_ expression: ExprSyntax) -> String? {
   expression.as(DeclReferenceExprSyntax.self)?.baseName.identifier?.name
     ?? expression.as(MemberAccessExprSyntax.self)?.declName.baseName.identifier?.name

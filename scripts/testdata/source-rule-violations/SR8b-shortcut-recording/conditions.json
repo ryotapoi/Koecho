@@ -1,0 +1,8 @@
+[
+  {
+    "guardID": "shortcut-event-handling",
+    "mutation": "allow-shortcut-event-handling",
+    "fixture": "Koecho/ShortcutKeyRecorder.swift",
+    "diagnosticLines": [2, 3]
+  }
+]

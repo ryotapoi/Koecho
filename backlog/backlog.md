@@ -21,7 +21,7 @@
 
   設計の SR8a（`Settings` scene、`TextEditor` と swizzling、`startDictation`、`AudioInputLevelMonitor` の `installTap`）。過去の違反が無いので、意図して作った違反の fixture で各 guard が失敗することを示したら完了とする。
 
-- [ ] ショートカットの記録・音量・並べ替え・修飾キー判定の分け方を、採らなかった案に戻さない規則を入れる
+- [x] ショートカットの記録・音量・並べ替え・修飾キー判定の分け方を、採らなかった案に戻さない規則を入れる
 
   設計の SR8b（ショートカットの記録の monitor と `onKeyPress`、`OutputVolumeDucker` からの `AudioDeviceManager` の参照、設定の Scripts 一覧の `reorderContainer`、`ModifierTapDetector` の timer）。fixture で各 guard が失敗することを示したら完了とする。
 
