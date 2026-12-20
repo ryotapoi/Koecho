@@ -27,7 +27,7 @@ struct ScriptInterfaceProbe {
     ]
     let environments = try scenarios.mapValues { (context, parentEnvironment) in
       let process = runner.makeProcess(
-        scriptPath: "example", context: context, parentEnvironment: parentEnvironment)
+        command: ShellCommand(configuredText: "example"), context: context, parentEnvironment: parentEnvironment)
       guard let environment = process.environment else {
         throw ProbeError.environmentNotSet
       }

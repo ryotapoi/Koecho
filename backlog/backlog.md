@@ -29,7 +29,7 @@
 
   設計の SR10・SR11。抑制（`@unchecked Sendable`、`nonisolated(unsafe)`、`@preconcurrency`）の数を `human-review.sh` の一覧に出し、`textStorage` の変更と UTF-16 の範囲の生の値に触れる場所を限る。fixture で各 guard が失敗することを示したら完了とする。
 
-- [ ] スクリプトのコマンドと置換の座標を、区別した型にする
+- [x] スクリプトのコマンドと置換の座標を、区別した型にする
 
   設計の案 0（`ShellCommand`、UTF-16 の範囲の型）。外から来た文字列を直接 shell に渡すコードと、単位の違う範囲を混ぜるコードが compile エラーになることを示したら完了とする。
 

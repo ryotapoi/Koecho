@@ -122,7 +122,11 @@ final class ScriptExecutionService {
   ) -> Task<ScriptRunnerResult, any Error> {
     let runner = makeScriptRunner()
     let task = Task {
-      try await runner.run(scriptPath: script.scriptPath, input: input, context: context)
+      guard let command = script.shellCommand else {
+        try Task.checkCancellation()
+        throw ScriptRunnerError.emptyScript
+      }
+      return try await runner.run(command: command, input: input, context: context)
     }
     runningTask = task
     return task

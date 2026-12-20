@@ -86,7 +86,7 @@ final class ReplacementService {
     let targets = if let target = textView.navigatedReplacementTarget(rules: rules), candidates.contains(target) {
       [target]
     } else {
-      replacementTargets(candidates, selection: textView.selectedRange())
+      replacementTargets(candidates, selection: UTF16Range(utf16NSRange: textView.selectedRange()))
     }
     replaceOccurrences(targets, in: text, rules: rules)
   }
@@ -101,7 +101,7 @@ final class ReplacementService {
     let text = textView.string
     let candidates = findReplacementCandidates(rules, in: text)
     guard let target = replacementNavigationTarget(
-      candidates, selection: textView.selectedRange(),
+      candidates, selection: UTF16Range(utf16NSRange: textView.selectedRange()),
       currentTarget: textView.navigatedReplacementTarget(rules: rules), direction: direction)
     else { return }
     showCandidates(candidates, in: text, rules: rules)
@@ -133,15 +133,17 @@ final class ReplacementService {
       return
     }
     let application = ReplacementApplication(matches, to: text)
-    let selection = textView.selectedRange()
+    let selection = UTF16Range(utf16NSRange: textView.selectedRange())
     let start = application.mapInsertionPoint(selection.location)
-    let end = application.mapInsertionPoint(NSMaxRange(selection))
+    let end = application.mapInsertionPoint(selection.upperBound)
     let voicePoint = application.mapInsertionPoint(voiceCoordinator.voiceInsertionPoint)
     voiceCoordinator.moveVoiceInsertionPoint(to: voicePoint, in: application.text)
     appState.setInputText(application.text)
     appState.errorMessage = nil
     textView.replaceText(
-      application.text, selecting: NSRange(location: start, length: end - start), applying: .manual(matches))
+      application.text,
+      selecting: UTF16Range(location: start, length: end - start).nsRange,
+      applying: .manual(matches))
     refreshCandidates()
   }
 

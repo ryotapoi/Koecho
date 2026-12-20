@@ -52,24 +52,21 @@ public nonisolated final class ScriptRunner: Sendable {
   }
 
   /// Run a shell command, passing `input` via stdin and returning stdout.
-  ///
-  /// `scriptPath` is passed directly to `/bin/sh -c` as a shell command string.
-  /// Do not pass untrusted input as `scriptPath`.
   public func run(
-    scriptPath: String,
+    command: ShellCommand,
     input: String,
     context: ScriptRunnerContext = ScriptRunnerContext()
   ) async throws -> ScriptRunnerResult {
     try Task.checkCancellation()
-    guard !scriptPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    guard !command.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       logger.error("Script command is empty")
       throw ScriptRunnerError.emptyScript
     }
 
-    logger.info("Running script: \(scriptPath)")
+    logger.info("Running script: \(command.text)")
 
     let process = makeProcess(
-      scriptPath: scriptPath,
+      command: command,
       context: context,
       parentEnvironment: ProcessInfo.processInfo.environment
     )
@@ -112,7 +109,7 @@ public nonisolated final class ScriptRunner: Sendable {
           }
 
           if completion.timedOut {
-            logger.error("Script timed out: \(scriptPath)")
+            logger.error("Script timed out: \(command.text)")
             continuation.resume(throwing: ScriptRunnerError.timeout)
             return
           }
@@ -178,7 +175,7 @@ public nonisolated final class ScriptRunner: Sendable {
           stdoutCollector.stop()
           stderrCollector.stop()
           process.terminationHandler = nil
-          logger.error("Failed to launch script: \(scriptPath), error: \(error)")
+          logger.error("Failed to launch script: \(command.text), error: \(error)")
           continuation.resume(throwing: error)
         }
       }
@@ -186,7 +183,7 @@ public nonisolated final class ScriptRunner: Sendable {
       state.requestCancellation()
     }
 
-    logger.info("Script completed: \(scriptPath)")
+    logger.info("Script completed: \(command.text)")
     return result
   }
 
@@ -201,13 +198,13 @@ public nonisolated final class ScriptRunner: Sendable {
   }
 
   func makeProcess(
-    scriptPath: String,
+    command: ShellCommand,
     context: ScriptRunnerContext,
     parentEnvironment: [String: String]
   ) -> Process {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = ["-c", scriptPath]
+    process.arguments = ["-c", command.text]
     // Avoid inheriting the app process cwd and private TCC-related variables.
     // Inheriting __CF_* values has triggered microphone permission prompts in child processes.
     process.currentDirectoryURL = FileManager.default.temporaryDirectory

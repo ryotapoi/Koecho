@@ -1,11 +1,10 @@
-import Foundation
 import KoechoCore
 
 struct PendingVoicePreview {
-  private var displayedVoiceRange: NSRange
+  private var displayedVoiceRange: UTF16Range
   private(set) var isDeleted = false
 
-  init(range: NSRange) {
+  init(range: UTF16Range) {
     displayedVoiceRange = range
   }
 
@@ -21,17 +20,19 @@ struct PendingVoicePreview {
     for edit in edits { updateDisplayedVoiceRange(for: edit) }
   }
 
-  func affectsVoice(_ range: NSRange) -> Bool {
-    NSMaxRange(range) > displayedVoiceRange.location && range.location < NSMaxRange(displayedVoiceRange)
+  func affectsVoice(_ range: UTF16Range) -> Bool {
+    range.upperBound > displayedVoiceRange.location && range.location < displayedVoiceRange.upperBound
   }
 
   private mutating func updateDisplayedVoiceRange(for edit: ReplacementMatch) {
     let delta = edit.replacement.utf16.count - edit.range.length
     if affectsVoice(edit.range) {
-      displayedVoiceRange = NSUnionRange(displayedVoiceRange, edit.range)
-      displayedVoiceRange.length += delta
-    } else if NSMaxRange(edit.range) <= displayedVoiceRange.location {
-      displayedVoiceRange.location += delta
+      let start = min(displayedVoiceRange.location, edit.range.location)
+      let end = max(displayedVoiceRange.upperBound, edit.range.upperBound)
+      displayedVoiceRange = UTF16Range(location: start, length: end - start + delta)
+    } else if edit.range.upperBound <= displayedVoiceRange.location {
+      displayedVoiceRange = UTF16Range(
+        location: displayedVoiceRange.location + delta, length: displayedVoiceRange.length)
     }
   }
 }

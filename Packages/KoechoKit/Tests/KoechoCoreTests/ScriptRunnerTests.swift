@@ -20,7 +20,7 @@ nonisolated struct ScriptRunnerTests {
     defer { try? FileManager.default.removeItem(atPath: path) }
 
     let runner = ScriptRunner()
-    let result = try await runner.run(scriptPath: path, input: "")
+    let result = try await runner.run(command: .init(configuredText: path), input: "")
 
     #expect(result.output == "trimmed")
   }
@@ -30,21 +30,21 @@ nonisolated struct ScriptRunnerTests {
     defer { try? FileManager.default.removeItem(atPath: path) }
 
     let runner = ScriptRunner()
-    let result = try await runner.run(scriptPath: path, input: "")
+    let result = try await runner.run(command: .init(configuredText: path), input: "")
 
     #expect(result.output == "output")
     #expect(result.stderr == "debug info")
   }
 
   @Test func capturesShortLivedTransformation() async throws {
-    let result = try await ScriptRunner().run(scriptPath: "tr a-z A-Z", input: "original")
+    let result = try await ScriptRunner().run(command: .init(configuredText: "tr a-z A-Z"), input: "original")
 
     #expect(result.output == "ORIGINAL")
   }
 
   @Test func passesLargeUTF8InputWithoutTruncation() async throws {
     let input = String(repeating: "日本語🗣 line\n", count: 100000) + "end"
-    let result = try await ScriptRunner().run(scriptPath: "cat", input: input)
+    let result = try await ScriptRunner().run(command: .init(configuredText: "cat"), input: input)
     #expect(result.output == input)
   }
 
@@ -54,7 +54,7 @@ nonisolated struct ScriptRunnerTests {
     let input = String(repeating: "日本語🗣", count: 100000)
     let task = Task {
       try await ScriptRunner(timeout: 4).run(
-        scriptPath: fixture.command(redirectOutput: true), input: input)
+        command: .init(configuredText: fixture.command(redirectOutput: true)), input: input)
     }
 
     let readerPID = await fixture.waitUntilReady()
@@ -82,15 +82,15 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
     switch resultKind {
     case "success":
-      let result = try await runner.run(scriptPath: command, input: input)
+      let result = try await runner.run(command: .init(configuredText: command), input: input)
       #expect(result == ScriptRunnerResult(output: "done", stderr: "diagnostic"))
     case "nonzero":
       await #expect(throws: ScriptRunnerError.nonZeroExit(code: 2, stderr: "diagnostic")) {
-        try await runner.run(scriptPath: command, input: input)
+        try await runner.run(command: .init(configuredText: command), input: input)
       }
     default:
       await #expect(throws: ScriptRunnerError.emptyOutput) {
-        try await runner.run(scriptPath: command, input: input)
+        try await runner.run(command: .init(configuredText: command), input: input)
       }
     }
   }
@@ -98,13 +98,13 @@ nonisolated struct ScriptRunnerTests {
   @Test func repeatsShortLivedCustomScripts() async throws {
     let runner = ScriptRunner(timeout: 5, killDelay: 0.1)
     for _ in 0..<30 {
-      let result = try await runner.run(scriptPath: "tr a-z A-Z", input: "original")
+      let result = try await runner.run(command: .init(configuredText: "tr a-z A-Z"), input: "original")
       #expect(result.output == "ORIGINAL")
       await #expect(throws: ScriptRunnerError.nonZeroExit(code: 2, stderr: "error")) {
-        try await runner.run(scriptPath: "printf error >&2; exit 2", input: "")
+        try await runner.run(command: .init(configuredText: "printf error >&2; exit 2"), input: "")
       }
       await #expect(throws: ScriptRunnerError.emptyOutput) {
-        try await runner.run(scriptPath: ":", input: "")
+        try await runner.run(command: .init(configuredText: ":"), input: "")
       }
     }
   }
@@ -112,13 +112,13 @@ nonisolated struct ScriptRunnerTests {
   @Test func escalatesTimeoutWhenTermIsIgnored() async throws {
     await #expect(throws: ScriptRunnerError.timeout) {
       try await ScriptRunner(timeout: 0.1, killDelay: 0.1).run(
-        scriptPath: "trap '' TERM; while :; do :; done", input: "")
+        command: .init(configuredText: "trap '' TERM; while :; do :; done"), input: "")
     }
   }
 
   @Test func capturesOrderedOutputBeyondPipeCapacity() async throws {
     let result = try await ScriptRunner().run(
-      scriptPath: "awk 'BEGIN { for (i = 0; i < 20000; i++) { print i; print i > \"/dev/stderr\" } }'",
+      command: .init(configuredText: "awk 'BEGIN { for (i = 0; i < 20000; i++) { print i; print i > \"/dev/stderr\" } }'"),
       input: ""
     )
     let expected = (0..<20000).map(String.init).joined(separator: "\n")
@@ -130,8 +130,8 @@ nonisolated struct ScriptRunnerTests {
   @Test func preservesCompleteStderrAtTheCaptureLimit() async throws {
     let prefixCount = 128 * 1024 - "あ".utf8.count
     let result = try await ScriptRunner().run(
-      scriptPath:
-        #"/usr/bin/perl -e 'print "output"; print STDERR ("x" x \#(prefixCount)) . "\xE3\x81\x82"'"#,
+      command: .init(
+        configuredText: #"/usr/bin/perl -e 'print "output"; print STDERR ("x" x \#(prefixCount)) . "\xE3\x81\x82"'"#),
       input: ""
     )
 
@@ -156,7 +156,7 @@ nonisolated struct ScriptRunnerTests {
 
     let runner = ScriptRunner()
     if exitCode == 0 {
-      let result = try await runner.run(scriptPath: command, input: "")
+      let result = try await runner.run(command: .init(configuredText: command), input: "")
       let expectedOutput = String(repeating: "body\n", count: 40000) + "done"
       #expect(result.output == expectedOutput)
       #expect(result.stderr == expectedDiagnostic)
@@ -164,7 +164,7 @@ nonisolated struct ScriptRunnerTests {
       await #expect(
         throws: ScriptRunnerError.nonZeroExit(code: exitCode, stderr: expectedDiagnostic)
       ) {
-        try await runner.run(scriptPath: command, input: "")
+        try await runner.run(command: .init(configuredText: command), input: "")
       }
     }
   }
@@ -182,7 +182,7 @@ nonisolated struct ScriptRunnerTests {
       selectionEnd: "22",
       prompt: "make it better"
     )
-    let result = try await runner.run(scriptPath: path, input: "", context: context)
+    let result = try await runner.run(command: .init(configuredText: path), input: "", context: context)
 
     #expect(result.output == "selected text|10|22|make it better")
   }
@@ -196,7 +196,7 @@ nonisolated struct ScriptRunnerTests {
       "KOECHO_TEST_UNRELATED": "koecho-test-unrelated",
     ]
     let process = ScriptRunner().makeProcess(
-      scriptPath: "/usr/bin/env",
+      command: .init(configuredText: "/usr/bin/env"),
       context: ScriptRunnerContext(),
       parentEnvironment: parentEnvironment
     )
@@ -233,7 +233,7 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
 
     await #expect {
-      try await runner.run(scriptPath: "/nonexistent/script.sh", input: "")
+      try await runner.run(command: .init(configuredText: "/nonexistent/script.sh"), input: "")
     } throws: { error in
       guard let scriptError = error as? ScriptRunnerError,
         case .nonZeroExit(let code, let stderr) = scriptError
@@ -246,10 +246,10 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
 
     await #expect(throws: ScriptRunnerError.emptyScript) {
-      try await runner.run(scriptPath: "", input: "")
+      try await runner.run(command: .init(configuredText: ""), input: "")
     }
     await #expect(throws: ScriptRunnerError.emptyScript) {
-      try await runner.run(scriptPath: "   ", input: "")
+      try await runner.run(command: .init(configuredText: "   "), input: "")
     }
   }
 
@@ -260,7 +260,7 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
 
     await #expect(throws: ScriptRunnerError.nonZeroExit(code: 1, stderr: "")) {
-      try await runner.run(scriptPath: path, input: "")
+      try await runner.run(command: .init(configuredText: path), input: "")
     }
   }
 
@@ -271,7 +271,7 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
 
     await #expect(throws: ScriptRunnerError.nonZeroExit(code: 2, stderr: "error msg")) {
-      try await runner.run(scriptPath: path, input: "")
+      try await runner.run(command: .init(configuredText: path), input: "")
     }
   }
 
@@ -282,7 +282,7 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
 
     await #expect(throws: ScriptRunnerError.emptyOutput) {
-      try await runner.run(scriptPath: path, input: "")
+      try await runner.run(command: .init(configuredText: path), input: "")
     }
   }
 
@@ -291,7 +291,7 @@ nonisolated struct ScriptRunnerTests {
     defer { try? FileManager.default.removeItem(at: marker) }
     let task = Task {
       withUnsafeCurrentTask { $0?.cancel() }
-      return try await ScriptRunner().run(scriptPath: "touch '\(marker.path)'", input: "")
+      return try await ScriptRunner().run(command: .init(configuredText: "touch '\(marker.path)'"), input: "")
     }
     await #expect(throws: CancellationError.self) { try await task.value }
     #expect(!FileManager.default.fileExists(atPath: marker.path))
@@ -302,7 +302,7 @@ nonisolated struct ScriptRunnerTests {
     let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: marker) }
     let command = "\(ignoresTERM ? "trap '' TERM; " : "")echo $$ > '\(marker.path)'; while :; do :; done"
-    let task = Task { try await ScriptRunner(timeout: 20, killDelay: 0.1).run(scriptPath: command, input: "") }
+    let task = Task { try await ScriptRunner(timeout: 20, killDelay: 0.1).run(command: .init(configuredText: command), input: "") }
     defer { task.cancel() }
     let deadline = ContinuousClock.now + .seconds(5)
     while !FileManager.default.fileExists(atPath: marker.path), ContinuousClock.now < deadline {
@@ -325,7 +325,7 @@ nonisolated struct ScriptRunnerTests {
     defer { try? FileManager.default.removeItem(at: marker) }
     let task = Task {
       try await ScriptRunner(timeout: 20, killDelay: 0.1).run(
-        scriptPath: "sleep 3 & echo ready > '\(marker.path)'; printf done", input: "")
+        command: .init(configuredText: "sleep 3 & echo ready > '\(marker.path)'; printf done"), input: "")
     }
     defer { task.cancel() }
     let deadline = ContinuousClock.now + .seconds(5)
@@ -345,7 +345,7 @@ nonisolated struct ScriptRunnerTests {
     let input = String(repeating: "日本語🗣", count: 100000)
     let task = Task {
       try await ScriptRunner(timeout: 20, killDelay: 0.1).run(
-        scriptPath: "echo $$ > '\(marker.path)'; while :; do :; done", input: input)
+        command: .init(configuredText: "echo $$ > '\(marker.path)'; while :; do :; done"), input: input)
     }
     defer { task.cancel() }
     let deadline = ContinuousClock.now + .seconds(5)
@@ -364,7 +364,7 @@ nonisolated struct ScriptRunnerTests {
   @Test func timeoutInterruptsLargeStdinWrite() async throws {
     await #expect(throws: ScriptRunnerError.timeout) {
       try await ScriptRunner(timeout: 0.1, killDelay: 0.1).run(
-        scriptPath: "trap '' TERM; while :; do :; done",
+        command: .init(configuredText: "trap '' TERM; while :; do :; done"),
         input: String(repeating: "日本語🗣", count: 100000))
     }
   }
@@ -378,7 +378,7 @@ nonisolated struct ScriptRunnerTests {
       let fixture = try StdinHolderFixture()
       defer { try? FileManager.default.removeItem(at: fixture.directory) }
       let task = Task {
-        try await runner.run(scriptPath: fixture.command(redirectOutput: redirectOutput), input: input)
+        try await runner.run(command: .init(configuredText: fixture.command(redirectOutput: redirectOutput)), input: input)
       }
       let pid = await fixture.waitUntilReady()
       #expect(pid != nil)
@@ -405,7 +405,7 @@ nonisolated struct ScriptRunnerTests {
 
   @Test func cancellationRacingLaunchAndExitCompletesOnce() async {
     for _ in 0..<40 {
-      let task = Task { try await ScriptRunner(timeout: 2, killDelay: 0.1).run(scriptPath: "cat", input: "original") }
+      let task = Task { try await ScriptRunner(timeout: 2, killDelay: 0.1).run(command: .init(configuredText: "cat"), input: "original") }
       await Task.yield()
       task.cancel()
       do {
@@ -425,7 +425,7 @@ nonisolated struct ScriptRunnerTests {
   func timeoutIncludesChildHeldPipes(command: String) async throws {
     let start = ContinuousClock.now
     await #expect(throws: ScriptRunnerError.timeout) {
-      try await ScriptRunner(timeout: 0.2, killDelay: 0.1).run(scriptPath: command, input: "")
+      try await ScriptRunner(timeout: 0.2, killDelay: 0.1).run(command: .init(configuredText: command), input: "")
     }
     let elapsed = start.duration(to: .now)
     print("F5 command=\(command) elapsed=\(elapsed) result=timeout")
@@ -439,7 +439,7 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner(timeout: 0.5, killDelay: 0.5)
 
     await #expect(throws: ScriptRunnerError.timeout) {
-      try await runner.run(scriptPath: path, input: "")
+      try await runner.run(command: .init(configuredText: path), input: "")
     }
   }
 
@@ -449,7 +449,7 @@ nonisolated struct ScriptRunnerTests {
 
     let runner = ScriptRunner()
     let input = "line1\nline2\nline3"
-    let result = try await runner.run(scriptPath: path, input: input)
+    let result = try await runner.run(command: .init(configuredText: path), input: input)
 
     #expect(result.output == input)
   }
@@ -459,7 +459,7 @@ nonisolated struct ScriptRunnerTests {
     defer { try? FileManager.default.removeItem(atPath: path) }
 
     let runner = ScriptRunner()
-    let result = try await runner.run(scriptPath: path, input: "")
+    let result = try await runner.run(command: .init(configuredText: path), input: "")
 
     // pwd -P resolves /var → /private/var, but FileManager does not
     let tmpDir = FileManager.default.temporaryDirectory.path
@@ -481,7 +481,7 @@ nonisolated struct ScriptRunnerTests {
     defer { try? FileManager.default.removeItem(atPath: path) }
 
     let runner = ScriptRunner()
-    let result = try await runner.run(scriptPath: "'\(path)' arg1 arg2", input: "")
+    let result = try await runner.run(command: .init(configuredText: "'\(path)' arg1 arg2"), input: "")
 
     #expect(result.output == "args: arg1 arg2")
   }

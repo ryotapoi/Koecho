@@ -213,7 +213,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     volatileRange = nil
     finalizedVoicePreview = retainingForConfirmation
       ? .retainedForConfirmation(range)
-      : .local(PendingVoicePreview(range: range))
+      : .local(PendingVoicePreview(range: UTF16Range(utf16NSRange: range)))
     onDisplayTextChanged?()
     return NSMaxRange(range)
   }
@@ -222,7 +222,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     finalizedVoicePreview = nil
   }
 
-  private func trackUserEdit(in range: NSRange, replacement: String) {
+  private func trackUserEdit(in range: UTF16Range, replacement: String) {
     guard case .local(var preview) = finalizedVoicePreview else { return }
     preview.applyUserEdit(ReplacementMatch(range: range, replacement: replacement))
     finalizedVoicePreview = .local(preview)
@@ -316,13 +316,13 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     guard let navigatedCandidate, navigatedCandidate.rules == rules,
       navigatedCandidate.text.utf16.elementsEqual(string.utf16),
       selectedRanges.count == 1,
-      selectedRange() == NSRange(location: navigatedCandidate.match.range.location, length: 0)
+      UTF16Range(utf16NSRange: selectedRange()) == UTF16Range(location: navigatedCandidate.match.range.location, length: 0)
     else { return nil }
     return navigatedCandidate.match
   }
 
   func moveCaret(to candidate: ReplacementMatch, rules: [ReplacementRule]) {
-    let caret = NSRange(location: candidate.range.location, length: 0)
+    let caret = UTF16Range(location: candidate.range.location, length: 0).nsRange
     setSelectedRange(caret)
     scrollRangeToVisible(caret)
     // AppKit's normal selection handling clears the previous explicit target.
@@ -336,8 +336,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
       !hasMarkedText(), volatileRange == nil, onReplaceCandidate != nil,
       selectedRanges.count == 1, selectedRange().length == 0,
       let match = navigatedReplacementTarget(rules: previewRules)
-        ?? replacementTargets(previewMatches, selection: selectedRange()).first,
-      match.range.location >= 0, NSMaxRange(match.range) <= (string as NSString).length
+        ?? replacementTargets(previewMatches, selection: UTF16Range(utf16NSRange: selectedRange())).first,
+      match.range.location >= 0, match.range.upperBound <= (string as NSString).length
     else { return nil }
     return .init(text: string, caret: selectedRange().location, match: match)
   }
@@ -503,11 +503,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
 
     for match in previewMatches {
       guard match.range.location >= 0,
-        match.range.location + match.range.length <= nsString.length
+        match.range.upperBound <= nsString.length
       else { continue }
 
       let glyphRange = layoutManager.glyphRange(
-        forCharacterRange: match.range,
+        forCharacterRange: match.range.nsRange,
         actualCharacterRange: nil
       )
 
@@ -552,14 +552,16 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     }
     let isAllowed = super.shouldChangeText(in: affectedCharRange, replacementString: replacementString)
     if isAllowed, !isSuppressingCallbacks, let replacementString {
-      trackUserEdit(in: affectedCharRange, replacement: replacementString)
+      trackUserEdit(in: UTF16Range(utf16NSRange: affectedCharRange), replacement: replacementString)
     }
     return isAllowed
   }
 
   private func containsSpeech(in range: NSRange) -> Bool {
     if let volatileRange { return NSIntersectionRange(volatileRange, range).length > 0 }
-    if case .local(let preview) = finalizedVoicePreview { return preview.affectsVoice(range) }
+    if case .local(let preview) = finalizedVoicePreview {
+      return preview.affectsVoice(UTF16Range(utf16NSRange: range))
+    }
     return false
   }
 
@@ -617,16 +619,16 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   override func menu(for event: NSEvent) -> NSMenu? {
     // AppKit may select the clicked word while building its standard menu.
     // Interpret the user's existing selection before that side effect.
-    let selection = selectedRange()
+    let selection = UTF16Range(utf16NSRange: selectedRange())
     let menu = super.menu(for: event) ?? NSMenu()
     var appItems: [NSMenuItem] = []
     if isEditable, !hasMarkedText(), volatileRange == nil,
       let onReplaceCandidate, let character = replacementCharacter(at: convert(event.locationInWindow, from: nil))
     {
-      let usesSelection = selection.length > 0 && NSLocationInRange(character, selection)
+      let usesSelection = selection.contains(character)
       let targets = usesSelection
         ? replacementTargets(previewMatches, selection: selection)
-        : previewMatches.filter { NSLocationInRange(character, $0.range) }.prefix(1).map { $0 }
+        : previewMatches.filter { $0.range.contains(character) }.prefix(1).map { $0 }
       if !targets.isEmpty {
         let item = NSMenuItem(
           title: usesSelection ? String(localized: "Replace Selection") : String(localized: "Replace This Occurrence"),
@@ -697,7 +699,7 @@ final class CaretReplacementPreview {
     let match: ReplacementMatch
 
     var label: String {
-      let original = (text as NSString).substring(with: match.range)
+      let original = (text as NSString).substring(with: match.range.nsRange)
       return "\(original) → \(match.replacement.isEmpty ? "∅" : match.replacement)"
     }
   }

@@ -18,7 +18,7 @@ private struct ReplacementRuleApplication {
   func matches() -> [ReplacementMatch] {
     regex.matches(in: text, range: range).map { match in
       ReplacementMatch(
-        range: match.range,
+        range: UTF16Range(utf16NSRange: match.range),
         replacement: regex.replacementString(
           for: match,
           in: text,
@@ -58,7 +58,7 @@ public func applyReplacementRules(
     if !replacedText.utf16.elementsEqual(result.utf16) {
       let source = result as NSString
       let changedMatches = matches.filter {
-        !source.substring(with: $0.range).utf16.elementsEqual($0.replacement.utf16)
+        !source.substring(with: $0.range.nsRange).utf16.elementsEqual($0.replacement.utf16)
       }
       edits.append(contentsOf: changedMatches.reversed())
     }
@@ -91,11 +91,11 @@ private func mergeCandidates(
   var merged: [ReplacementMatch] = []
   var remaining = accepted[...]
   for match in matches where match.range.length > 0 {
-    while let first = remaining.first, NSMaxRange(first.range) <= match.range.location {
+    while let first = remaining.first, first.range.upperBound <= match.range.location {
       merged.append(first)
       remaining = remaining.dropFirst()
     }
-    if let first = remaining.first, first.range.location < NSMaxRange(match.range) {
+    if let first = remaining.first, first.range.location < match.range.upperBound {
       continue
     }
     merged.append(match)
@@ -108,7 +108,7 @@ private func mapReplacementPoint(_ point: Int, through match: ReplacementMatch) 
   let start = match.range.location
   guard point > start else { return point }
   let replacementLength = match.replacement.utf16.count
-  if point < NSMaxRange(match.range) {
+  if point < match.range.upperBound {
     return start + min(point - start, replacementLength)
   }
   let (mappedPoint, overflow) = point.addingReportingOverflow(replacementLength - match.range.length)
@@ -118,15 +118,15 @@ private func mapReplacementPoint(_ point: Int, through match: ReplacementMatch) 
 /// Select fully contained occurrences, or one occurrence at the caret.
 /// At an adjacent boundary the leftmost occurrence owns the caret.
 public func replacementTargets(
-  _ candidates: [ReplacementMatch], selection: NSRange
+  _ candidates: [ReplacementMatch], selection: UTF16Range
 ) -> [ReplacementMatch] {
   if selection.length > 0 {
     return candidates.filter {
-      $0.range.location >= selection.location && NSMaxRange($0.range) <= NSMaxRange(selection)
+      $0.range.location >= selection.location && $0.range.upperBound <= selection.upperBound
     }
   }
   return candidates.sorted { $0.range.location < $1.range.location }.first {
-    selection.location >= $0.range.location && selection.location <= NSMaxRange($0.range)
+    selection.location >= $0.range.location && selection.location <= $0.range.upperBound
   }.map { [$0] } ?? []
 }
 
@@ -138,7 +138,7 @@ public enum ReplacementNavigationDirection: Sendable {
 /// Move through the ordered candidates returned by findReplacementCandidates.
 /// An explicit target distinguishes the two candidates at a shared caret position.
 public func replacementNavigationTarget(
-  _ candidates: [ReplacementMatch], selection: NSRange,
+  _ candidates: [ReplacementMatch], selection: UTF16Range,
   currentTarget: ReplacementMatch?, direction: ReplacementNavigationDirection
 ) -> ReplacementMatch? {
   if selection.length == 0,
@@ -170,7 +170,7 @@ public struct ReplacementApplication {
     let edits = matches.sorted { $0.range.location > $1.range.location }
     self.edits = edits
     self.text = edits.reduce(text) { result, edit in
-      (result as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+      (result as NSString).replacingCharacters(in: edit.range.nsRange, with: edit.replacement)
     }
   }
 
@@ -198,7 +198,7 @@ public func findReplacementMatches(_ rules: [ReplacementRule], in text: String)
   -> [ReplacementMatch]
 {
   var segments = [PreviewSegment(
-    originalRange: NSRange(location: 0, length: text.utf16.count),
+    originalRange: UTF16Range(location: 0, length: text.utf16.count),
     units: Array(text.utf16), isReplacement: false)]
   var intermediateText = text
   for rule in rules {
@@ -218,7 +218,7 @@ public func findReplacementMatches(_ rules: [ReplacementRule], in text: String)
 }
 
 private struct PreviewSegment {
-  let originalRange: NSRange
+  let originalRange: UTF16Range
   let units: [UInt16]
   let isReplacement: Bool
 }
@@ -237,10 +237,10 @@ private func splitPreviewSegment(at local: Int, index: Int, in segments: inout [
   let segment = segments[index]
   segments.replaceSubrange(index...index, with: [
     PreviewSegment(
-      originalRange: NSRange(location: segment.originalRange.location, length: local),
+      originalRange: UTF16Range(location: segment.originalRange.location, length: local),
       units: Array(segment.units[..<local]), isReplacement: false),
     PreviewSegment(
-      originalRange: NSRange(location: segment.originalRange.location + local,
+      originalRange: UTF16Range(location: segment.originalRange.location + local,
         length: segment.originalRange.length - local),
       units: Array(segment.units[local...]), isReplacement: false),
   ])
@@ -250,7 +250,7 @@ private func replacePreviewSegment(
   _ match: ReplacementMatch, in segments: inout [PreviewSegment], before right: inout PreviewBoundary
 ) {
   let start = match.range.location
-  let end = NSMaxRange(match.range)
+  let end = match.range.upperBound
 
   while right.index > 0 {
     let segment = segments[right.index - 1]
@@ -281,16 +281,16 @@ private func replacePreviewSegment(
     left.moveLeft(past: segment)
   }
 
-  let originalRange: NSRange
+  let originalRange: UTF16Range
   if left.index < right.index {
     let first = segments[left.index]
     let last = segments[right.index - 1]
-    originalRange = NSRange(
+    originalRange = UTF16Range(
       location: first.originalRange.location,
-      length: NSMaxRange(last.originalRange) - first.originalRange.location)
+      length: last.originalRange.upperBound - first.originalRange.location)
   } else {
-    let originalPosition = left.index == 0 ? 0 : NSMaxRange(segments[left.index - 1].originalRange)
-    originalRange = NSRange(location: originalPosition, length: 0)
+    let originalPosition = left.index == 0 ? 0 : segments[left.index - 1].originalRange.upperBound
+    originalRange = UTF16Range(location: originalPosition, length: 0)
   }
   var units = segments[left.index..<right.index].flatMap(\.units)
   units.replaceSubrange((start - left.offset)..<(end - left.offset), with: match.replacement.utf16)

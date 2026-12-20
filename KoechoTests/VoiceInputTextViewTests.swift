@@ -476,7 +476,7 @@ struct VoiceInputTextViewTests {
     let container = try #require(textView.textContainer)
     manager.ensureLayout(for: container)
     // Derive the event from the live glyph geometry, without fixed text coordinates.
-    let glyphRange = manager.glyphRange(forCharacterRange: candidates[1].range, actualCharacterRange: nil)
+    let glyphRange = manager.glyphRange(forCharacterRange: candidates[1].range.nsRange, actualCharacterRange: nil)
     let rect = manager.boundingRect(forGlyphRange: glyphRange, in: container)
     let point = textView.convert(NSPoint(
       x: rect.midX + textView.textContainerOrigin.x,
@@ -514,7 +514,7 @@ struct VoiceInputTextViewTests {
 
     let preview = CaretReplacementPreview()
     let first = CaretReplacementPreview.Snapshot(
-      text: "a", caret: 0, match: .init(range: NSRange(location: 0, length: 1), replacement: "long"))
+      text: "a", caret: 0, match: .init(range: UTF16Range(location: 0, length: 1), replacement: "long"))
     preview.update(first, current: { first }, onChange: {})
     let stale = try #require(preview.timer)
     preview.cancel()

@@ -59,7 +59,7 @@ public struct Script: Codable, Identifiable, Equatable, Sendable {
   }
 
   private enum Content: Equatable, Sendable {
-    case custom(name: String, scriptPath: String, requiresPrompt: Bool)
+    case custom(name: String, command: ShellCommand, requiresPrompt: Bool)
     case builtin(BuiltinScript)
   }
 
@@ -91,8 +91,8 @@ public struct Script: Codable, Identifiable, Equatable, Sendable {
       }
     }
     set {
-      guard case let .custom(_, scriptPath, requiresPrompt) = content else { return }
-      content = .custom(name: newValue, scriptPath: scriptPath, requiresPrompt: requiresPrompt)
+      guard case let .custom(_, command, requiresPrompt) = content else { return }
+      content = .custom(name: newValue, command: command, requiresPrompt: requiresPrompt)
     }
   }
 
@@ -106,14 +106,17 @@ public struct Script: Codable, Identifiable, Equatable, Sendable {
     }
   }
 
+  public var shellCommand: ShellCommand? {
+    guard case let .custom(_, command, _) = content else { return nil }
+    return command
+  }
+
   public var scriptPath: String {
-    get {
-      guard case let .custom(_, scriptPath, _) = content else { return "" }
-      return scriptPath
-    }
+    get { shellCommand?.text ?? "" }
     set {
       guard case let .custom(name, _, requiresPrompt) = content else { return }
-      content = .custom(name: name, scriptPath: newValue, requiresPrompt: requiresPrompt)
+      content = .custom(
+        name: name, command: ShellCommand(configuredText: newValue), requiresPrompt: requiresPrompt)
     }
   }
 
@@ -124,8 +127,8 @@ public struct Script: Codable, Identifiable, Equatable, Sendable {
       return requiresPrompt
     }
     set {
-      guard case let .custom(name, scriptPath, _) = content else { return }
-      content = .custom(name: name, scriptPath: scriptPath, requiresPrompt: newValue)
+      guard case let .custom(name, command, _) = content else { return }
+      content = .custom(name: name, command: command, requiresPrompt: newValue)
     }
   }
 
@@ -137,7 +140,8 @@ public struct Script: Codable, Identifiable, Equatable, Sendable {
     requiresPrompt: Bool = false
   ) {
     self.id = id
-    content = .custom(name: name, scriptPath: scriptPath, requiresPrompt: requiresPrompt)
+    content = .custom(
+      name: name, command: ShellCommand(configuredText: scriptPath), requiresPrompt: requiresPrompt)
     display = nil
     self.shortcutKey = shortcutKey
   }
@@ -187,7 +191,7 @@ public struct Script: Codable, Identifiable, Equatable, Sendable {
     case .custom:
       content = .custom(
         name: try container.decode(String.self, forKey: .name),
-        scriptPath: try container.decode(String.self, forKey: .scriptPath),
+        command: ShellCommand(configuredText: try container.decode(String.self, forKey: .scriptPath)),
         requiresPrompt: try container.decode(Bool.self, forKey: .requiresPrompt)
       )
     case .builtin:
@@ -215,9 +219,9 @@ public struct Script: Codable, Identifiable, Equatable, Sendable {
     try container.encodeIfPresent(display, forKey: .display)
 
     switch content {
-    case let .custom(name, scriptPath, requiresPrompt):
+    case let .custom(name, command, requiresPrompt):
       try container.encode(name, forKey: .name)
-      try container.encode(scriptPath, forKey: .scriptPath)
+      try container.encode(command.text, forKey: .scriptPath)
       try container.encode(requiresPrompt, forKey: .requiresPrompt)
     case let .builtin(builtin):
       try container.encode(builtin.feature, forKey: .builtinFeature)

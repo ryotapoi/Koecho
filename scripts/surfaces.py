@@ -112,7 +112,8 @@ def script_interface(root, evidence, timeout):
     command_output(
         ['xcrun', 'swiftc', '-swift-version', '6',
          '-module-cache-path', str(evidence / 'module-cache'),
-         str(core / 'ScriptRunner.swift'), str(core / 'LoggerSubsystem.swift'),
+         str(core / 'ScriptRunner.swift'), str(core / 'ShellCommand.swift'),
+         str(core / 'LoggerSubsystem.swift'),
          str(root / 'scripts/script_interface_probe.swift'), '-o', str(binary)], timeout)
     environments = json.loads(command_output([str(binary)], timeout, env={}))
     lines = [

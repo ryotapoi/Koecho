@@ -281,7 +281,7 @@ import Testing
     service.applyOrPreview()
 
     #expect(textView.showReplacementPreviewsCalls.last == [
-      ReplacementMatch(range: NSRange(location: 0, length: 1), replacement: "x")
+      ReplacementMatch(range: UTF16Range(location: 0, length: 1), replacement: "x")
     ])
     #expect(textView.string == "a b")
     #expect(appState.inputText == "a b")
@@ -350,11 +350,11 @@ import Testing
     state.settings.replacement.isAutoReplacementEnabled = false
     state.settings.replacement.replacementRules = [ReplacementRule(pattern: "a", replacement: "x")]
     service.refreshCandidates()
-    #expect(view.replacementCandidates.first?.range == NSRange(location: 0, length: 1))
+    #expect(view.replacementCandidates.first?.range == UTF16Range(location: 0, length: 1))
     #expect(view.replacementCandidateRules == state.settings.replacement.replacementRules)
     state.settings.replacement.replacementRules = [ReplacementRule(pattern: "b", replacement: "y")]
     service.refreshCandidates()
-    #expect(view.replacementCandidates.first?.range == NSRange(location: 2, length: 1))
+    #expect(view.replacementCandidates.first?.range == UTF16Range(location: 2, length: 1))
     #expect(view.replacementCandidateRules == state.settings.replacement.replacementRules)
     state.settings.replacement.isAutoReplacementEnabled = true
     service.refreshCandidates()
@@ -383,8 +383,8 @@ import Testing
     #expect(view.selectedRange() == NSRange(location: 6, length: 0))
     #expect(coordinator.voiceInsertionPoint == 6)
     #expect(view.replacementCandidates == [
-      ReplacementMatch(range: NSRange(location: 0, length: 1), replacement: "bbbb"),
-      ReplacementMatch(range: NSRange(location: 2, length: 4), replacement: "c")])
+      ReplacementMatch(range: UTF16Range(location: 0, length: 1), replacement: "bbbb"),
+      ReplacementMatch(range: UTF16Range(location: 2, length: 4), replacement: "c")])
     coordinator.voiceInput(didFinalize: "voice")
     #expect(state.inputText == "a bbbbvoiceZ")
   }
@@ -400,7 +400,7 @@ import Testing
     view.replaceText("b a")
     action?([match])
     #expect(state.inputText == "b a")
-    #expect(view.replacementCandidates.first?.range == NSRange(location: 2, length: 1))
+    #expect(view.replacementCandidates.first?.range == UTF16Range(location: 2, length: 1))
     let nextAction = view.onReplaceCandidate
     let nextMatch = view.replacementCandidates[0]
     state.settings.replacement.replacementRules = []
@@ -497,7 +497,7 @@ import Testing
     #expect(state.inputText == "😀 aZ")
     #expect(coordinator.voiceInsertionPoint == 4)
     #expect(view.selectedRange() == NSRange(location: 4, length: 0))
-    #expect(view.replacementCandidates.first?.range == NSRange(location: 3, length: 1))
+    #expect(view.replacementCandidates.first?.range == UTF16Range(location: 3, length: 1))
     service.applyOrPreview()
     #expect(state.inputText == "😀 Z")
     #expect(view.replacementCandidates.isEmpty)
@@ -522,7 +522,7 @@ import Testing
     #expect(view.selectedRange() == NSRange(location: 2, length: 7))
     #expect(coordinator.voiceInsertionPoint == 9)
     #expect(state.scriptUndoText == nil)
-    #expect(view.replacementCandidates == [ReplacementMatch(range: NSRange(location: 2, length: 4), replacement: "chain")])
+    #expect(view.replacementCandidates == [ReplacementMatch(range: UTF16Range(location: 2, length: 4), replacement: "chain")])
     coordinator.voiceInput(didFinalize: "voice")
     #expect(state.inputText == "😀long  xvoiceZ")
   }

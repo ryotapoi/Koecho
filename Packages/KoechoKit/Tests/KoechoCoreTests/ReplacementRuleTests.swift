@@ -95,8 +95,8 @@ struct ReplacementRuleTests {
     let rules = [ReplacementRule(pattern: "えーと", replacement: "")]
     let matches = findReplacementMatches(rules, in: "えーと天気えーと")
     #expect(matches.count == 2)
-    #expect(matches[0] == ReplacementMatch(range: NSRange(location: 0, length: 3), replacement: ""))
-    #expect(matches[1] == ReplacementMatch(range: NSRange(location: 5, length: 3), replacement: ""))
+    #expect(matches[0] == ReplacementMatch(range: UTF16Range(location: 0, length: 3), replacement: ""))
+    #expect(matches[1] == ReplacementMatch(range: UTF16Range(location: 5, length: 3), replacement: ""))
   }
 
   @Test func findMatchesMultipleIndependentRules() {
@@ -106,8 +106,8 @@ struct ReplacementRuleTests {
     ]
     let matches = findReplacementMatches(rules, in: "えーとあのー天気")
     #expect(matches.count == 2)
-    #expect(matches[0] == ReplacementMatch(range: NSRange(location: 0, length: 3), replacement: ""))
-    #expect(matches[1] == ReplacementMatch(range: NSRange(location: 3, length: 3), replacement: ""))
+    #expect(matches[0] == ReplacementMatch(range: UTF16Range(location: 0, length: 3), replacement: ""))
+    #expect(matches[1] == ReplacementMatch(range: UTF16Range(location: 3, length: 3), replacement: ""))
   }
 
   @Test func previewMatchesChainedApplicationAndMapsToOriginalOffsets() {
@@ -120,8 +120,8 @@ struct ReplacementRuleTests {
     #expect(applyReplacementRules(rules, to: text) == "Q-Q")
     #expect(
       findReplacementMatches(rules, in: text) == [
-        ReplacementMatch(range: NSRange(location: 0, length: 2), replacement: "Q"),
-        ReplacementMatch(range: NSRange(location: 3, length: 2), replacement: "Q"),
+        ReplacementMatch(range: UTF16Range(location: 0, length: 2), replacement: "Q"),
+        ReplacementMatch(range: UTF16Range(location: 3, length: 2), replacement: "Q"),
       ]
     )
   }
@@ -164,9 +164,9 @@ struct ReplacementRuleTests {
     #expect(result.insertionPoint == 6)
     #expect(
       result.edits == [
-        ReplacementMatch(range: NSRange(location: 3, length: 2), replacement: "LONG"),
-        ReplacementMatch(range: NSRange(location: 0, length: 2), replacement: "LONG"),
-        ReplacementMatch(range: NSRange(location: 9, length: 1), replacement: "!"),
+        ReplacementMatch(range: UTF16Range(location: 3, length: 2), replacement: "LONG"),
+        ReplacementMatch(range: UTF16Range(location: 0, length: 2), replacement: "LONG"),
+        ReplacementMatch(range: UTF16Range(location: 9, length: 1), replacement: "!"),
       ])
   }
 
@@ -177,7 +177,7 @@ struct ReplacementRuleTests {
       #expect(result.text == "a!b")
       #expect(result.insertionPoint == expected)
       #expect(
-        result.edits == [ReplacementMatch(range: NSRange(location: 1, length: 0), replacement: "!")]
+        result.edits == [ReplacementMatch(range: UTF16Range(location: 1, length: 0), replacement: "!")]
       )
     }
   }
@@ -192,7 +192,7 @@ struct ReplacementRuleTests {
     #expect(result.text.utf16.elementsEqual("\(decomposed) \(decomposed)".utf16))
     #expect(result.insertionPoint == 5)
     #expect(result.edits.count == 1)
-    #expect(result.edits.first?.range == NSRange(location: 0, length: 1))
+    #expect(result.edits.first?.range == UTF16Range(location: 0, length: 1))
     #expect(result.edits.first?.replacement.utf16.elementsEqual(decomposed.utf16) == true)
   }
 
@@ -210,9 +210,9 @@ struct ReplacementRuleTests {
       ReplacementRule(pattern: "t", replacement: "TT"),
     ]
     #expect(findReplacementMatches(rules, in: "a z t") == [
-      ReplacementMatch(range: NSRange(location: 0, length: 1), replacement: "aaa"),
-      ReplacementMatch(range: NSRange(location: 2, length: 1), replacement: "zzzz"),
-      ReplacementMatch(range: NSRange(location: 4, length: 1), replacement: "TT"),
+      ReplacementMatch(range: UTF16Range(location: 0, length: 1), replacement: "aaa"),
+      ReplacementMatch(range: UTF16Range(location: 2, length: 1), replacement: "zzzz"),
+      ReplacementMatch(range: UTF16Range(location: 4, length: 1), replacement: "TT"),
     ])
     let partial = [
       ReplacementRule(pattern: "😀", replacement: "abcd"),
@@ -220,22 +220,22 @@ struct ReplacementRuleTests {
       ReplacementRule(pattern: "dZ", replacement: "!"),
     ]
     #expect(findReplacementMatches(partial, in: "😀Z") == [
-      ReplacementMatch(range: NSRange(location: 0, length: 3), replacement: "aX!")
+      ReplacementMatch(range: UTF16Range(location: 0, length: 3), replacement: "aX!")
     ])
   }
 
   @Test func previewRetainsDeletionAndZeroWidthRegexInsertions() {
     let rules = [ReplacementRule(pattern: "FILLER", replacement: "")]
     #expect(findReplacementMatches(rules, in: "abcFILLERz") == [
-      ReplacementMatch(range: NSRange(location: 3, length: 6), replacement: "")
+      ReplacementMatch(range: UTF16Range(location: 3, length: 6), replacement: "")
     ])
     let insertion = [
       ReplacementRule(pattern: "^|$", replacement: "!", usesRegularExpression: true),
       ReplacementRule(pattern: "!", replacement: "??"),
     ]
     #expect(findReplacementMatches(insertion, in: "a") == [
-      ReplacementMatch(range: NSRange(location: 0, length: 0), replacement: "??"),
-      ReplacementMatch(range: NSRange(location: 1, length: 0), replacement: "??"),
+      ReplacementMatch(range: UTF16Range(location: 0, length: 0), replacement: "??"),
+      ReplacementMatch(range: UTF16Range(location: 1, length: 0), replacement: "??"),
     ])
   }
 
@@ -248,9 +248,9 @@ struct ReplacementRuleTests {
     let matches = findReplacementMatches(rules, in: "😀aXbY")
 
     #expect(matches.map(\.range) == [
-      NSRange(location: 2, length: 3),
-      NSRange(location: 5, length: 1),
-      NSRange(location: 6, length: 0),
+      UTF16Range(location: 2, length: 3),
+      UTF16Range(location: 5, length: 1),
+      UTF16Range(location: 6, length: 0),
     ])
     #expect(matches.map { Array($0.replacement.utf16) } == [[0x65, 0x301], [], [0x3C]])
   }
@@ -267,7 +267,7 @@ struct ReplacementRuleTests {
     #expect(matches.count == 1)
     #expect(
       matches[0]
-        == ReplacementMatch(range: NSRange(location: 0, length: 11), replacement: "world hello"))
+        == ReplacementMatch(range: UTF16Range(location: 0, length: 11), replacement: "world hello"))
   }
 
   @Test func findMatchesWholeWord() {
@@ -277,9 +277,9 @@ struct ReplacementRuleTests {
     let matches = findReplacementMatches(rules, in: "the other the")
     #expect(matches.count == 2)
     #expect(
-      matches[0] == ReplacementMatch(range: NSRange(location: 0, length: 3), replacement: "a"))
+      matches[0] == ReplacementMatch(range: UTF16Range(location: 0, length: 3), replacement: "a"))
     #expect(
-      matches[1] == ReplacementMatch(range: NSRange(location: 10, length: 3), replacement: "a"))
+      matches[1] == ReplacementMatch(range: UTF16Range(location: 10, length: 3), replacement: "a"))
   }
 
   @Test func findMatchesDollarSignInReplacement() {
@@ -287,7 +287,7 @@ struct ReplacementRuleTests {
     let matches = findReplacementMatches(rules, in: "The price is here")
     #expect(matches.count == 1)
     #expect(
-      matches[0] == ReplacementMatch(range: NSRange(location: 4, length: 5), replacement: "$100"))
+      matches[0] == ReplacementMatch(range: UTF16Range(location: 4, length: 5), replacement: "$100"))
   }
 
   @Test func validateRegexEmptyPatternReturnsNil() {
@@ -506,9 +506,9 @@ struct ReplacementRuleTests {
       ReplacementRule(pattern: "bbbb", replacement: "c")]
     let candidates = findReplacementCandidates(rules, in: "a a bbbb")
     #expect(candidates == [
-      ReplacementMatch(range: NSRange(location: 0, length: 1), replacement: "bbbb"),
-      ReplacementMatch(range: NSRange(location: 2, length: 1), replacement: "bbbb"),
-      ReplacementMatch(range: NSRange(location: 4, length: 4), replacement: "c")])
+      ReplacementMatch(range: UTF16Range(location: 0, length: 1), replacement: "bbbb"),
+      ReplacementMatch(range: UTF16Range(location: 2, length: 1), replacement: "bbbb"),
+      ReplacementMatch(range: UTF16Range(location: 4, length: 4), replacement: "c")])
     let result = ReplacementApplication([candidates[1]], to: "a a bbbb")
     #expect(result.text == "a bbbb bbbb")
     #expect(result.mapInsertionPoint(3) == 6)
@@ -520,8 +520,8 @@ struct ReplacementRuleTests {
       ReplacementRule(pattern: "(cat)(er)", replacement: "$2-$1", usesRegularExpression: true)
     ], in: "cater cat scatter")
     #expect(candidates == [
-      ReplacementMatch(range: NSRange(location: 0, length: 5), replacement: "pet"),
-      ReplacementMatch(range: NSRange(location: 6, length: 3), replacement: "pet")])
+      ReplacementMatch(range: UTF16Range(location: 0, length: 5), replacement: "pet"),
+      ReplacementMatch(range: UTF16Range(location: 6, length: 3), replacement: "pet")])
     #expect(findReplacementCandidates([
       ReplacementRule(pattern: "(cat)(er)", replacement: "$2-$1", usesRegularExpression: true)
     ], in: "cater").first?.replacement == "er-cat")
@@ -537,11 +537,11 @@ struct ReplacementRuleTests {
     ], in: "😀abcdefghij")
 
     #expect(candidates == [
-      ReplacementMatch(range: NSRange(location: 2, length: 2), replacement: "adjacent"),
-      ReplacementMatch(range: NSRange(location: 4, length: 2), replacement: "dc"),
-      ReplacementMatch(range: NSRange(location: 6, length: 2), replacement: "adjacent"),
-      ReplacementMatch(range: NSRange(location: 8, length: 2), replacement: "$1\\"),
-      ReplacementMatch(range: NSRange(location: 10, length: 2), replacement: "adjacent"),
+      ReplacementMatch(range: UTF16Range(location: 2, length: 2), replacement: "adjacent"),
+      ReplacementMatch(range: UTF16Range(location: 4, length: 2), replacement: "dc"),
+      ReplacementMatch(range: UTF16Range(location: 6, length: 2), replacement: "adjacent"),
+      ReplacementMatch(range: UTF16Range(location: 8, length: 2), replacement: "$1\\"),
+      ReplacementMatch(range: UTF16Range(location: 10, length: 2), replacement: "adjacent"),
     ])
   }
 
@@ -549,7 +549,7 @@ struct ReplacementRuleTests {
     let text = "😀removeZ"
     let match = findReplacementCandidates(
       [ReplacementRule(pattern: "remove", replacement: "")], in: text)[0]
-    #expect(match.range == NSRange(location: 2, length: 6))
+    #expect(match.range == UTF16Range(location: 2, length: 6))
     let result = ReplacementApplication([match], to: text)
     #expect(result.mapInsertionPoint(2) == 2)
     #expect(result.mapInsertionPoint(4) == 2)
@@ -565,18 +565,18 @@ struct ReplacementRuleTests {
   }
 
   @Test(arguments: [2, 3, 4, 5, 6, 7]) func localTargetsIncludeBothCaretEdges(position: Int) {
-    let match = ReplacementMatch(range: NSRange(location: 3, length: 3), replacement: "x")
-    #expect(replacementTargets([match], selection: NSRange(location: position, length: 0)) ==
+    let match = ReplacementMatch(range: UTF16Range(location: 3, length: 3), replacement: "x")
+    #expect(replacementTargets([match], selection: UTF16Range(location: position, length: 0)) ==
       (position >= 3 && position <= 6 ? [match] : []))
   }
 
   @Test func localTargetsOwnLeftBoundaryAndRequireCompleteContainment() {
-    let a = ReplacementMatch(range: NSRange(location: 0, length: 2), replacement: "long")
-    let b = ReplacementMatch(range: NSRange(location: 2, length: 2), replacement: "")
-    #expect(replacementTargets([b, a], selection: NSRange(location: 2, length: 0)) == [a])
-    #expect(replacementTargets([a, b], selection: NSRange(location: 0, length: 4)) == [a, b])
-    #expect(replacementTargets([a, b], selection: NSRange(location: 1, length: 3)) == [b])
-    #expect(replacementTargets([a, b], selection: NSRange(location: 1, length: 2)).isEmpty)
+    let a = ReplacementMatch(range: UTF16Range(location: 0, length: 2), replacement: "long")
+    let b = ReplacementMatch(range: UTF16Range(location: 2, length: 2), replacement: "")
+    #expect(replacementTargets([b, a], selection: UTF16Range(location: 2, length: 0)) == [a])
+    #expect(replacementTargets([a, b], selection: UTF16Range(location: 0, length: 4)) == [a, b])
+    #expect(replacementTargets([a, b], selection: UTF16Range(location: 1, length: 3)) == [b])
+    #expect(replacementTargets([a, b], selection: UTF16Range(location: 1, length: 2)).isEmpty)
   }
 
   @Test(arguments: [
@@ -597,27 +597,27 @@ struct ReplacementRuleTests {
     let candidates = findReplacementCandidates([ReplacementRule(pattern: "cat", replacement: "dog")],
       in: "😀cat  cat  cat  ")
     let target = replacementNavigationTarget(
-      candidates, selection: NSRange(location: position, length: 0), currentTarget: nil, direction: direction)
+      candidates, selection: UTF16Range(location: position, length: 0), currentTarget: nil, direction: direction)
     #expect(target?.range.location == expected)
   }
 
   @Test(arguments: [ReplacementNavigationDirection.next, .previous])
   func candidateNavigationWithoutAlternatives(direction: ReplacementNavigationDirection) {
-    let candidate = ReplacementMatch(range: NSRange(location: 3, length: 2), replacement: "x")
-    #expect(replacementNavigationTarget([], selection: NSRange(location: 0, length: 0),
+    let candidate = ReplacementMatch(range: UTF16Range(location: 3, length: 2), replacement: "x")
+    #expect(replacementNavigationTarget([], selection: UTF16Range(location: 0, length: 0),
       currentTarget: nil, direction: direction) == nil)
-    #expect(replacementNavigationTarget([candidate], selection: NSRange(location: 4, length: 0),
+    #expect(replacementNavigationTarget([candidate], selection: UTF16Range(location: 4, length: 0),
       currentTarget: nil, direction: direction) == nil)
-    #expect(replacementNavigationTarget([candidate], selection: NSRange(location: 0, length: 0),
+    #expect(replacementNavigationTarget([candidate], selection: UTF16Range(location: 0, length: 0),
       currentTarget: nil, direction: direction) == candidate)
   }
 
   @Test func snapshotEditsMapUnicodePointsWithoutSearchingGeneratedText() {
     let text = "😀ab cde fZ"
     let matches = [
-      ReplacementMatch(range: NSRange(location: 2, length: 2), replacement: "LONG"),
-      ReplacementMatch(range: NSRange(location: 5, length: 3), replacement: "x"),
-      ReplacementMatch(range: NSRange(location: 9, length: 1), replacement: ""),
+      ReplacementMatch(range: UTF16Range(location: 2, length: 2), replacement: "LONG"),
+      ReplacementMatch(range: UTF16Range(location: 5, length: 3), replacement: "x"),
+      ReplacementMatch(range: UTF16Range(location: 9, length: 1), replacement: ""),
     ]
     let result = ReplacementApplication(matches, to: text)
     #expect(result.text == "😀LONG x Z")
@@ -627,7 +627,7 @@ struct ReplacementRuleTests {
   @Test(arguments: ["😀", "e\u{301}", "👩‍💻"])
   func replacementPointsAdvanceToFinalCharacterBoundary(replacement: String) {
     let rule = ReplacementRule(pattern: "ab", replacement: replacement)
-    let match = ReplacementMatch(range: NSRange(location: 0, length: 2), replacement: replacement)
+    let match = ReplacementMatch(range: UTF16Range(location: 0, length: 2), replacement: replacement)
     let local = ReplacementApplication([match], to: "ab")
     #expect(local.text == replacement)
     for (point, expected) in [(0, 0), (1, replacement.utf16.count), (2, replacement.utf16.count)] {
@@ -640,7 +640,7 @@ struct ReplacementRuleTests {
 
   @Test func replacementPointsUseClustersAcrossEditJunctions() {
     let rule = ReplacementRule(pattern: "ab", replacement: "e")
-    let match = ReplacementMatch(range: NSRange(location: 0, length: 2), replacement: "e")
+    let match = ReplacementMatch(range: UTF16Range(location: 0, length: 2), replacement: "e")
     let local = ReplacementApplication([match], to: "ab\u{301}Z")
     let whole = applyReplacementRules([rule], to: "ab\u{301}Z", insertionPoint: 1)
     #expect(local.text == "e\u{301}Z")
@@ -658,14 +658,14 @@ struct ReplacementRuleTests {
     #expect(whole.text == "XY")
     #expect(whole.insertionPoint == 1)
     let matches = [
-      ReplacementMatch(range: NSRange(location: 0, length: 1), replacement: "x"),
-      ReplacementMatch(range: NSRange(location: 1, length: 2), replacement: "\u{301}"),
+      ReplacementMatch(range: UTF16Range(location: 0, length: 1), replacement: "x"),
+      ReplacementMatch(range: UTF16Range(location: 1, length: 2), replacement: "\u{301}"),
     ]
     let local = ReplacementApplication(matches, to: "eab")
     #expect(local.text == "x\u{301}")
     #expect(local.mapInsertionPoint(1) == 2)
     let deletingLeft = [
-      ReplacementMatch(range: NSRange(location: 0, length: 1), replacement: ""),
+      ReplacementMatch(range: UTF16Range(location: 0, length: 1), replacement: ""),
       matches[1],
     ]
     let deleted = ReplacementApplication(deletingLeft, to: "eab")

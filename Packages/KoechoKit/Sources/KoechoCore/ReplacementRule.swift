@@ -125,10 +125,10 @@ extension ReplacementRule: Codable {
 }
 
 public struct ReplacementMatch: Equatable {
-  public let range: NSRange  // UTF-16 range in the displayed document
+  public let range: UTF16Range
   public let replacement: String  // Replacement content for a candidate or final preview region
 
-  public init(range: NSRange, replacement: String) {
+  public init(range: UTF16Range, replacement: String) {
     self.range = range
     self.replacement = replacement
   }
