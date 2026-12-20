@@ -16,7 +16,6 @@ status: current
 
 ## 採らなかった案
 
-- 計測に従来の `AVAudioEngine.inputNode` tap を使う: 当時の非既定デバイスで callback が得られなかった。
 - システムの既定入力デバイスを一時変更する: 他アプリの入力元にも影響する。
 - 計測だけのため Aggregate Device を作る: 管理が過大になる。
 - 音声認識経路まで AUHAL に置き換える: SpeechAnalyzer の既存パイプライン全体を変える必要がある。

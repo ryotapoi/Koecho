@@ -5,7 +5,6 @@ decisions/0014-separate-output-volume-ducker-class.md
 decisions/0015-persist-device-name-in-settings.md
 decisions/0022-finalized-input-text-ownership.md
 decisions/0026-settings-script-list-reordering.md
-decisions/0027-history-storage-and-isolation.md
 decisions/0028-native-text-editor-integration.md
 decisions/0030-macos27-speech-and-toolchain.md
 decisions/0031-audio-input-and-metering.md
