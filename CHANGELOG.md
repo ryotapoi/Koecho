@@ -4,6 +4,22 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.3 — 2026-12-20
+
+### Bug Fixes
+
+- If Koecho cannot save a history entry after pasting, it now shows "Could Not Save Previous History Entry" the next time you open the panel, and the History settings show "History Has Not Been Saved". The paste itself is not interrupted. Previously the entry was silently missing. If old entries cannot be deleted after you change the history entry limit or retention days, Koecho now shows "History Could Not Be Cleared".
+- On macOS 27.3 and later, the paste permission instructions now point to System & App Protection Override under Privacy & Security. Previously they pointed to Accessibility, where this permission cannot be granted.
+- The recognition language menu in the input panel and in the menu bar now lists the same languages in the same order and is available while voice input is off. The arrow next to the language button in the input panel is now the same size as the other menu arrows.
+- While Koecho is waiting for speech to stop before confirming, you can no longer change the recognition language or voice input from the panel or the menu bar.
+- When voice input, the input level meter, or language loading is restarted quickly, a result from the earlier attempt no longer overrides the newer one.
+- If a saved recognition language is no longer available, Koecho now corrects it at launch even when Settings is still loading languages.
+
+### Internal
+
+- Settings pages and the input panel share their components for protection notices, shortcut rows, script reordering, and language menus.
+- Verification now checks panel action availability, row bindings, unlocalized display strings, ownership of asynchronous completions, and the links between formal models and Swift declarations.
+
 ## 2.2.2 — 2026-12-18
 
 ### Bug Fixes

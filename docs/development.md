@@ -14,4 +14,8 @@
 - コミットの形式は共通の `~/.agents/skills/commit/commit.md` に従う（Conventional Commits）。
 - コミットでは hook を `--no-verify` でスキップしない。明示指示なしに force push しない。
 
+## README
+
+README は基本的に変えない。記述が実際と食い違ったときは直してよい。それ以外の追記・書き換え（特記事項を含む）は、書く前に利用者に聞く。
+
 変更に応じた必須の確認は [verification.md](verification.md)、Xcode の実行手順は [xcode.md](xcode.md) に従う。
