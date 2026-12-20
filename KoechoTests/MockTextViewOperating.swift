@@ -15,11 +15,13 @@ final class MockTextViewOperating: TextViewOperating {
   func hasMarkedText() -> Bool { markedText }
   func commitMarkedTextIfNeeded() { markedText = false }
 
+  var onDisplayTextChanged: (() -> Void)?
   var replaceTextCalls: [String] = []
   func replaceText(_ text: String) {
     replaceTextCalls.append(text)
     string = text
     finalizedString = text
+    onDisplayTextChanged?()
   }
 
   var replaceTextSelectingCalls: [(text: String, range: NSRange)] = []
@@ -28,6 +30,7 @@ final class MockTextViewOperating: TextViewOperating {
     string = text
     finalizedString = text
     selectedRangeValue = range
+    onDisplayTextChanged?()
   }
 
   var insertFinalizedTextCalls: [(text: String, position: Int)] = []

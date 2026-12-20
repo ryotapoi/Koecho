@@ -11,7 +11,9 @@ import Testing
   private func makeService(
     inputText: String = "",
     isInputPanelVisible: Bool = true,
-    appState: AppState? = nil
+    appState: AppState? = nil,
+    findCandidates: @escaping ([ReplacementRule], String) -> [ReplacementMatch] =
+      findReplacementCandidates
   ) -> (ReplacementService, AppState, MockTextViewOperating, VoiceInputCoordinator) {
     let appState = appState ?? makeTestAppState()
     if isInputPanelVisible { appState.advanceInputPanel(.openWithHotkey(UUID())) }
@@ -21,12 +23,14 @@ import Testing
 
     let service = ReplacementService(
       appState: appState,
-      voiceCoordinator: coordinator
+      voiceCoordinator: coordinator,
+      findCandidates: findCandidates
     )
     let mockTV = MockTextViewOperating()
     mockTV.string = inputText
     mockTV.finalizedString = inputText
     service.textView = mockTV
+    mockTV.onDisplayTextChanged = { [weak service] in service?.refreshCandidates() }
     return (service, appState, mockTV, coordinator)
   }
 
@@ -349,7 +353,11 @@ import Testing
   }
 
   @Test func manualCandidateChangesOnlyChosenOccurrenceAndMapsFollowingVoice() {
-    let (service, state, view, coordinator) = makeService(inputText: "a aZ")
+    var searchedTexts: [String] = []
+    let (service, state, view, coordinator) = makeService(inputText: "a aZ") { rules, text in
+      searchedTexts.append(text)
+      return findReplacementCandidates(rules, in: text)
+    }
     state.settings.replacement.isAutoReplacementEnabled = false
     state.settings.replacement.addReplacementRule(ReplacementRule(pattern: "a", replacement: "bbbb"))
     state.settings.replacement.addReplacementRule(ReplacementRule(pattern: "bbbb", replacement: "c"))
@@ -360,6 +368,7 @@ import Testing
     #expect(state.inputText == "a aZ")
     #expect(view.replacementCandidates.count == 2)
     view.onReplaceCandidate?([view.replacementCandidates[1]])
+    #expect(searchedTexts == ["a aZ", "a bbbbZ"])
     #expect(state.inputText == "a bbbbZ")
     #expect(view.selectedRange() == NSRange(location: 6, length: 0))
     #expect(coordinator.voiceInsertionPoint == 6)
@@ -484,7 +493,11 @@ import Testing
 
   @Test(arguments: [true, false])
   func selectedSnapshotMapsMultipleEditsAndNextVoiceWithoutChaining(local: Bool) {
-    let (service, state, view, coordinator) = makeService(inputText: "😀a b cZ")
+    var searchedTexts: [String] = []
+    let (service, state, view, coordinator) = makeService(inputText: "😀a b cZ") { rules, text in
+      searchedTexts.append(text)
+      return findReplacementCandidates(rules, in: text)
+    }
     state.settings.replacement.isAutoReplacementEnabled = false
     state.settings.replacement.replacementRules = [
       ReplacementRule(pattern: "a", replacement: "long"),
@@ -496,6 +509,7 @@ import Testing
     view.selectedRangeValue = NSRange(location: 2, length: 5)
     state.offerScriptUndo(restoring: "before")
     if local { service.replaceSelection() } else { service.replaceAll() }
+    #expect(searchedTexts == ["😀a b cZ", "😀long  xZ"])
     #expect(state.inputText == "😀long  xZ")
     #expect(view.string == state.inputText)
     #expect(view.selectedRange() == NSRange(location: 2, length: 7))

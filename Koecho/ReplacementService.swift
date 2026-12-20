@@ -8,13 +8,17 @@ final class ReplacementService {
 
   private let appState: AppState
   private let voiceCoordinator: VoiceInputCoordinator
+  private let findCandidates: ([ReplacementRule], String) -> [ReplacementMatch]
 
   init(
     appState: AppState,
-    voiceCoordinator: VoiceInputCoordinator
+    voiceCoordinator: VoiceInputCoordinator,
+    findCandidates: @escaping ([ReplacementRule], String) -> [ReplacementMatch] =
+      findReplacementCandidates
   ) {
     self.appState = appState
     self.voiceCoordinator = voiceCoordinator
+    self.findCandidates = findCandidates
   }
 
   func applyOrPreview() {
@@ -47,18 +51,20 @@ final class ReplacementService {
     }
     let rules = appState.settings.replacement.replacementRules
     let text = textView.string
-    let matches = findReplacementCandidates(rules, in: text)
+    let matches = findCandidates(rules, text)
     showCandidates(matches, in: text, rules: rules)
   }
 
   private func showCandidates(_ matches: [ReplacementMatch], in text: String, rules: [ReplacementRule]) {
-    textView?.showReplacementCandidates(matches, rules: rules) { [weak self] match in
+    textView?.showReplacementCandidates(matches, rules: rules) { [weak self] targets in
       guard let self else { return }
-      guard !self.appState.settings.replacement.isAutoReplacementEnabled else {
+      guard !self.appState.settings.replacement.isAutoReplacementEnabled,
+        targets.allSatisfy({ matches.contains($0) })
+      else {
         self.refreshCandidates()
         return
       }
-      self.replaceOccurrences(match, in: text, rules: rules)
+      self.replaceOccurrences(targets, in: text, rules: rules)
     }
   }
 
@@ -66,7 +72,7 @@ final class ReplacementService {
     guard let textView else { return }
     let text = textView.string
     let rules = appState.settings.replacement.replacementRules
-    let candidates = findReplacementCandidates(rules, in: text)
+    let candidates = findCandidates(rules, text)
     let targets = if let target = textView.navigatedReplacementTarget(rules: rules), candidates.contains(target) {
       [target]
     } else {
@@ -83,7 +89,7 @@ final class ReplacementService {
     else { return }
     let rules = appState.settings.replacement.replacementRules
     let text = textView.string
-    let candidates = findReplacementCandidates(rules, in: text)
+    let candidates = findCandidates(rules, text)
     guard let target = replacementNavigationTarget(
       candidates, selection: UTF16Range(utf16NSRange: textView.selectedRange()),
       currentTarget: textView.navigatedReplacementTarget(rules: rules), direction: direction)
@@ -96,7 +102,7 @@ final class ReplacementService {
     guard let textView else { return }
     let text = textView.string
     let rules = appState.settings.replacement.replacementRules
-    replaceOccurrences(findReplacementCandidates(rules, in: text), in: text, rules: rules)
+    replaceOccurrences(findCandidates(rules, text), in: text, rules: rules)
   }
 
   private func replaceOccurrences(_ matches: [ReplacementMatch], in text: String, rules: [ReplacementRule]) {
@@ -111,11 +117,6 @@ final class ReplacementService {
       return
     }
     guard !matches.isEmpty else { return }
-    let currentCandidates = findReplacementCandidates(rules, in: text)
-    guard matches.allSatisfy({ currentCandidates.contains($0) }) else {
-      refreshCandidates()
-      return
-    }
     let application = ReplacementApplication(matches, to: text)
     let selection = UTF16Range(utf16NSRange: textView.selectedRange())
     let start = application.mapInsertionPoint(selection.location)
@@ -128,7 +129,6 @@ final class ReplacementService {
       application.text,
       selecting: UTF16Range(location: start, length: end - start).nsRange,
       applying: .manual(matches))
-    refreshCandidates()
   }
 
   private func applyNow(rules: [ReplacementRule]) {
