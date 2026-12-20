@@ -66,7 +66,7 @@
 
   設計の段 5。TLA を除く残りのコメントを、名前・型・検査の失敗文に移して消し、上限を下げる。残すコメントは、ファイルと理由の一覧にしてこのタスクに書く。残った ADR が無ければ `decisions/` を消す。`adr-references` を全番号の拒否にし、`docs/information-management.md` と `docs/enforced-rules.md` を改め、設計の文書を消したら完了とする。
 
-- [ ] Preview の起動ごとに、設定ファイルが `~/Library/Preferences` に残らないようにする
+- [x] Preview の起動ごとに、設定ファイルが `~/Library/Preferences` に残らないようにする
 
   Preview でアプリを起動するたびに、`com.ryotapoi.Koecho.preview-<UUID>` の suite を作る（[起動の種類](../Koecho/KoechoApp.swift#L32)）。終わった後に中身は消えるが、空の plist が `~/Library/Preferences` に残り、12/17〜19 の 3 日で 73 個溜まった。Markhop は同じ問題を、suite の名前を一時フォルダの中の絶対 path にして、plist を一時フォルダへ書かせて直した（Markhop の 61716d5。CFPreferences は相対の名前のとき home の固定を無視する）。同じ方法が使えるかを確かめて直し、Preview を何度起動しても `~/Library/Preferences` に `com.ryotapoi.Koecho.preview-*.plist` が増えなければ完了とする。今ある分を消すのも、このタスクに含める。
 

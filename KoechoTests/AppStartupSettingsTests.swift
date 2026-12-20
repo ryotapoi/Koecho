@@ -166,6 +166,10 @@ struct AppStartupSettingsTests {
       Issue.record("Preview environment did not select isolated storage")
       return
     }
+    let previewPlist = URL(fileURLWithPath: previewSuite + ".plist")
+    #expect(
+      previewPlist.deletingLastPathComponent().standardizedFileURL
+        == FileManager.default.temporaryDirectory.standardizedFileURL)
     let normalSuite = "koecho-preview-normal-fixture-\(UUID().uuidString)"
     let normalDefaults = try #require(UserDefaults(suiteName: normalSuite))
     let previewDefaults = try #require(UserDefaults(suiteName: previewSuite))
@@ -202,8 +206,13 @@ struct AppStartupSettingsTests {
     let state = KoechoApp.makeInitialAppState(
       startupMode: startupMode, normalDefaults: resolveNormalDefaults())
     #expect(state.settings.loadFailures.isEmpty)
+    #expect(state.settings.script.scriptTimeout == 30)
     state.settings.script.scriptTimeout = 17
     #expect(previewDefaults.double(forKey: "scriptTimeout") == 17)
+    try #require(previewDefaults.synchronize())
+    let preferences = try PropertyListSerialization.propertyList(
+      from: Data(contentsOf: previewPlist), format: nil)
+    #expect((preferences as? [String: Any])?["scriptTimeout"] as? Double == 17)
     let preserved = try #require(normalDefaults.persistentDomain(forName: normalSuite))
     #expect(NSDictionary(dictionary: preserved).isEqual(to: normalPreferences))
 

@@ -30,9 +30,13 @@ struct KoechoApp: App {
         self = .hostedTest
       } else if previewEnvironmentValue == "1" {
         let launchID = UUID().uuidString
+        let temporaryDirectory = FileManager.default.temporaryDirectory
         self = .preview(
-          suiteName: "com.ryotapoi.Koecho.preview-\(launchID)",
-          historyDirectory: FileManager.default.temporaryDirectory
+          suiteName:
+            temporaryDirectory
+            .appendingPathComponent("com.ryotapoi.Koecho.preview-\(launchID)").path,
+          historyDirectory:
+            temporaryDirectory
             .appendingPathComponent("koecho-preview-history-\(launchID)")
         )
       } else {
