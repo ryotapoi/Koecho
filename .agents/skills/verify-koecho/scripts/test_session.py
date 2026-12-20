@@ -198,6 +198,107 @@ class SessionTests(unittest.TestCase):
             kill.assert_not_called()
         self.assertEqual(json.loads((self.scratch / 'owner.json').read_text())['run'], self.run)
 
+    def test_cleanup_recovers_truncated_owner_without_removing_build(self):
+        self.state(owned=self.owned)
+        marker = self.scratch / 'owner.json'
+        build = self.scratch / 'DerivedData'
+        build.mkdir()
+        prepared_run = self.run
+        for index, content in enumerate(('', '{"run":')):
+            with self.subTest(content=content):
+                self.run = prepared_run
+                marker.write_text(content)
+                with mock.patch.object(session, 'processes', return_value={}), \
+                     mock.patch.object(session.os, 'kill') as kill:
+                    self.run_action('cleanup', '--remove-build')
+                    kill.assert_not_called()
+                    self.assertFalse(marker.exists())
+                    self.assertTrue(build.is_dir())
+                    self.assertTrue(self.saved()['build_retained'])
+                    self.assertIn('unreadable owner record released', self.saved()['cleanup'])
+                    self.run = f'next-run-{index}'
+                    self.run_action('prepare')
+                self.assertEqual(json.loads(marker.read_text()), {'run': self.run, 'root': str(self.root)})
+
+    def test_corrupt_owner_survives_residual_process_or_failed_query(self):
+        self.state(owned=self.owned)
+        marker = self.scratch / 'owner.json'
+        marker.write_text('')
+        for running, failure, expected_error in (
+            (self.owned, None, AssertionError),
+            ({}, RuntimeError('ps failed'), RuntimeError),
+        ):
+            with self.subTest(running=running), \
+                 mock.patch.object(session, 'processes', return_value=running, side_effect=failure), \
+                 mock.patch.object(session.os, 'kill') as kill:
+                with self.assertRaises(expected_error):
+                    self.run_action('cleanup', '--remove-build')
+                kill.assert_not_called()
+            self.assertEqual(marker.read_text(), '')
+            self.assertIn('cleanup_error', self.saved())
+            self.assertNotIn('cleanup', self.saved())
+
+    def test_prepare_does_not_publish_incomplete_owner(self):
+        marker = self.scratch / 'owner.json'
+        marker.unlink()
+        write_text = Path.write_text
+
+        def interrupt_owner_write(path, data):
+            if path.name == marker.name:
+                write_text(path, data[:1])
+                self.assertFalse(marker.exists())
+                raise KeyboardInterrupt
+            return write_text(path, data)
+
+        for action in ('prepare', 'prepare-build'):
+            with self.subTest(action=action):
+                self.run = action
+                with mock.patch.object(session, 'processes', return_value={}), \
+                     mock.patch.object(Path, 'write_text', autospec=True, side_effect=interrupt_owner_write):
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.run_action(action)
+                self.assertFalse(marker.exists())
+                self.assertTrue((self.evidence.parent / self.run / 'session.json').is_file())
+
+    def test_prepare_does_not_overwrite_owner_published_by_competitor(self):
+        marker = self.scratch / 'owner.json'
+        marker.unlink()
+        competitor = {'run': 'competing-run', 'root': str(self.root)}
+        write_text = Path.write_text
+
+        def publish_competitor(path, data):
+            result = write_text(path, data)
+            if path.name == marker.name and path != marker:
+                write_text(marker, json.dumps(competitor))
+            return result
+
+        self.run = 'losing-run'
+        with mock.patch.object(session, 'processes', return_value={}), \
+             mock.patch.object(Path, 'write_text', autospec=True, side_effect=publish_competitor):
+            with self.assertRaises(FileExistsError):
+                self.run_action('prepare')
+        self.assertEqual(json.loads(marker.read_text()), competitor)
+
+    def test_cleanup_refuses_to_release_an_owner_published_while_it_waited(self):
+        self.state(owned=self.owned)
+        marker = self.scratch / 'owner.json'
+        marker.write_text('')
+        competitor = {'run': 'competing-run', 'root': str(self.root)}
+        flock = session.fcntl.flock
+
+        def acquire_after_new_prepare(fd, operation):
+            marker.unlink()
+            marker.write_text(json.dumps(competitor))
+            flock(fd, operation)
+
+        with mock.patch.object(session.fcntl, 'flock', side_effect=acquire_after_new_prepare), \
+             mock.patch.object(session, 'processes', return_value={}), \
+             mock.patch.object(session.os, 'kill') as kill:
+            with self.assertRaises(AssertionError):
+                self.run_action('cleanup', '--remove-build')
+            kill.assert_not_called()
+        self.assertEqual(json.loads(marker.read_text()), competitor)
+
     def test_interrupted_session_write_keeps_partial_state_unpublished(self):
         (self.scratch / 'owner.json').unlink()
         write_text = Path.write_text

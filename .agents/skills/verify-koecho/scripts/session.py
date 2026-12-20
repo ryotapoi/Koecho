@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 from contextlib import suppress
+import fcntl
 import hashlib
 import json
 import os
@@ -57,11 +58,49 @@ def require_owner(run):
     marker = SCRATCH / 'owner.json'
     assert marker.exists() and json.loads(marker.read_text())['run'] == run, 'Scratch belongs to another run'
 
-def save_state(path, state):
+def save_state(path, state, *, exclusive=False):
     with tempfile.TemporaryDirectory(dir=path.parent) as staging:
         pending = Path(staging) / path.name
         pending.write_text(json.dumps(state, indent=2))
-        pending.replace(path)
+        if exclusive:
+            os.link(pending, path)
+        else:
+            pending.replace(path)
+
+def stop_owned_processes(owned):
+    current = processes()
+    for pid, process in owned.items():
+        if current.get(pid) == process:
+            with suppress(ProcessLookupError):
+                os.kill(int(pid), signal.SIGTERM)
+    deadline = time.monotonic() + 5
+    while any(pid in processes() for pid in owned) and time.monotonic() < deadline:
+        time.sleep(.1)
+
+def cleanup_scratch(run, owned, evidence, *, remove_build):
+    marker = SCRATCH / 'owner.json'
+    assert marker.exists(), 'Scratch belongs to another run'
+    with marker.open() as file:
+        fcntl.flock(file.fileno(), fcntl.LOCK_EX)
+        assert os.path.samestat(os.fstat(file.fileno()), marker.stat()), 'Scratch owner changed during cleanup'
+        try:
+            owner = json.load(file)
+        except json.JSONDecodeError:
+            remove_build = False
+            outcome = 'unreadable owner record released'
+        else:
+            assert owner['run'] == run, 'Scratch belongs to another run'
+            stop_owned_processes(owned)
+            outcome = 'owned process stopped'
+
+        remaining = processes()
+        assert not remaining, f'Verification process remains at fixed path: {remaining}'
+        evidence.mkdir(parents=True, exist_ok=True)
+        if remove_build:
+            shutil.rmtree(SCRATCH)
+        else:
+            marker.unlink()
+    return f'{outcome}; evidence, preferences and TCC retained'
 
 def owned_process(state):
     current = processes()
@@ -95,8 +134,7 @@ def main():
         state = {'owned': {}, 'prepared_at': time.time(),
                  'build_only': ns.action == 'prepare-build'}
         save_state(state_file, state)
-        with marker.open('x') as file:
-            json.dump({'run': ns.run, 'root': str(ROOT)}, file)
+        save_state(marker, {'run': ns.run, 'root': str(ROOT)}, exclusive=True)
         print(evidence); return
     had_session = True
     try:
@@ -129,29 +167,15 @@ def main():
         state.pop('cleanup', None)
         state.pop('build_retained', None)
         try:
-            require_owner(ns.run)
-            current = processes()
-            for pid, process in state['owned'].items():
-                if current.get(pid) == process:
-                    with suppress(ProcessLookupError):
-                        os.kill(int(pid), signal.SIGTERM)
-            deadline = time.monotonic() + 5
-            while any(pid in processes() for pid in state['owned']) and time.monotonic() < deadline:
-                time.sleep(.1)
-            remaining = processes()
-            assert not remaining, f'Verification process remains at fixed path: {remaining}'
-            evidence.mkdir(parents=True, exist_ok=True)
-            if ns.remove_build and SCRATCH.exists():
-                shutil.rmtree(SCRATCH)
-            elif SCRATCH.exists():
-                (SCRATCH / 'owner.json').unlink()
+            outcome = cleanup_scratch(ns.run, state['owned'], evidence,
+                                      remove_build=ns.remove_build)
         except Exception as error:
             if had_session:
                 state['cleanup_error'] = str(error)
                 save_state(state_file, state)
             raise
         state.pop('cleanup_error', None)
-        state['cleanup'] = 'owned process stopped; evidence, preferences and TCC retained'
+        state['cleanup'] = outcome
         state['build_retained'] = SCRATCH.exists()
         save_state(state_file, state)
     print(json.dumps(state, indent=2))
