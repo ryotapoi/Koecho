@@ -37,7 +37,7 @@
 
   所有記録を一時ファイルに書いてから置くか、壊れた所有記録を `cleanup` で解放できるようにする。空の所有記録が残った状態から `cleanup` と次の `prepare` が成功することをテストで確かめたら完了とする。
 
-- [ ] ScriptRunner のキャンセルテストで PID の書き込み完了を待つ
+- [x] ScriptRunner のキャンセルテストで PID の書き込み完了を待つ
 
   優先度は通常。シェルが PID を書くために作ったファイルを、テストが書き込み前に読むことがある。PID を取得できず、プロセスの停止を検証する前にテストが失敗し、Package テストの再実行が必要になった。[キャンセルテスト](../Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift#L300)
 

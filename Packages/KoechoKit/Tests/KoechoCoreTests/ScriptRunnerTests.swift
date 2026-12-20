@@ -300,14 +300,12 @@ nonisolated struct ScriptRunnerTests {
   func cancellationStopsOwnedProcess(ignoresTERM: Bool) async throws {
     let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: marker) }
+    try Data().write(to: marker)
     let command = "\(ignoresTERM ? "trap '' TERM; " : "")echo $$ > '\(marker.path)'; while :; do :; done"
     let task = Task { try await ScriptRunner(timeout: 20, killDelay: 0.1).run(command: .init(configuredText: command), input: "") }
     defer { task.cancel() }
-    let deadline = ContinuousClock.now + .seconds(5)
-    while !FileManager.default.fileExists(atPath: marker.path), ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    let pid = try #require(Int32(try String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+    let processID = try await waitForProcessID(in: marker)
+    let pid = try #require(processID)
     let start = ContinuousClock.now
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
@@ -347,17 +345,24 @@ nonisolated struct ScriptRunnerTests {
         command: .init(configuredText: "echo $$ > '\(marker.path)'; while :; do :; done"), input: input)
     }
     defer { task.cancel() }
-    let deadline = ContinuousClock.now + .seconds(5)
-    var processID: Int32?
-    while processID == nil, ContinuousClock.now < deadline {
-      processID = (try? String(contentsOf: marker, encoding: .utf8))
-        .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-      if processID == nil { try await Task.sleep(for: .milliseconds(10)) }
-    }
+    let processID = try await waitForProcessID(in: marker)
     let pid = try #require(processID)
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
     #expect(kill(pid, 0) == -1 && errno == ESRCH)
+  }
+
+  private func waitForProcessID(in marker: URL) async throws -> Int32? {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+      if let contents = try? String(contentsOf: marker, encoding: .utf8),
+        let pid = Int32(contents.trimmingCharacters(in: .whitespacesAndNewlines))
+      {
+        return pid
+      }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    return nil
   }
 
   @Test func timeoutInterruptsLargeStdinWrite() async throws {
