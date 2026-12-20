@@ -109,7 +109,7 @@
 
   Preview でアプリを起動するたびに、`com.ryotapoi.Koecho.preview-<UUID>` の suite を作る（[起動の種類](../Koecho/KoechoApp.swift#L28)）。終わった後に中身は消えるが、空の plist が `~/Library/Preferences` に残り、12/17〜19 の 3 日で 73 個溜まった。Markhop は同じ問題を、suite の名前を一時フォルダの中の絶対 path にして、plist を一時フォルダへ書かせて直した（Markhop の 61716d5。CFPreferences は相対の名前のとき home の固定を無視する）。同じ方法が使えるかを確かめて直し、Preview を何度起動しても `~/Library/Preferences` に `com.ryotapoi.Koecho.preview-*.plist` が増えなければ完了とする。今ある分を消すのも、このタスクに含める。
 
-- [ ] （本人確認）コメント整理後のアプリテストと履歴保護 UI テストを確認する
+- [x] （本人確認）コメント整理後のアプリテストと履歴保護 UI テストを確認する
 
   `check` のアプリテスト全件と、専用アプリでの `history-ui-tests` 2 件が実行され、合格したら完了。専用アプリのビルド後、macOS が「Enable UI Automation」の本人認証を求め、履歴保護 UI テストは開始前にタイムアウトした。レビュー修正後のアプリテストも 2 回とも IDE セッションの準備で止まり、共有の XCTest サービスが本人認証を待っていることを確認した。認証には Mac の利用者の応答が必要。
 
