@@ -53,7 +53,7 @@
 
   モデルで守りたい性質（後からコピーした内容を消さない）が Swift の実際の隙間を覆うなら説明を改め、覆わないならモデルの順序を Swift に合わせる。モデル・コメント・対応表が Swift の順序と食い違わず、全件の TLC が通り、`verified-inputs.sha256` を更新したら完了とする。
 
-- [ ] 言語管理シートのテストが出す `@State` の警告を消す
+- [x] 言語管理シートのテストが出す `@State` の警告を消す
 
   優先度は低い。[言語管理シートのテスト](../KoechoTests/InputPanelLanguagesTests.swift)の `recognitionLanguageDisplaysFollowEntry` が、表示していない `LanguageManagementSheet` の `downloadLocale` と `releaseLocale` を直接呼ぶ。その中で `@State operations`（[宣言](../Koecho/VoiceInputSection.swift#L189)）を読み書きするため、アプリテストを実行するたびに「Accessing State<Dictionary<String, LanguageOperation>>'s value without being installed on a View」という警告が 8 件出る（テストは合格し、製品の挙動は変わらない）。新しい警告がこの 8 件に紛れて気づきにくく、テスト内では `operations` への書き込みが捨てられるため、二重解放を防ぐ条件（`operations[key] != .releasing`）も確かめられていない。
 

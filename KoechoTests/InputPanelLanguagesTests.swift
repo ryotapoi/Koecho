@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import KoechoCore
 import Observation
@@ -263,6 +264,44 @@ extension InputPanelLanguagesTests {
     case download, release, releaseSelected, prepare, prepareCached
   }
 
+  @Test
+  func languageManagementRejectsDuplicateRelease() async throws {
+    let locale = Locale(identifier: "en-US")
+    var reservations = [locale]
+    var releaseRequests: [Locale] = []
+    let finishRelease = AsyncStream<Void>.makeStream()
+    defer { finishRelease.continuation.finish() }
+    let manager = SpeechAnalyzerLocaleManager(
+      verificationCache: SpeechModelVerificationCache(),
+      dependencies: .init(
+        supportedLocales: { [locale] },
+        reservedLocales: { reservations },
+        release: { requested in
+          releaseRequests.append(requested)
+          if releaseRequests.count == 1 {
+            for await _ in finishRelease.stream {}
+          }
+          reservations.removeAll()
+          return true
+        },
+        installationRequest: { _ in nil }
+      )
+    )
+    _ = await manager.loadLocales(currentSelection: locale.identifier)
+    let languages = InputPanelLanguages(manager: manager)
+    try await withLanguageButton(
+      "Release", identifier: locale.identifier, selection: .constant(locale.identifier),
+      languages: languages
+    ) { button in
+      try #require(button.accessibilityPerformPress?() == true)
+      try #require(button.accessibilityPerformPress?() == true)
+      try await waitForLanguageOperation { !releaseRequests.isEmpty }
+      finishRelease.continuation.finish()
+      try await waitForLanguageOperation { languages.locales.isEmpty }
+      #expect(releaseRequests == [locale])
+    }
+  }
+
   @Test(arguments: Entry.allCases)
   func recognitionLanguageDisplaysFollowEntry(_ entry: Entry) async throws {
     let japanese = "ja-JP"
@@ -342,8 +381,6 @@ extension InputPanelLanguagesTests {
       languages: languages
     )
     let picker = section.languageSection
-    let sheet = LanguageManagementSheet(
-      selection: section.speechAnalyzerLocale, languages: languages)
 
     #expect(keys(menu.recognitionLanguageMenu.locales).isEmpty)
     await KoechoApp.loadRecognitionLanguagesOnStartup(appState: appState, languages: languages) {
@@ -399,13 +436,15 @@ extension InputPanelLanguagesTests {
       await panel.rootView.onSwitchEngine()
       #expect(recognizedLocale == japanese)
     case .download:
-      let item = try #require(manager.allLocales.first { $0.identifier == french })
-      await sheet.downloadLocale(item)
       expected.insert(SpeechLocale.normalizationKey(french))
+      try await operateLanguage(
+        "Download", identifier: french, selection: section.speechAnalyzerLocale,
+        languages: languages, expected: expected)
     case .release, .releaseSelected:
-      let item = try #require(manager.allLocales.first { $0.identifier == english })
-      await sheet.releaseLocale(item)
       expected.remove(SpeechLocale.normalizationKey(english))
+      try await operateLanguage(
+        "Release", identifier: english, selection: section.speechAnalyzerLocale,
+        languages: languages, expected: expected)
       if entry == .releaseSelected {
         _ = await completions.next()
         #expect(recognizedLocale == japanese)
@@ -439,5 +478,77 @@ extension InputPanelLanguagesTests {
     if entry != .initial {
       #expect(keys(manager.allLocales.filter(\.isReserved)) == expected)
     }
+  }
+
+  private func operateLanguage(
+    _ action: String, identifier: String, selection: Binding<String>,
+    languages: InputPanelLanguages,
+    expected: Set<String>
+  ) async throws {
+    try await withLanguageButton(
+      action, identifier: identifier, selection: selection, languages: languages
+    ) { button in
+      try #require(button.accessibilityPerformPress?() == true)
+      try await waitForLanguageOperation { keys(languages.locales) == expected }
+    }
+  }
+
+  private func withLanguageButton(
+    _ action: String, identifier: String, selection: Binding<String>,
+    languages: InputPanelLanguages,
+    operation: (AnyObject) async throws -> Void
+  ) async throws {
+    let host = NSHostingView(
+      rootView: LanguageManagementSheet(selection: selection, languages: languages)
+        .environment(\.accessibilityEnabled, true)
+        .environment(\.locale, Locale(identifier: "en_US"))
+    )
+    let window = NSWindow(contentViewController: NSViewController())
+    window.contentView = host
+    window.setContentSize(NSSize(width: 520, height: 400))
+    window.orderFront(nil)
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+    host.layoutSubtreeIfNeeded()
+    let button = try #require(languageButton(action, identifier: identifier, in: host))
+    try await operation(button)
+  }
+
+  private func waitForLanguageOperation(_ completed: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !completed(), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(completed())
+  }
+
+  private func languageButton(
+    _ action: String, identifier: String, in view: NSView
+  ) -> AnyObject? {
+    let children = view.accessibilityChildren() ?? []
+    let elements = children.map { $0 as AnyObject }
+    if elements.contains(where: { accessibilityText($0) == identifier }),
+      let button = elements.first(where: {
+        $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == action
+      })
+    {
+      return button
+    }
+    for subview in view.subviews {
+      if let button = languageButton(action, identifier: identifier, in: subview) {
+        return button
+      }
+    }
+    return nil
+  }
+
+  private func accessibilityText(_ element: AnyObject) -> String? {
+    guard element.accessibilityRole?() == .staticText else {
+      return nil
+    }
+    return element.perform(#selector(NSAccessibilityProtocol.accessibilityValue))?
+      .takeUnretainedValue() as? String
   }
 }
