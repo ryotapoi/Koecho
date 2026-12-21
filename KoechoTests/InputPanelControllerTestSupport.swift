@@ -6,17 +6,17 @@ import KoechoCore
 @testable import KoechoPlatform
 
 @MainActor
-final class TestContext {
+final class ControllerTestContext<PasteDriver: Pasting> {
   let controller: InputPanelController
   let appState: AppState
-  let paster: MockPaster
+  let paster: PasteDriver
   let foreground: MockForegroundApplications
   let historyStore: HistoryStore
 
   init(
     controller: InputPanelController,
     appState: AppState,
-    paster: MockPaster,
+    paster: PasteDriver,
     foreground: MockForegroundApplications,
     historyStore: HistoryStore
   ) {
@@ -32,9 +32,11 @@ final class TestContext {
   }
 }
 
+typealias TestContext = ControllerTestContext<MockPaster>
+
 @MainActor
-func makeController(
-  paster: MockPaster? = nil,
+func makeController<PasteDriver: Pasting>(
+  paster: PasteDriver = MockPaster(),
   foreground: MockForegroundApplications = MockForegroundApplications(),
   selectedTextReader: (any SelectedTextReading)? = nil,
   makeEngine: (() -> any VoiceInputEngine)? = nil,
@@ -44,8 +46,7 @@ func makeController(
   languages: InputPanelLanguages? = nil,
   makeRecognitionEngine: InputPanelController.VoiceEngineFactory? = nil,
   historyDirectory: URL? = nil
-) -> TestContext {
-  let p = paster ?? MockPaster()
+) -> ControllerTestContext<PasteDriver> {
   let d = ducker ?? MockVolumeDucker()
   let reader: any SelectedTextReading = selectedTextReader ?? MockSelectedTextReader()
   let dir =
@@ -57,7 +58,7 @@ func makeController(
     appState: appState,
     foregroundApplications: foreground.monitor,
     selectedTextReader: reader,
-    paster: p,
+    paster: paster,
     makeScriptRunner: makeScriptRunner ?? {
       ScriptRunner(timeout: appState.settings.script.scriptTimeout)
     },
@@ -67,10 +68,10 @@ func makeController(
     languages: languages ?? testInputPanelLanguages(),
     makePanel: TestInputPanel.init(contentRect:)
   ) { $0.center() }
-  return TestContext(
+  return ControllerTestContext(
     controller: controller,
     appState: appState,
-    paster: p,
+    paster: paster,
     foreground: foreground,
     historyStore: historyStore
   )

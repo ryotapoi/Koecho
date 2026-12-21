@@ -1,11 +1,66 @@
 import AppKit
 import Foundation
 import KoechoCore
-import KoechoPlatform
 import SwiftUI
 import Testing
 
 @testable import Koecho
+@testable import KoechoPlatform
+
+private final class InMemoryPasteboard: ClipboardPasteboard {
+  let name = NSPasteboard.Name("InputPanelConfirmation")
+  private(set) var changeCount = 0
+  private var contents: [PasteboardItem]
+
+  var text: String? {
+    contents.first?.dataByType[.string].flatMap { String(data: $0, encoding: .utf8) }
+  }
+
+  init(text: String) {
+    contents = Self.items(for: text)
+  }
+
+  func snapshot() -> [PasteboardItem] { contents }
+
+  func clearContents() -> Int {
+    changeCount += 1
+    contents = []
+    return changeCount
+  }
+
+  func writeText(_ text: String) -> Bool {
+    contents = Self.items(for: text)
+    return true
+  }
+
+  func restore(_ contents: [PasteboardItem]) -> Bool {
+    _ = clearContents()
+    self.contents = contents
+    return true
+  }
+
+  private static func items(for text: String) -> [PasteboardItem] {
+    [PasteboardItem(types: [.string], dataByType: [.string: Data(text.utf8)])]
+  }
+}
+
+private struct ForegroundPasteTarget: ClipboardPasteTarget {
+  let application: NSRunningApplication
+  let foreground: MockForegroundApplications
+
+  var isTerminated: Bool { false }
+  var isFrontmost: Bool { foreground.frontmostApplication === application }
+  var localizedName: String? { nil }
+
+  func activate() { foreground.activate(application) }
+}
+
+private nonisolated struct ObservedPasteEvents: CGEventClient {
+  let onPaste: @MainActor @Sendable () -> Void
+
+  func isProcessTrusted() -> Bool { true }
+  func simulatePaste() throws { MainActor.assumeIsolated(onPaste) }
+}
 
 extension InputPanelControllerTests {
   enum SpeechBeforeEmptyFinal: CaseIterable {
@@ -109,26 +164,76 @@ extension InputPanelControllerTests {
   }
 
   @Test func confirmWithoutAutoRunKeepsFinalAndVolatileSpeechInPlace() async throws {
+    struct Delivery: Equatable {
+      let applicationPID: pid_t?
+      let text: String?
+    }
+
+    let original = "original clipboard"
+    let pasteboard = InMemoryPasteboard(text: original)
+    let initialChangeCount = pasteboard.changeCount
+    let foreground = MockForegroundApplications()
+    var deliveries: [Delivery] = []
+    let paster = ClipboardPaster(
+      cgEventClient: ObservedPasteEvents {
+        deliveries.append(
+          Delivery(
+            applicationPID: foreground.frontmostApplication?.processIdentifier,
+            text: pasteboard.text))
+      },
+      readPasteboard: { pasteboard },
+      makeTarget: { ForegroundPasteTarget(application: $0, foreground: foreground) }
+    )
     let engine = MockVoiceInputEngine()
-    let ctx = makeController(makeEngine: { engine })
+    let ctx = makeController(paster: paster, foreground: foreground, makeEngine: { engine })
     ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.appState.settings.paste.pasteDelay = 0.1
     ctx.controller.showPanel()
     await Task.yield()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
     view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
     let speechPosition = NSRange(location: "before|".utf16.count, length: 0)
     view.setSelectedRange(speechPosition)
-    engine.delegate?.voiceInput(didUpdateVolatile: "first")
+    engine.emitVolatile("first")
     try #require(view.string == "before|firstafter")
 
-    engine.onStop = { [weak engine] in
-      engine?.delegate?.voiceInput(didFinalize: "first phrase")
-      engine?.delegate?.voiceInput(didUpdateVolatile: " next")
+    let stopStarted = AsyncStream<Void>.makeStream()
+    let finishStop = AsyncStream<Void>.makeStream()
+    engine.onStop = {
+      stopStarted.continuation.yield(())
+      for await _ in finishStop.stream { break }
     }
-    let confirmation = try #require(ctx.controller.confirm())
-    await confirmation.value
+    defer { finishStop.continuation.finish() }
 
-    #expect(ctx.paster.pastedTexts == ["before|first phrase nextafter"])
+    let confirmation = try #require(ctx.controller.confirm())
+    let completion = Task {
+      await confirmation.value
+      stopStarted.continuation.finish()
+    }
+    var stop = stopStarted.stream.makeAsyncIterator()
+    try #require(await stop.next() != nil)
+    foreground.activate(foreground.applicationB)
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(deliveries.isEmpty)
+    #expect(pasteboard.text == original)
+    #expect(pasteboard.changeCount == initialChangeCount)
+
+    engine.emitFinal("first phrase")
+    engine.emitVolatile(" next")
+    finishStop.continuation.yield(())
+    await completion.value
+
+    let expected = "before|first phrase nextafter"
+    let deadline = ContinuousClock.now + .seconds(2)
+    while pasteboard.text != original, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+
+    #expect(deliveries == [Delivery(applicationPID: foreground.applicationA.processIdentifier, text: expected)])
+    #expect(pasteboard.text == original)
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(!ctx.controller.panel.isVisible)
+    #expect(ctx.historyStore.entries.map(\.text) == [expected])
   }
 
   @Test(arguments: [true, false])

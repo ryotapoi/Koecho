@@ -244,7 +244,7 @@ final class InputPanelController {
 
     do {
       try await paster.paste(
-        text: paste.output, to: paste.target, using: .general,
+        text: paste.output, to: paste.target,
         pasteDelay: appState.settings.paste.pasteDelay)
       let destination = appState.advanceInputPanel(.finishPaste(paste.id, succeeded: true))
       guard destination != nil else { return }

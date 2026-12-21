@@ -16,7 +16,7 @@ final class MockPaster: Pasting {
   private var pasteContinuation: CheckedContinuation<Void, Never>?
 
   func paste(
-    text: String, to application: NSRunningApplication, using pasteboard: NSPasteboard,
+    text: String, to application: NSRunningApplication,
     pasteDelay: TimeInterval
   ) async throws
   {

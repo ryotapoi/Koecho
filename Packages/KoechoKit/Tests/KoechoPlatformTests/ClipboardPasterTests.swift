@@ -161,10 +161,10 @@ struct ClipboardPasterTests {
   @Test func clipboardPasterNotTrustedThrows() async {
     let client = MockCGEventClient()
     client.trusted = false
-    let paster = ClipboardPaster(cgEventClient: client)
+    let paster = ClipboardPaster(cgEventClient: client, readPasteboard: makeTestPasteboard)
     let app = NSRunningApplication.current
     await #expect(throws: ClipboardPasterError.accessibilityNotTrusted) {
-      try await paster.paste(text: "test", to: app, using: makeTestPasteboard(), pasteDelay: 0.1)
+      try await paster.paste(text: "test", to: app, pasteDelay: 0.1)
     }
   }
 

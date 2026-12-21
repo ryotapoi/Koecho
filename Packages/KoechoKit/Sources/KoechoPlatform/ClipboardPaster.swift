@@ -5,7 +5,7 @@ import os
 @MainActor
 public protocol Pasting {
   func paste(
-    text: String, to application: NSRunningApplication, using pasteboard: NSPasteboard,
+    text: String, to application: NSRunningApplication,
     pasteDelay: TimeInterval
   ) async throws
   func restoreClipboard()
@@ -117,27 +117,40 @@ public final class ClipboardPaster: Pasting {
 
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "ClipboardPaster")
   private let cgEventClient: any CGEventClient
+  private let readPasteboard: @MainActor () -> any ClipboardPasteboard
+  private let makeTarget: @MainActor (NSRunningApplication) -> any ClipboardPasteTarget
   private var restoreTask: Task<Void, Never>?
   private var pendingRestore: PendingClipboardRestore?
 
   public var hasPendingRestore: Bool { pendingRestore != nil }
 
-  public nonisolated init(
+  public nonisolated convenience init(
     cgEventClient: any CGEventClient = LiveCGEventClient()
   ) {
+    self.init(cgEventClient: cgEventClient, readPasteboard: { NSPasteboard.general })
+  }
+
+  nonisolated init(
+    cgEventClient: any CGEventClient,
+    readPasteboard: @escaping @MainActor () -> any ClipboardPasteboard,
+    makeTarget: @escaping @MainActor (NSRunningApplication) -> any ClipboardPasteTarget = {
+      RunningApplicationPasteTarget(application: $0)
+    }
+  ) {
     self.cgEventClient = cgEventClient
+    self.readPasteboard = readPasteboard
+    self.makeTarget = makeTarget
   }
 
   public func paste(
     text: String,
     to application: NSRunningApplication,
-    using pasteboard: NSPasteboard = .general,
     pasteDelay: TimeInterval
   ) async throws {
     try await paste(
       text: text,
-      to: RunningApplicationPasteTarget(application: application),
-      using: pasteboard, pasteDelay: pasteDelay)
+      to: makeTarget(application),
+      using: readPasteboard(), pasteDelay: pasteDelay)
   }
 
   func paste(

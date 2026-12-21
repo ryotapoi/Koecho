@@ -13,6 +13,14 @@ final class MockVoiceInputEngine: VoiceInputEngine {
   var cancelCallCount = 0
   var onStop: (() async -> Void)?
 
+  func emitVolatile(_ text: String) {
+    delegate?.voiceInput(didUpdateVolatile: text)
+  }
+
+  func emitFinal(_ text: String) {
+    delegate?.voiceInput(didFinalize: text)
+  }
+
   func start() {
     startCallCount += 1
     state = .listening
