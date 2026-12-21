@@ -410,9 +410,11 @@ extension InputPanelControllerTests {
     ctx.controller.showPanel()
     await Task.yield()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
-    view.replaceText("before|after")
-    ctx.appState.setInputText(view.string)
-    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    let body = "before|after"
+    let position = "before|".utf16.count
+    view.replaceText(body, selecting: NSRange(location: position, length: 0), applying: nil)
+    ctx.appState.setInputText(body)
+    ctx.controller.voiceCoordinator.moveVoiceInsertionPoint(to: position, in: body)
     return (ctx, engine, view, shortcut)
   }
 

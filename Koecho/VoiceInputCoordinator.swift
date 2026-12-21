@@ -236,7 +236,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       appState.setInputText(textView.finalizedString)
       onCursorAutoReplacement?()
       restartTranscriberIfNeeded()
-    } else if didMove, case .restartPreparationFailed = engine.state {
+    } else if didMove {
       restartTranscriberIfNeeded()
     }
   }

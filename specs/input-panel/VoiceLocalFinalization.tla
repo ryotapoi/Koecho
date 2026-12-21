@@ -161,7 +161,7 @@ EditorAction(kind, target, front) ==
         selected == IF front THEN 0 ELSE Len(updated)
         requests == (capture # "off" \/ Fault = "restart-while-voice-off")
                     /\ (local \/ (pending[round] = NoRestart
-                        /\ (IF kind = "cursor" THEN capture = "failed" /\ Fault # "skip-cursor-retry"
+                        /\ (IF kind = "cursor" THEN capture # "failed" \/ Fault # "skip-cursor-retry"
                             ELSE capture # "failed" \/ Fault # "skip-key-retry")))
     IN /\ kind # "cursor" \/ local \/ selected # cursor
        /\ intents' = IF kind = "cursor" THEN afterLocal ELSE Append(afterLocal, userIntent)
