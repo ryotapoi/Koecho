@@ -43,6 +43,12 @@
 
   マーカーファイルが PID の書き込みより先に見える条件でも、テストが PID を取得し、TERM を処理する場合と無視する場合の両方で、キャンセルしたプロセスが消滅することを確認できれば完了とする。
 
+- [ ] ScriptRunner のキャンセルテストで、子プロセスの消滅を期限付きで待つ
+
+  優先度は通常。`cancellationInterruptsLargeStdinWrite` は、キャンセルした直後に `kill(pid, 0)` で子プロセスの消滅を 1 回だけ確かめる。`ScriptRunner` は SIGTERM の 0.1 秒後に SIGKILL を送り、プロセスの終了を待たずにキャンセルを返す。そのため CPU が混んだときに、止まるはずのプロセスをまだ残っていると判定して落ち、check gate の再実行が要りうる。失敗はまだ再現していない。同じファイルの `cancellationStopsOwnedProcess` は 5 秒まで消滅を待つ。[キャンセルテスト](../Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift#L339)
+
+  `ScriptRunner` の止め方は変えず、テストが最大 5 秒、短い間隔で消滅を確かめる形にする。5 秒以内に消えれば合格、消えなければ失敗とする。キャンセルの返却直後に子プロセスへ `kill(pid, 0)` が成功しうるかを先に確かめ、どの時点でも必ず `ESRCH` になるなら直さずに取りやめる。消滅を待っても、消えないプロセスをテストが失敗として検出できれば完了とする。
+
 - [x] 履歴の UI テストで出る「メインスレッドで呼ぶと UI が固まりうる」警告を調べる
 
   XCTest の階層取得に伴う AppKit・Security の処理と特定し、警告は残す。[プラットフォーム観測](../docs/platform-observations.md#macos-273-での履歴-ui-テストの警告)
