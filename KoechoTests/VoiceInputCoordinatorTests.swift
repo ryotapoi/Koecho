@@ -7,7 +7,8 @@ import Testing
 @testable import Koecho
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct VoiceInputCoordinatorTests {
+@Suite(.failOnUnexpectedAppInput, .timeLimit(.minutes(1)))
+struct VoiceInputCoordinatorTests {
   private func makeCoordinator(
     inputText: String = "",
     isInputPanelVisible: Bool = true

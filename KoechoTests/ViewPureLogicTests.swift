@@ -6,6 +6,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct ViewPureLogicTests {
   @Test(arguments: [
     ("ja", "ダウンロードに失敗しました: 接続エラー"),

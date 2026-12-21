@@ -8,6 +8,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct AppStartupSettingsTests {
   @Test func ownedHostedDefaultsCleanupPreservesOtherSuitesAndOwnership() throws {
     let directory = FileManager.default.temporaryDirectory

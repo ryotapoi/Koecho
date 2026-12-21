@@ -9,6 +9,7 @@ import Testing
 @testable import KoechoPlatform
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct InputPanelLanguagesTests {
   enum SettingsCancellation: CaseIterable {
     case finishesBeforeStartup

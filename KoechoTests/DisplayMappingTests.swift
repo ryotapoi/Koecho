@@ -7,7 +7,8 @@ import Testing
 @testable import Koecho
 
 @MainActor
-@Suite struct DisplayMappingTests {
+@Suite(.failOnUnexpectedAppInput)
+struct DisplayMappingTests {
   private enum FallbackPasteError: Error {
     case fallback
   }

@@ -6,6 +6,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct InputPanelShortcutTests {
   @Test func keyEquivalentMatchesShortcutDecodedFromUppercaseJSON() throws {
     let saved = Data(#"{"modifiers":["command","shift"],"character":"R"}"#.utf8)

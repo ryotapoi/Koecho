@@ -6,6 +6,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct ShortcutKeyRecorderViewTests {
   @Test func initialAssignmentCanBeClearedWithoutRecording() throws {
     let view = ShortcutKeyRecorderView()

@@ -18,6 +18,7 @@ private struct StubPasteTarget: ClipboardPasteTarget {
 }
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct AppTerminationTests {
   @Test func quitWithoutPasteCanTerminateImmediately() {
     var didTerminate = false

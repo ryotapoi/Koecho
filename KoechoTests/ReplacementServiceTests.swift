@@ -7,7 +7,8 @@ import Testing
 @testable import Koecho
 
 @MainActor
-@Suite struct ReplacementServiceTests {
+@Suite(.failOnUnexpectedAppInput)
+struct ReplacementServiceTests {
   private func makeService(
     inputText: String = "",
     isInputPanelVisible: Bool = true,

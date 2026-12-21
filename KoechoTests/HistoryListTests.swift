@@ -7,6 +7,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct HistoryListTests {
   @Test(arguments: [false, true])
   func historyWarningAppearsEvenWhenEmptyAndClearsAfterSaving(purgeAtLaunch: Bool) throws {

@@ -9,6 +9,7 @@ import XCTest
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct MenuBarContentTests {
   @Test func unifiedCopyPrefersTransientContentAndFallsBackToCurrentHistory() {
     let appState = makeTestAppState()

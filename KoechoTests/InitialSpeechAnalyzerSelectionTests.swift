@@ -7,6 +7,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct InitialSpeechAnalyzerSelectionTests {
   @Test func pickerResolvesAnExternallySelectedLocaleAliasWithoutRewritingIt() {
     var storedIdentifier = "ja-JP"

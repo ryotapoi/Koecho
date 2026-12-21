@@ -6,6 +6,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct ReplacementRuleManagementViewTests {
   @Test func retainedBindingEditsSelectedRuleAcrossReordering() throws {
     let suite = "test-replacement-rule-binding-\(UUID().uuidString)"

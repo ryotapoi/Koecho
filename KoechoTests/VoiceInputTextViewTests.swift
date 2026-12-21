@@ -5,7 +5,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
-@Suite(.serialized)
+@Suite(.failOnUnexpectedAppInput, .serialized)
 struct VoiceInputTextViewTests {
   private func makeTextView() -> VoiceInputTextView {
     let textView = VoiceInputTextView()

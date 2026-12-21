@@ -8,7 +8,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
-@Suite(.serialized)
+@Suite(.failOnUnexpectedAppInput, .serialized)
 struct InputPanelControllerTests {
   @Test func swiftUIRefreshPreservesActiveJapaneseComposition() throws {
     var editorUpdates = 0

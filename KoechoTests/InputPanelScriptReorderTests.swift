@@ -5,6 +5,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct InputPanelScriptReorderTests {
   private func makeSettings(defaults: UserDefaults) -> ScriptSettings {
     let settings = ScriptSettings(defaults: defaults)

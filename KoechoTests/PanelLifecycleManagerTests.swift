@@ -7,7 +7,8 @@ import Testing
 @testable import Koecho
 
 @MainActor
-@Suite struct PanelLifecycleManagerTests {
+@Suite(.failOnUnexpectedAppInput)
+struct PanelLifecycleManagerTests {
   private func makeManager(
     selectedTextResult: SelectedTextResult? = nil
   ) -> (PanelLifecycleManager, AppState, MockSelectedTextReader, MockVolumeDucker, InputPanel) {

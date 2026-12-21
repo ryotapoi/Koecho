@@ -5,6 +5,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct InputPanelShortcutConflictTests {
   @Test func restoredAssignmentsShowAllActionsInInputPanelHandlingOrder() throws {
     let suite = "test-shortcut-conflicts-\(UUID().uuidString)"

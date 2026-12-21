@@ -3,7 +3,8 @@ import Testing
 
 @testable import Koecho
 
-@Suite struct ShortcutKeyRecorderEventDecisionTests {
+@Suite(.failOnUnexpectedAppInput)
+struct ShortcutKeyRecorderEventDecisionTests {
   @Test func escapeCancelsRecording() {
     let result = ShortcutKeyRecorderEventDecision.decide(
       keyCode: 53,

@@ -3,6 +3,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct AppStartupAccessibilityTests {
   @Test(arguments: [(nil as String?, false, 1), ("1", false, 0), ("0", false, 1), (nil, true, 0)])
   func launchRequestsAccessibilityUnlessRunningInPreviewsOrHistoryUITests(

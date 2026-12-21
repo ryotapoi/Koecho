@@ -6,6 +6,7 @@ import Testing
 @testable import Koecho
 
 @MainActor
+@Suite(.failOnUnexpectedAppInput)
 struct InputLevelMeterAccessibilityTests {
   @Test(arguments: [(Float(0), "Input Level, 0%"), (0.6, "Input Level, 60%")])
   func exposesCurrentLevelOnNamedElement(level: Float, expectedLabel: String) throws {
