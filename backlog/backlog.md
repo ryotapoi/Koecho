@@ -13,58 +13,6 @@
 
 ## タスク
 
-### v2.2.5 小さな不具合修正と警告の解消
-
-- [x] 日本語の変換中は、置換ルールの一致を表示しない
-
-  変換中の文字に置換ルールが一致すると、アクセントカラーの下線を引いている。今の macOS では日本語入力の下線も同じ色・位置に出るため見分けられず、確定前の文字に一致を示すこと自体も不要と利用者が判断した。変換中は一致の下線を描かず、確定した後の本文だけに置換を当てる（Auto-replace オフなら候補を示す）。変換中に一致の下線が出ないことをテストで確かめたら完了とする。
-
-- [x] カーソルを移動したあとに話すと、前の発話の続きとして句読点が付かないようにする
-
-  音声入力の途中で、入力した文字列の先頭へカーソルを移してから話すと「。こんにちは」のように先頭へ句読点が入る。認識器が直前の発話の続きとして区切りを付けていると見ている。今の実装は、キー入力の後と、未確定の音声を本文に取り込むカーソル移動の後にだけ認識器（transcriber）を作り直す。確定済みの本文の中でカーソルを移すだけでは作り直さない。[カーソル移動](../Koecho/VoiceInputCoordinator.swift#L225)
-
-  キー入力やカーソル移動をした時点で、前の発話の文脈は引き継がなくてよいと利用者が判断した。カーソル移動でも認識器を作り直し、その後の最初の発話の先頭に、前の発話から続く句読点が付かないようにする。キー入力の後にも同じ症状が出るかを実機で確かめ、出るなら合わせて直す。実機で、カーソル移動の後とキー入力の後の発話の先頭に句読点が付かないことを確かめたら完了とする。
-
-- [x] 置換ショートカットで、同じ置換候補の検索を重ねて行わない
-
-  優先度は通常。置換ショートカットを1回押すと、置換候補の検索が置換前の同じ本文で2回、置換後の本文でも2回走る。置換前は、`replaceSelection` で検索した後、`replaceOccurrences` が本文とルールの一致を確かめてから同じ検索をやり直す。置換後は、本文の書き換えが `onDisplayTextChanged` 経由で候補を再表示し、続けて `replaceOccurrences` も再表示する。本文の長さ × ルール数に比例する検索が約2倍になる。[置換](../Koecho/ReplacementService.swift#L117) · [本文変更の通知](../Koecho/InputPanelController.swift#L496)
-
-  検証のための再検索を除くか、置換後の再表示をどちらかに寄せる。クリック経路（候補を表示してから時間が経って押される）でも、本文とルールの一致を確かめた後の再検索が要らないかを先に確かめる。置換1回で、置換前と置換後の検索がそれぞれ1回になり、置換結果と候補の再表示が変わらないことをテストで確かめたら完了とする。
-
-- [x] verify-koecho の所有記録が書きかけで残っても、後片付けできるようにする
-
-  優先度は通常。`prepare` は所有記録 `owner.json` を作ってから中身を書く。その間に中断すると空のファイルが残り、以後は `require_owner` が JSON の読み込みで失敗して `cleanup` が所有を解放できず、`prepare` も所有記録があるので止まる。戻すには `.tmp/verify-koecho/owner.json` を手で消すしかなく、その手順はどこにも書かれていない。[所有記録の作成](../.agents/skills/verify-koecho/scripts/session.py#L98)
-
-  所有記録を一時ファイルに書いてから置くか、壊れた所有記録を `cleanup` で解放できるようにする。空の所有記録が残った状態から `cleanup` と次の `prepare` が成功することをテストで確かめたら完了とする。
-
-- [x] ScriptRunner のキャンセルテストで PID の書き込み完了を待つ
-
-  優先度は通常。シェルが PID を書くために作ったファイルを、テストが書き込み前に読むことがある。PID を取得できず、プロセスの停止を検証する前にテストが失敗し、Package テストの再実行が必要になった。[キャンセルテスト](../Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift#L300)
-
-  マーカーファイルが PID の書き込みより先に見える条件でも、テストが PID を取得し、TERM を処理する場合と無視する場合の両方で、キャンセルしたプロセスが消滅することを確認できれば完了とする。
-
-- [x] ScriptRunner のキャンセルテストで、子プロセスの消滅を期限付きで待つ
-
-  優先度は通常。`cancellationInterruptsLargeStdinWrite` は、キャンセルした直後に `kill(pid, 0)` で子プロセスの消滅を 1 回だけ確かめる。`ScriptRunner` は SIGTERM の 0.1 秒後に SIGKILL を送り、プロセスの終了を待たずにキャンセルを返す。そのため CPU が混んだときに、止まるはずのプロセスをまだ残っていると判定して落ち、check gate の再実行が要りうる。失敗はまだ再現していない。同じファイルの `cancellationStopsOwnedProcess` は 5 秒まで消滅を待つ。[キャンセルテスト](../Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift#L339)
-
-  `ScriptRunner` の止め方は変えず、テストが最大 5 秒、短い間隔で消滅を確かめる形にする。5 秒以内に消えれば合格、消えなければ失敗とする。キャンセルの返却直後に子プロセスへ `kill(pid, 0)` が成功しうるかを先に確かめ、どの時点でも必ず `ESRCH` になるなら直さずに取りやめる。消滅を待っても、消えないプロセスをテストが失敗として検出できれば完了とする。
-
-- [x] 履歴の UI テストで出る「メインスレッドで呼ぶと UI が固まりうる」警告を調べる
-
-  XCTest の階層取得に伴う AppKit・Security の処理と特定し、警告は残す。[プラットフォーム観測](../docs/platform-observations.md#macos-273-での履歴-ui-テストの警告)
-
-- [x] クリップボードのモデルと Swift で、更新番号を記録する順序を揃える
-
-  優先度は低い。[クリップボードのモデル](../specs/input-panel/Pasteboard.tla)は貼り付け本文を書いた後に更新番号を記録するが、Swift は `clearContents` の返値を記録してから本文を書く（[記録の位置](../Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift#L114)）。製品の動きは変わらないが、モデルの到達例（CopyLostAfterRecording）やコメント・`specs/input-panel/links.tsv` を読む人が、今の Koecho で同じコピー消失が起きると取り違えうる。Swift で外部のコピーが消えうる隙間は、退避から `clearContents` までの間にある。
-
-  モデルで守りたい性質（後からコピーした内容を消さない）が Swift の実際の隙間を覆うなら説明を改め、覆わないならモデルの順序を Swift に合わせる。モデル・コメント・対応表が Swift の順序と食い違わず、全件の TLC が通り、`verified-inputs.sha256` を更新したら完了とする。
-
-- [x] 言語管理シートのテストが出す `@State` の警告を消す
-
-  優先度は低い。[言語管理シートのテスト](../KoechoTests/InputPanelLanguagesTests.swift)の `recognitionLanguageDisplaysFollowEntry` が、表示していない `LanguageManagementSheet` の `downloadLocale` と `releaseLocale` を直接呼ぶ。その中で `@State operations`（[宣言](../Koecho/VoiceInputSection.swift#L189)）を読み書きするため、アプリテストを実行するたびに「Accessing State<Dictionary<String, LanguageOperation>>'s value without being installed on a View」という警告が 8 件出る（テストは合格し、製品の挙動は変わらない）。新しい警告がこの 8 件に紛れて気づきにくく、テスト内では `operations` への書き込みが捨てられるため、二重解放を防ぐ条件（`operations[key] != .releasing`）も確かめられていない。
-
-  警告が出なくなり、二重解放を防ぐ条件がテストで確かめられたら完了とする。状態を View の外に移すか、テストでシートを表示して操作するかは、直す人が選ぶ。直すのに要る以上のもの（同じ規則の新しい写し、そろえ続ける状態、回避のための分岐など）が増えるなら、取り込まない。
-
 ### 症状が出たら調べる
 
 症状がまた起きたときに、ログを集めて調べる。症状が出るまでは着手しない。

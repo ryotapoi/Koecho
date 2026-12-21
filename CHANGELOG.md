@@ -4,6 +4,19 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.5 — 2026-12-21
+
+### Bug Fixes
+
+- While Japanese text is being converted, Koecho no longer underlines it when it matches a replacement rule. The underline looked the same as the conversion underline. Replacement now applies only to confirmed text; with Auto-replace off, candidates appear once the text is confirmed.
+- Speaking after moving the caret no longer puts a leading punctuation mark at the start of the new utterance (for example "。こんにちは"). Koecho now restarts voice recognition after a caret move.
+
+### Internal
+
+- The replacement shortcut no longer searches for the same replacement candidates twice, which makes it lighter on long text.
+- The formal model of clipboard restoration after pasting now follows the order used by the app. The app's behavior is unchanged.
+- Verification scripts can now clean up after an interrupted run, and several tests were made more stable.
+
 ## 2.2.4 — 2026-12-21
 
 ### Internal
