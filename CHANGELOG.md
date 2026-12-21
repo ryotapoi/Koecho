@@ -4,6 +4,14 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.6 — 2026-12-22
+
+### Internal
+
+- Koecho has no user-facing changes in this version.
+- Tests no longer let their windows take keyboard focus or appear on screen, and a test now fails if a real key press or mouse action reaches the app while it runs.
+- A test now covers the input panel from confirmation through sending the text to the chosen app and restoring the original clipboard.
+
 ## 2.2.5 — 2026-12-21
 
 ### Bug Fixes
