@@ -349,6 +349,10 @@ nonisolated struct ScriptRunnerTests {
     let pid = try #require(processID)
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
+    let exitDeadline = ContinuousClock.now + .seconds(5)
+    while kill(pid, 0) == 0, ContinuousClock.now < exitDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
     #expect(kill(pid, 0) == -1 && errno == ESRCH)
   }
 

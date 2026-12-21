@@ -43,7 +43,7 @@
 
   マーカーファイルが PID の書き込みより先に見える条件でも、テストが PID を取得し、TERM を処理する場合と無視する場合の両方で、キャンセルしたプロセスが消滅することを確認できれば完了とする。
 
-- [ ] ScriptRunner のキャンセルテストで、子プロセスの消滅を期限付きで待つ
+- [x] ScriptRunner のキャンセルテストで、子プロセスの消滅を期限付きで待つ
 
   優先度は通常。`cancellationInterruptsLargeStdinWrite` は、キャンセルした直後に `kill(pid, 0)` で子プロセスの消滅を 1 回だけ確かめる。`ScriptRunner` は SIGTERM の 0.1 秒後に SIGKILL を送り、プロセスの終了を待たずにキャンセルを返す。そのため CPU が混んだときに、止まるはずのプロセスをまだ残っていると判定して落ち、check gate の再実行が要りうる。失敗はまだ再現していない。同じファイルの `cancellationStopsOwnedProcess` は 5 秒まで消滅を待つ。[キャンセルテスト](../Packages/KoechoKit/Tests/KoechoCoreTests/ScriptRunnerTests.swift#L339)
 
