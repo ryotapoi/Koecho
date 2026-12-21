@@ -183,7 +183,7 @@ struct ShortcutKeyRecorderViewTests {
   }
 
   private func window(containing views: ShortcutKeyRecorderView...) -> NSWindow {
-    let window = NSWindow(
+    let window = TestWindow(
       contentRect: NSRect(x: 0, y: 0, width: 120, height: 22 * views.count),
       styleMask: [.titled], backing: .buffered, defer: true
     )

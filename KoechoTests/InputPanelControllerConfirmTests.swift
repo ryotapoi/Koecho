@@ -1894,6 +1894,7 @@ extension InputPanelControllerTests {
 
     #expect(ctx.appState.inputText == text)
     #expect(textView.string == text)
+    expectVisibleWithoutTakingFocus(ctx.controller.panel)
     #expect(ctx.controller.panel.firstResponder === textView)
     #expect(textView.selectedRange() == NSRange(location: (text as NSString).length, length: 0))
     #expect(engine.startCallCount == startCallCountBeforeFailure)

@@ -10,7 +10,7 @@ struct InputPanelShortcutTests {
   @Test func keyEquivalentMatchesShortcutDecodedFromUppercaseJSON() throws {
     let saved = Data(#"{"modifiers":["command","shift"],"character":"R"}"#.utf8)
     let shortcut = try JSONDecoder().decode(ShortcutKey.self, from: saved)
-    let panel = InputPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 180))
+    let panel = TestInputPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 180))
     var received: ShortcutKey?
     panel.onShortcutKey = {
       received = $0

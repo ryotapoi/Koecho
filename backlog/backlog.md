@@ -23,13 +23,13 @@
 
   モックで置き換える境界、key window が要るテスト（キャレットの表示など）の扱い、既存の hosted test から移す範囲を決め、実装タスクを追加したら完了とする。
 
-- [ ] テストが出す窓を、key にせず画面に見えない形にそろえる
+- [x] テストが出す窓を、key にせず画面に見えない形にそろえる
 
-  hosted test は実際の入力パネルを `makeKeyAndOrderFront` で前面に出し、key にする。テストが自分で作る窓も同じく key になりうる。このため、テスト中に打たれた実キーを本文に受けうるうえ、利用者が打った文字は自分のエディタに届かない。製品のパネル設定にテスト用の分岐は足さず、テストでは入力パネルを差し替えて、key にならないパネルを使う。キャレットの位置の置換プレビューなど key window を見る処理には、「key である」と答えるだけで扱う（既存の `CaretPreviewWindow` と同じ形）。窓は表示中のままにし、透明にしてマウスを素通りさせるか、画面の外に置いて見えなくする。[パネルの生成](../Koecho/InputPanelController.swift#L51) · [パネルの表示](../Koecho/PanelLifecycleManager.swift#L39) · [テスト用の窓](../KoechoTests/VoiceInputTextViewTests.swift#L644)
+  hosted test の窓は生成時から透明にしてマウスを素通りさせ、表示中も key にならない。入力パネルはテスト用に差し替え、表示中だけ `isKeyWindow` に true を返す。[テスト用の窓と入力パネル](../KoechoTests/TestWindow.swift)
 
-  未決：SwiftUI の入力欄のフォーカスを待つテスト（[例](../KoechoTests/InputPanelControllerScriptTests.swift#L188)）が、本物の key でなくても通るか。
+  キャレットの置換プレビューでは key と応答する場合としない場合を確かめる。[キャレットのテスト](../KoechoTests/VoiceInputTextViewTests.swift#L563)
 
-  入力パネルとテストが作るすべての窓が key にならず画面に見えないまま、既存のテストが通ったら完了とする。
+  SwiftUI の入力欄へフォーカスを移し、本文の選択を保って復帰できることを確かめた。[フォーカスのテスト](../KoechoTests/InputPanelControllerScriptTests.swift#L170)
 
 - [ ] 実際のキー・マウス操作がテストに届いたら、そのテストを落とす
 

@@ -2,7 +2,7 @@ import AppKit
 import KoechoCore
 import KoechoPlatform
 
-final class InputPanel: NSPanel {
+class InputPanel: NSPanel {
   var onEscape: (() -> Void)?
   var onShortcutKey: ((ShortcutKey) -> Bool)?
 

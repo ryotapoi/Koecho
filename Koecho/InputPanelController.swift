@@ -40,6 +40,7 @@ final class InputPanelController {
     historyStore: HistoryStore,
     ducker: any VolumeDucking,
     languages: InputPanelLanguages = InputPanelLanguages(),
+    makePanel: @MainActor (NSRect) -> InputPanel = InputPanel.init(contentRect:),
     configureInitialFrame: (InputPanel) -> Void
   ) {
     self.appState = appState
@@ -48,7 +49,7 @@ final class InputPanelController {
     self.historyStore = historyStore
     self.panelLanguages = languages
 
-    self.panel = InputPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 240))
+    self.panel = makePanel(NSRect(x: 0, y: 0, width: 480, height: 240))
 
     self.lifecycleManager = PanelLifecycleManager(
       appState: appState,

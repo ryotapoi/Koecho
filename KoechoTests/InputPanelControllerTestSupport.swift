@@ -64,7 +64,8 @@ func makeController(
     makeEngine: makeRecognitionEngine ?? { _, _, _ in makeEngine?() ?? MockVoiceInputEngine() },
     historyStore: historyStore,
     ducker: d,
-    languages: languages ?? testInputPanelLanguages()
+    languages: languages ?? testInputPanelLanguages(),
+    makePanel: TestInputPanel.init(contentRect:)
   ) { $0.center() }
   return TestContext(
     controller: controller,

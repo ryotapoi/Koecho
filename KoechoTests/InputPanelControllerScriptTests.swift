@@ -225,6 +225,7 @@ extension InputPanelControllerTests {
     try await waitFor { panel.firstResponder === body }
 
     #expect(ctx.appState.promptScript == nil)
+    expectVisibleWithoutTakingFocus(panel)
     #expect(panel.isKeyWindow)
     #expect(body.isEditable)
     #expect(body.selectedRange() == originalSelection)

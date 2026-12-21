@@ -309,7 +309,7 @@ struct AppStartupSettingsTests {
       rootView: HistorySettingsGroup(settings: settings, historyStore: store, isShowingClearError: alert)
         .environment(\.locale, Locale(identifier: "en_US"))
     )
-    let window = NSWindow(contentViewController: NSViewController())
+    let window = TestWindow(contentViewController: NSViewController())
     window.contentView = host
     window.setContentSize(NSSize(width: 600, height: 240))
     defer {
@@ -379,7 +379,7 @@ struct AppStartupSettingsTests {
         settings: settings, historyStore: store, isShowingClearError: .constant(false)
       ).environment(\.locale, Locale(identifier: "en_US"))
     )
-    let window = NSWindow(contentViewController: NSViewController())
+    let window = TestWindow(contentViewController: NSViewController())
     window.contentView = host
     window.setContentSize(NSSize(width: 600, height: 240))
     defer {

@@ -186,7 +186,7 @@ struct VoiceInputTextViewTests {
   private func performAddReplacementRuleAction(clearingSelection: Bool) throws -> String? {
     let textView = makeTextView()
     textView.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
-    let window = NSWindow(
+    let window = TestWindow(
       contentRect: textView.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.contentView = textView
     defer { window.contentView = nil }
@@ -399,7 +399,7 @@ struct VoiceInputTextViewTests {
   func contextMenuPrependsEligibleActionsAndPreservesStandardItems(scenario: Int) throws {
     let textView = makeTextView()
     textView.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
-    let window = NSWindow(
+    let window = TestWindow(
       contentRect: textView.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.contentView = textView
     defer { window.contentView = nil }
@@ -461,7 +461,7 @@ struct VoiceInputTextViewTests {
   @Test func candidateMenuHitsCurrentGlyphAndVolatileClearsItsAction() throws {
     let textView = makeTextView()
     textView.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
-    let window = NSWindow(
+    let window = TestWindow(
       contentRect: textView.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.contentView = textView
     defer { window.contentView = nil }
@@ -537,7 +537,8 @@ struct VoiceInputTextViewTests {
     view.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
     let window = CaretPreviewWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = view
-    window.makeKeyAndOrderFront(nil)
+    window.orderFront(nil)
+    expectVisibleWithoutTakingFocus(window)
     window.makeFirstResponder(view)
     defer { window.orderOut(nil); window.contentView = nil }
     let cases: [(String, [ReplacementRule], Int, String)] = [
@@ -564,7 +565,8 @@ struct VoiceInputTextViewTests {
     view.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
     let window = CaretPreviewWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = view
-    window.makeKeyAndOrderFront(nil)
+    window.orderFront(nil)
+    expectVisibleWithoutTakingFocus(window)
     window.makeFirstResponder(view)
     defer { window.orderOut(nil); window.contentView = nil }
     let rules = [ReplacementRule(pattern: "a", replacement: "long")]
@@ -607,7 +609,8 @@ struct VoiceInputTextViewTests {
     view.commitMarkedTextIfNeeded()
     view.isHidden = false
     window.previewIsKey = true
-    window.makeKeyAndOrderFront(nil)
+    window.orderFront(nil)
+    expectVisibleWithoutTakingFocus(window)
     window.makeFirstResponder(view)
     view.replaceText("ab", selecting: NSRange(location: 0, length: 0))
     view.showReplacementCandidates(candidates, rules: rules) { _ in }
@@ -622,7 +625,8 @@ struct VoiceInputTextViewTests {
     view.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
     let window = CaretPreviewWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = view
-    window.makeKeyAndOrderFront(nil)
+    window.orderFront(nil)
+    expectVisibleWithoutTakingFocus(window)
     window.makeFirstResponder(view)
     defer { window.orderOut(nil); window.contentView = nil }
     let rules = [ReplacementRule(pattern: "a", replacement: "A"), ReplacementRule(pattern: "b", replacement: "B")]
@@ -641,7 +645,7 @@ struct VoiceInputTextViewTests {
 
 // Hosted tests suppress app activation; supply only the OS key-window signal.
 @MainActor
-private final class CaretPreviewWindow: NSWindow {
+private final class CaretPreviewWindow: TestWindow {
   var previewIsKey = true
   override var isKeyWindow: Bool { previewIsKey }
 }

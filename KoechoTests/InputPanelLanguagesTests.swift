@@ -503,10 +503,11 @@ extension InputPanelLanguagesTests {
         .environment(\.accessibilityEnabled, true)
         .environment(\.locale, Locale(identifier: "en_US"))
     )
-    let window = NSWindow(contentViewController: NSViewController())
+    let window = TestWindow(contentViewController: NSViewController())
     window.contentView = host
     window.setContentSize(NSSize(width: 520, height: 400))
     window.orderFront(nil)
+    expectVisibleWithoutTakingFocus(window)
     defer {
       window.contentView = nil
       window.close()

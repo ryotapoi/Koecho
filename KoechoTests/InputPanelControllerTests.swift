@@ -186,6 +186,7 @@ struct InputPanelControllerTests {
     ctx.controller.showPanel()
     ctx.appState.setInputText("hello")
     ctx.controller.showPanel()
+    expectVisibleWithoutTakingFocus(ctx.controller.panel)
 
     #expect(ctx.appState.inputText == "hello")
     #expect(ctx.appState.isInputPanelVisible == true)

@@ -18,7 +18,7 @@ import Testing
 
     let ducker = MockVolumeDucker()
 
-    let panel = InputPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200))
+    let panel = TestInputPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200))
 
     let manager = PanelLifecycleManager(
       appState: appState,
@@ -32,9 +32,11 @@ import Testing
 
   @Test func showReadsSelectedText() {
     let result = SelectedTextResult(text: "hello")
-    let (manager, appState, _, _, _) = makeManager(selectedTextResult: result)
+    let (manager, appState, _, _, panel) = makeManager(selectedTextResult: result)
+    defer { manager.hide() }
 
     manager.show(from: NSRunningApplication.current)
+    expectVisibleWithoutTakingFocus(panel)
 
     #expect(appState.inputText == "hello")
   }
