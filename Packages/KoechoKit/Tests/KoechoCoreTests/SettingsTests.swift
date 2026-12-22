@@ -1,5 +1,6 @@
 import CoreFoundation
 import Foundation
+import KoechoTestSupport
 import Testing
 
 @testable import KoechoCore
@@ -8,7 +9,7 @@ import Testing
 struct SettingsTests {
 
   @Test @MainActor func aggregatesLoadFailuresInStableKeyOrder() {
-    let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set(Data("invalid json".utf8), forKey: "scripts")
     defaults.set("not a boolean", forKey: "isAutoReplacementEnabled")
     defaults.set(Data("invalid json".utf8), forKey: "replacementRules")
@@ -18,10 +19,7 @@ struct SettingsTests {
     #expect(settings.orderedLoadFailures == [.scripts, .replacementRules, .isAutoReplacementEnabled])
   }
   @Test func reportsUnreadableSingleValuesAndPersistsRecovery() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.setPersistentDomain([
+    let defaults = TemporaryDefaultsSuite().open(containing: [
       "pasteDelay": true,
       "pinsApplicationAtInputStart": 1,
       "isHistoryEnabled": 0,
@@ -34,7 +32,7 @@ struct SettingsTests {
       "speechAnalyzerLocale": 123,
       "audioInputDeviceUID": 123,
       "audioInputDeviceName": 123,
-    ], forName: suite)
+    ])
 
     let settings = Settings(defaults: defaults)
 
@@ -74,9 +72,7 @@ struct SettingsTests {
 
   @Test(arguments: SettingsKey.allCases, Corruption.allCases)
   func unreadableSettingsAreReportedAndPreservedOrRepaired(key: SettingsKey, corruption: Corruption) throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let damagedValue = corruption.stored
     defaults.set(damagedValue, forKey: key.rawValue)
     if key == .builtinScriptsRegistered {
@@ -223,10 +219,7 @@ struct SettingsTests {
 
   @Test(arguments: ["off", "on", "dictation", "speechAnalyzer"])
   func acceptsStoredValuesAndLegacyVoiceModes(mode: String) throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.setPersistentDomain([
+    let defaults = TemporaryDefaultsSuite().open(containing: [
       "voiceInputMode": mode,
       "voiceInputShortcut": Data(),
       "nextLanguageShortcut": Data(),
@@ -238,7 +231,7 @@ struct SettingsTests {
       "volumeDuckingLevel": 0.333333333333,
       "audioInputDeviceUID": "disconnected",
       "audioInputDeviceName": "Disconnected Microphone",
-    ], forName: suite)
+    ])
 
     let settings = Settings(defaults: defaults)
     #expect(settings.loadFailures.isEmpty)
@@ -256,9 +249,7 @@ struct SettingsTests {
   }
 
   @Test func detectsWrongTypesForLegacySettingsAndRepairsThem() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set(false, forKey: "voiceInputMode")
     defaults.set("invalid", forKey: "hotkeyConfig")
 
@@ -270,8 +261,7 @@ struct SettingsTests {
   }
 
   private func makeDefaults() -> UserDefaults {
-    let suiteName = "test-\(UUID().uuidString)"
-    return UserDefaults(suiteName: suiteName)!
+    TemporaryDefaultsSuite().open()
   }
 
   @Test func roundTripViaSubSettings() {

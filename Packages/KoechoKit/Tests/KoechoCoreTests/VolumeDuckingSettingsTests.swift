@@ -1,4 +1,5 @@
 import Foundation
+import KoechoTestSupport
 import Testing
 
 @testable import KoechoCore
@@ -6,8 +7,7 @@ import Testing
 @MainActor
 struct VolumeDuckingSettingsTests {
   private func makeDefaults() -> UserDefaults {
-    let suiteName = "test-\(UUID().uuidString)"
-    return UserDefaults(suiteName: suiteName)!
+    TemporaryDefaultsSuite().open()
   }
 
   @Test func defaultVolumeDuckingSettings() {

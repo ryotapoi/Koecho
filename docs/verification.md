@@ -58,8 +58,8 @@ scripts/verify.py comment-budget --update
 ## 制約と例外
 
 - Xcode 操作は [xcode.md](xcode.md) に従う。必須 gate を実行できない場合は未実行として報告する。
-- hosted test（`KoechoTests`）では、App の初期 `AppState` / `Settings` を、設定を読み込む前に起動ごとの専用 `suiteName`（`com.ryotapoi.Koecho.hosted-tests-<UUID>`）へ隔離し、通常版の `.standard` は使わない。各テストでは引き続き factory / mock を使い、UserDefaults を扱う fixture は専用の `suiteName` で隔離して自分の domain のみ後片付けする。
-- hosted test の初期 HistoryStore は起動ごとの専用一時ディレクトリへ隔離し、通常版の保存先解決・旧履歴移行を行わない。各履歴テストも専用ディレクトリを注入する。起動時 purge はテスト中は抑止される。自動起動 suite は Settings 構築前に launch UUID・exact suite・host identity を所有記録へ保存し、正常終了時に自分の domain を削除する。CLI run は記録を evidence に保持し、host 停止後に残存 domain のみ回収する。中断後の明示回収は [xcode.md](xcode.md) に従う。所有不明の過去 domain、通常版、別 run の domain は一括削除しない。
+- hosted test（`KoechoTests`）では、App の初期 `AppState` / `Settings` を、設定を読み込む前に起動ごとの専用ファイルへ隔離し、通常版の `.standard` は使わない。各テストでは引き続き factory / mock を使う。
+- hosted test の初期 HistoryStore は起動ごとの専用一時ディレクトリへ隔離し、通常版の保存先解決・旧履歴移行を行わない。各履歴テストも専用ディレクトリを注入する。起動時 purge はテスト中は抑止される。App は Settings 構築前に launch UUID と host identity を所有記録へ保存する。置き場所は [xcode.md](xcode.md#hosted-test-の所有記録と設定) を参照する。
 - 音声認識の OS / hardware 連携は unit test で実送信せず、注入した engine や mock までを検証する。実動作は [実画面と OS 連携](#実画面と-os-連携) に従って確かめる。
 - SPM module を使う Preview は事前 build が必要。
 - app test が hang / timeout した場合は、再実行前に残留した test process / test host app を確認する。中断した run に由来すると確認できる process だけを終了し、再実行結果で判断する。
@@ -67,5 +67,5 @@ scripts/verify.py comment-budget --update
 ## テストの配置と隔離
 
 - マイク、権限、子プロセス、クリップボードなどの外部依存は、factory と mock を注入するか失敗時の動作をテストする。UI 近傍のテストも `TestSupport` の factory と mock を使い、global singleton に依存しない。
-- 設定テストの UserDefaults は各 fixture 専用の `suiteName` を使い、自分の domain だけを後片付けする。nil 相当の保存値は該当 Settings の既存方式に合わせ、`Data()` sentinel と `removeObject` を混在させない。
+- 設定テストの UserDefaults は `KoechoTestSupport` の `TemporaryDefaultsSuite` で開く。設定は一時ディレクトリに保存され、テストの process が終了すると消える。`UserDefaults(suiteName:)` に名前だけを渡すと、`removePersistentDomain` の後も `~/Library/Preferences` に空のファイルが残る。nil 相当の保存値は該当 Settings の既存方式に合わせ、`Data()` sentinel と `removeObject` を混在させない。
 - menu や selector 周辺のロジックは、SwiftUI の見た目だけに頼らず、対象メソッドと状態遷移を直接検証する。JSON や Foundation 型を使うテストファイルでは `import Foundation` を明示する。

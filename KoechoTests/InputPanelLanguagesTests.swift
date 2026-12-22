@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import Observation
 import SwiftUI
 import Testing
@@ -21,9 +22,7 @@ struct InputPanelLanguagesTests {
   func startupCorrectsSelectionWhenSettingsLoadIsCancelled(_ order: SettingsCancellation)
     async throws
   {
-    let suiteName = "startup-locales-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let appState = AppState(settings: KoechoCore.Settings(defaults: defaults))
     let voiceInput = appState.settings.voiceInput
     voiceInput.speechAnalyzerLocale = "fr-FR"
@@ -108,9 +107,7 @@ struct InputPanelLanguagesTests {
   }
 
   @Test func olderRefreshCannotOverwriteNewerCandidatesOrSelection() async throws {
-    let suiteName = "downloaded-locales-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let voiceInput = VoiceInputSettings(defaults: defaults)
     voiceInput.speechAnalyzerLocale = "ja-JP"
     let olderItems = [Locale(identifier: "ja-JP")]
@@ -152,9 +149,7 @@ struct InputPanelLanguagesTests {
   }
 
   @Test func newerRefreshAloneCorrectsTheSameUnavailableSelection() async throws {
-    let suiteName = "downloaded-locales-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let voiceInput = VoiceInputSettings(defaults: defaults)
     voiceInput.speechAnalyzerLocale = "fr-FR"
 
@@ -187,9 +182,7 @@ struct InputPanelLanguagesTests {
   }
 
   @Test func latestRefreshPublishesCandidatesWithoutCorrectingAChangedSelection() async throws {
-    let suiteName = "downloaded-locales-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let voiceInput = VoiceInputSettings(defaults: defaults)
     voiceInput.speechAnalyzerLocale = "ja-JP"
     let items = [Locale(identifier: "ja-JP")]
@@ -215,9 +208,7 @@ struct InputPanelLanguagesTests {
   func latestRefreshUsesExistingFallbacks(_ identifiers: [String], _ correction: String?)
     async throws
   {
-    let suiteName = "downloaded-locales-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let voiceInput = VoiceInputSettings(defaults: defaults)
     voiceInput.speechAnalyzerLocale = "en-US"
     let items = identifiers.map(Locale.init(identifier:))
@@ -334,9 +325,7 @@ extension InputPanelLanguagesTests {
       )
     )
     let languages = InputPanelLanguages(manager: manager)
-    let suiteName = "recognition-language-displays-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let appState = AppState(settings: KoechoCore.Settings(defaults: defaults))
     let settings = appState.settings.voiceInput
     var recognizedLocale: String?

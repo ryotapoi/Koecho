@@ -34,7 +34,7 @@ scripts/verify.py package-tests --run package-focused --filter VoiceInputSetting
 
 履歴保護の UI テストは `history-ui-tests` で実行する。このコマンドが `Koecho History UI` scheme を使って run 専用の `products` に `com.ryotapoi.Koecho.HistoryUITest` をビルドする。`.xctestrun` の対象アプリと署名を照合し、そのアプリのパスを XCTest に渡して2件の実行と合格を確認する。実行中はテストが macOS のデスクトップを操作する。`result.json` にビルド・テストのコマンド、結果、通常版の実行状態の前後比較を残す。
 
-選択実行では、コマンドの終了・設定回収・テスト集計の判定を通過した後に指定 ID を照合する。実行結果に見つからなかった指定 ID は `result.json` の `missing_tests` に出る。`app-list` で現在の ID を確認する。
+選択実行では、コマンドの終了・テスト集計の判定を通過した後に指定 ID を照合する。実行結果に見つからなかった指定 ID は `result.json` の `missing_tests` に出る。`app-list` で現在の ID を確認する。
 
 ```sh
 scripts/verify.py results --path .tmp/verification/cli/app-all/tests.xcresult
@@ -44,17 +44,11 @@ scripts/verify.py log --path .tmp/verification/cli/app-all/build.log --pattern '
 
 log 出力は全一致件数・表示上限・全文 path を返す。上限を超えた失敗を消さない。run の残留がないことを `result.json` で確認する。過去の `.tmp/verification-scratch/<run>` は旧方式の成果物であり、残留確認後に削除できる。証拠は保持する。
 
-## hosted test の設定回収
+## hosted test の所有記録と設定
 
-`app-tests` の所有記録は run evidence の `hosted-defaults/<launch UUID>.json`、回収結果は `hosted-defaults-cleanup.json` と `result.json` に保存する。App 終了処理で設定値を削除した `appCleanup` と helper が残存を回収した `recovered_by_helper` を区別する。OS が終了後に空 plist を再生成する場合も後者で回収する。helper を使わない正常終了では、空 plist が残った場合に同じ記録で明示回収する。記録・結果が空、所有不一致、生存 host、削除失敗は成功としない。記録は回収後も保持する。
+test host は起動ごとに所有記録 `<launch UUID>.json` と設定 `<launch UUID>.plist` を同じディレクトリに保存する。`app-tests` では run evidence の `hosted-defaults/`、helper を使わない Xcode / `xcodebuild` の起動では host の一時ディレクトリ内の `koecho-hosted-defaults/` に置く。`~/Library/Preferences` には保存しないので、設定の回収は要らない。
 
-helper 自体の強制終了後は、記録の `pid`・`started`・`command` を `ps` と照合し、その run の host だけを停止してから、対象記録を明示指定する。回収コマンド自身は process を停止しない。正常回収済みの記録は再実行できる。失敗時は記録を削除せず、標準出力の結果を run evidence に保存する。
-
-```sh
-scripts/verify.py cleanup-hosted-defaults --record .tmp/verification/cli/<run>/hosted-defaults/<launch UUID>.json
-```
-
-通常の Xcode / `xcodebuild` 起動にも同じ終了処理を適用する。helper を使わない起動の所有記録は host の一時ディレクトリ内の `koecho-hosted-defaults/<launch UUID>.json` に残る。対象起動の identity を確認し、その exact 記録で同じ回収コマンドを使う。UUID prefix、時刻、所有記録のない plist を根拠に一括削除しない。
+helper 自体の強制終了後は、記録の `pid`・`started`・`command` を `ps` と照合し、その run の host だけを停止する。
 
 ## 補助ツールと未実測の範囲
 

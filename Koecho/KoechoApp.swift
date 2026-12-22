@@ -91,14 +91,12 @@ struct KoechoApp: App {
   static func makeInitialAppState(
     startupMode: StartupMode = .current,
     normalDefaults: @autoclosure () -> UserDefaults = .standard,
-    testingSuiteName: String? = nil
+    testingDefaults: UserDefaults? = nil
   ) -> AppState {
     let defaults: UserDefaults
     switch startupMode {
     case .hostedTest:
-      defaults =
-        testingSuiteName.map { UserDefaults(suiteName: $0)! }
-        ?? HostedTestDefaults.launch.defaults
+      defaults = testingDefaults ?? HostedTestDefaults.launch.defaults
     case .preview(let suiteName, _):
       defaults = UserDefaults(suiteName: suiteName)!
     case .normal:

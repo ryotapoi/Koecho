@@ -1,4 +1,5 @@
 import Foundation
+import KoechoTestSupport
 import Testing
 
 @testable import KoechoCore
@@ -6,8 +7,7 @@ import Testing
 @MainActor
 struct PasteSettingsTests {
   private func makeDefaults() -> UserDefaults {
-    let suiteName = "test-\(UUID().uuidString)"
-    return UserDefaults(suiteName: suiteName)!
+    TemporaryDefaultsSuite().open()
   }
 
   @Test func defaultPasteDelay() {
@@ -44,9 +44,7 @@ struct PasteSettingsTests {
   }
 
   @Test func pinAtInputStartDefaultsOffForMissingAndInvalidValues() throws {
-    let suiteName = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
 
     let invalidValues: [Any?] = [nil, "true", 1, Data()]
     for value in invalidValues {
@@ -56,9 +54,7 @@ struct PasteSettingsTests {
   }
 
   @Test func persistsPinAtInputStartInBothDirections() throws {
-    let suiteName = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = PasteSettings(defaults: defaults)
 
     settings.pinsApplicationAtInputStart = true

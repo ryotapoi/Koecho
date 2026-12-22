@@ -2,12 +2,13 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 
 @testable import Koecho
 
 @MainActor
 func makeTestAppState() -> AppState {
-  let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+  let defaults = TemporaryDefaultsSuite().open()
   return AppState(settings: Settings(defaults: defaults))
 }
 

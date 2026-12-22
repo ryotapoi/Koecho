@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 import Testing
 
 @testable import Koecho
@@ -172,9 +173,7 @@ struct VoiceInputCoordinatorTests {
   }
 
   @Test func reenabledSessionSurvivesPreviousDisableCompletion() async {
-    let suiteName = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let appState = AppState(settings: Settings(defaults: defaults))
     appState.advanceInputPanel(.openWithHotkey(UUID()))
     appState.setInputText("base")

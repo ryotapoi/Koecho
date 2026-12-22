@@ -1,5 +1,6 @@
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import Testing
 
 @testable import KoechoPlatform
@@ -7,9 +8,7 @@ import Testing
 @MainActor
 struct AppStateTests {
   @Test func lastContentRetainsNonblankTextForTheCurrentInstance() {
-    let suiteName = "last-content-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let state = AppState(settings: Settings(defaults: defaults))
     #expect(state.lastContent == nil)
     state.retainLastContent("  recovered\n")
@@ -24,9 +23,7 @@ struct AppStateTests {
   }
 
   @Test func scriptUndoIsSingleUseAndInvalidatedOnlyByChangedText() {
-    let suiteName = "script-undo-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     let appState = AppState(settings: Settings(defaults: defaults))
     appState.setInputText("before")
     appState.setInputText("after")

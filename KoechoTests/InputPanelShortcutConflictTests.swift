@@ -1,5 +1,6 @@
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import Testing
 
 @testable import Koecho
@@ -8,9 +9,7 @@ import Testing
 @Suite(.failOnUnexpectedAppInput)
 struct InputPanelShortcutConflictTests {
   @Test func restoredAssignmentsShowAllActionsInInputPanelHandlingOrder() throws {
-    let suite = "test-shortcut-conflicts-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = Settings(defaults: defaults)
     let sharedKey = try #require(ShortcutKey(modifiers: [.control], character: "J"))
     let custom = Script(name: "Duplicate", scriptPath: "cat", shortcutKey: sharedKey)
@@ -44,9 +43,7 @@ struct InputPanelShortcutConflictTests {
   }
 
   @Test func editingAssignmentsUpdatesOnlyTheRemainingSharedKeys() throws {
-    let suite = "test-shortcut-conflicts-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = Settings(defaults: defaults)
     let scriptKey = try #require(ShortcutKey(modifiers: [.control], character: "j"))
     let builtInKey = try #require(ShortcutKey(modifiers: [.command], character: "j"))

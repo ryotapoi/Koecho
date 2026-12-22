@@ -1,6 +1,7 @@
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 import SwiftUI
 import Testing
 
@@ -31,9 +32,7 @@ struct InitialSpeechAnalyzerSelectionTests {
 
   @Test(arguments: ["en-US", String?.none])
   func unchangedSelectionAppliesOnlyCorrection(_ correction: String?) async throws {
-    let suiteName = "initial-speech-selection-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set("en_US", forKey: "speechAnalyzerLocale")
     let settings = VoiceInputSettings(defaults: defaults)
     let selection = Binding(
@@ -54,9 +53,7 @@ struct InitialSpeechAnalyzerSelectionTests {
   func delayedCorrectionDoesNotOverwriteChangedOrCancelledSelection(
     cancel: Bool
   ) async throws {
-    let suiteName = "delayed-speech-selection-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set("en_US", forKey: "speechAnalyzerLocale")
     let settings = VoiceInputSettings(defaults: defaults)
     let selection = Binding(

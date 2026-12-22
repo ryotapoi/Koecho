@@ -11,6 +11,7 @@
 		A3A4BF9B2F6049EC00B51060 /* KoechoPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = A3A4BF9A2F6049EC00B51060 /* KoechoPlatform */; };
 		A3A4BF9E2F6049FD00B51060 /* KoechoCore in Frameworks */ = {isa = PBXBuildFile; productRef = A3A4BF9D2F6049FD00B51060 /* KoechoCore */; };
 		A3A4BFA02F6049FD00B51060 /* KoechoPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = A3A4BF9F2F6049FD00B51060 /* KoechoPlatform */; };
+		A3A4BFA22F6049FD00B51060 /* KoechoTestSupport in Frameworks */ = {isa = PBXBuildFile; productRef = A3A4BFA12F6049FD00B51060 /* KoechoTestSupport */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,6 +71,7 @@
 			files = (
 				A3A4BFA02F6049FD00B51060 /* KoechoPlatform in Frameworks */,
 				A3A4BF9E2F6049FD00B51060 /* KoechoCore in Frameworks */,
+				A3A4BFA22F6049FD00B51060 /* KoechoTestSupport in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -158,6 +160,7 @@
 			packageProductDependencies = (
 				A3A4BF9D2F6049FD00B51060 /* KoechoCore */,
 				A3A4BF9F2F6049FD00B51060 /* KoechoPlatform */,
+				A3A4BFA12F6049FD00B51060 /* KoechoTestSupport */,
 			);
 			productName = KoechoTests;
 			productReference = A32CA8CB2F3F684C00C04356 /* KoechoTests.xctest */;
@@ -640,6 +643,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A3A4BF972F6049EC00B51060 /* XCLocalSwiftPackageReference "Packages/KoechoKit" */;
 			productName = KoechoPlatform;
+		};
+		A3A4BFA12F6049FD00B51060 /* KoechoTestSupport */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A3A4BF972F6049EC00B51060 /* XCLocalSwiftPackageReference "Packages/KoechoKit" */;
+			productName = KoechoTestSupport;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

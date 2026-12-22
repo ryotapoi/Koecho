@@ -2,6 +2,7 @@ Package KoechoCore swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},
 Package KoechoCoreTests swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"}]
 Package KoechoPlatform swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"}]
 Package KoechoPlatformTests swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"}]
+Package KoechoTestSupport swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"}]
 Package tools version = 6.2.0
 Xcode Koecho/Debug CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = "YES"
 Xcode Koecho/Debug CLANG_WARN_BOOL_CONVERSION = "YES"

@@ -12,11 +12,12 @@ enum PersistenceSurfaceProbe {
   }
 
   @MainActor static func main() throws {
-    let suite = "koecho-persistence-surface-\(UUID().uuidString)"
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("koecho-persistence-surface-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let suite = root.appendingPathComponent("defaults").path
     guard let defaults = UserDefaults(suiteName: suite) else { throw ProbeError.unavailableDefaults }
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = root.appendingPathComponent("history", isDirectory: true)
 
     let settings = Settings(defaults: defaults)
     populate(settings)

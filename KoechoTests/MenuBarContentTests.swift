@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 import SwiftUI
 import Testing
 import XCTest
@@ -116,13 +117,10 @@ struct MenuBarContentTests {
     onToolbarSelect: @escaping (String) async -> Void = { _ in },
     check: (MenuBarContent, InputPanelToolbar, AppState) throws -> Void
   ) rethrows {
-    let suite = "test-language-menu-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-    defer {
-      defaults.removePersistentDomain(forName: suite)
-      try? FileManager.default.removeItem(at: directory)
-    }
+    let defaults = TemporaryDefaultsSuite().open()
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("test-language-menu-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
     let appState = AppState(settings: Settings(defaults: defaults))
     appState.settings.voiceInput.isVoiceInputEnabled = voiceEnabled
     appState.settings.voiceInput.speechAnalyzerLocale = "en_US"

@@ -1,4 +1,5 @@
 import Foundation
+import KoechoTestSupport
 import Testing
 
 @testable import KoechoCore
@@ -6,8 +7,7 @@ import Testing
 @MainActor
 struct ScriptSettingsTests {
   private func makeDefaults() -> UserDefaults {
-    let suiteName = "test-\(UUID().uuidString)"
-    return UserDefaults(suiteName: suiteName)!
+    TemporaryDefaultsSuite().open()
   }
 
   private func makeEmptySettings() -> ScriptSettings {
@@ -26,9 +26,7 @@ struct ScriptSettingsTests {
   }
 
   @Test func explicitUnregisteredFlagStillRegistersBuiltins() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set(false, forKey: "builtinScriptsRegistered")
 
     let settings = ScriptSettings(defaults: defaults)
@@ -209,9 +207,7 @@ struct ScriptSettingsTests {
   }
 
   @Test func invalidScriptShortcutProtectsTheSavedList() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let json = """
       [{
         "id": "\(UUID().uuidString)",
@@ -475,9 +471,7 @@ struct ScriptSettingsTests {
   }
 
   @Test func requiringPromptClearsAutoRunSelectionUntilReselected() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ScriptSettings(defaults: defaults)
     var selected = Script(name: "Selected", scriptPath: "cat")
     var other = Script(name: "Other", scriptPath: "cat")
@@ -542,9 +536,7 @@ struct ScriptSettingsTests {
   }
 
   @Test func clearsPreviouslySavedAutoRunSelectionForPromptScript() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let selected = Script(name: "Prompt", scriptPath: "cat", requiresPrompt: true)
     let other = Script(name: "Other", scriptPath: "cat")
     defaults.set(try JSONEncoder().encode([selected, other]), forKey: "scripts")
@@ -562,9 +554,7 @@ struct ScriptSettingsTests {
   }
 
   @Test func replacingScriptListClearsSelectionForRemovedScript() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ScriptSettings(defaults: defaults)
     let script = Script(name: "Auto", scriptPath: "cat")
     settings.scripts = [script]
@@ -653,9 +643,7 @@ struct ScriptSettingsTests {
 
   @Test(arguments: ["invalid json", #"{"modifiers":["shift"],"character":"A"}"#])
   func corruptAutoRunShortcutDataFallsBackToNil(_ json: String) throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set(Data(json.utf8), forKey: "autoRunShortcut")
 
     let settings = ScriptSettings(defaults: defaults)

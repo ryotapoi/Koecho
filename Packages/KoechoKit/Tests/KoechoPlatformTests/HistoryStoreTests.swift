@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import Testing
 
 @testable import KoechoPlatform
@@ -20,7 +21,7 @@ struct HistoryStoreTests {
     historyMaxCount: Int = 500,
     historyRetentionDays: Int = 30
   ) -> HistorySettings {
-    let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = HistorySettings(defaults: defaults)
     settings.isHistoryEnabled = isHistoryEnabled
     settings.historyMaxCount = historyMaxCount
@@ -154,9 +155,8 @@ struct HistoryStoreTests {
   @Test func unreadableRetentionProtectsOnlyAgeUntilExplicitlySet() throws {
     let directory = makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let suite = TemporaryDefaultsSuite()
+    let defaults = suite.open()
     defaults.set("unreadable", forKey: "historyRetentionDays")
     defaults.set(2, forKey: "historyMaxCount")
     let oldDate = Date().addingTimeInterval(-60 * 86_400)
@@ -179,14 +179,14 @@ struct HistoryStoreTests {
     settings.isHistoryEnabled = false
     #expect(defaults.string(forKey: "historyRetentionDays") == "unreadable")
 
-    let reloadedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    let reloadedSettings = HistorySettings(defaults: suite.open())
     let reloadedStore = HistoryStore(directoryURL: directory)
     #expect(reloadedSettings.loadFailures == [.historyRetentionDays])
     reloadedStore.purge(settings: reloadedSettings)
     #expect(reloadedStore.entries.map(\.text) == ["new", "old"])
 
     reloadedSettings.historyRetentionDays = HistorySettings.defaultRetentionDays
-    let repairedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    let repairedSettings = HistorySettings(defaults: suite.open())
     #expect(repairedSettings.loadFailures.isEmpty)
     reloadedStore.purge(settings: repairedSettings)
     #expect(HistoryStore(directoryURL: directory).entries.map(\.text) == ["new"])
@@ -195,9 +195,8 @@ struct HistoryStoreTests {
   @Test func unreadableMaxCountProtectsOnlyCountUntilExplicitlySet() throws {
     let directory = makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let suite = TemporaryDefaultsSuite()
+    let defaults = suite.open()
     defaults.set(true, forKey: "historyMaxCount")
     let recent = (0...HistorySettings.defaultMaxCount).map { HistoryEntry(text: String($0)) }
     let expired = HistoryEntry(text: "expired", timestamp: Date().addingTimeInterval(-60 * 86_400))
@@ -213,13 +212,13 @@ struct HistoryStoreTests {
     #expect(store.entries.map(\.id) == recent.map(\.id))
     settings.historyRetentionDays = 7
 
-    let reloadedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    let reloadedSettings = HistorySettings(defaults: suite.open())
     let reloadedStore = HistoryStore(directoryURL: directory)
     #expect(reloadedSettings.loadFailures == [.historyMaxCount])
     reloadedStore.add(text: "new", settings: reloadedSettings)
     #expect(reloadedStore.entries.map(\.text) == ["new"] + recent.map(\.text))
     reloadedSettings.historyMaxCount = HistorySettings.defaultMaxCount
-    let repairedSettings = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    let repairedSettings = HistorySettings(defaults: suite.open())
     #expect(repairedSettings.loadFailures.isEmpty)
     reloadedStore.purge(settings: repairedSettings)
     #expect(HistoryStore(directoryURL: directory).entries.count == HistorySettings.defaultMaxCount)
@@ -294,9 +293,7 @@ struct HistoryStoreTests {
     let savedEntries = store.entries
     try #require(savedEntries.map(\.id) == [recent.id, expired.id])
 
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = HistorySettings(defaults: defaults)
     settings.isHistoryEnabled = true
     settings.historyMaxCount = 2
@@ -401,9 +398,7 @@ struct HistoryStoreTests {
   @Test func purgeCreatesHistoryFileInEmptyDirectory() throws {
     let dir = makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
 
     let store = HistoryStore(directoryURL: dir)
     #expect(store.entries.isEmpty)
@@ -444,9 +439,7 @@ struct HistoryStoreTests {
   @Test func purgeKeepsOriginalFileWhenAllEntriesAreRetained() throws {
     let dir = makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = HistorySettings(defaults: defaults)
     let fileURL = dir.appendingPathComponent("history.json")
     let initialStore = HistoryStore(directoryURL: dir)

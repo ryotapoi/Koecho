@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import SwiftUI
 import Testing
 
@@ -1574,9 +1575,7 @@ extension InputPanelControllerTests {
 
   @Test(arguments: [false, true])
   func historySaveFailureAppearsOnNextOpenOnly(deferred: Bool) async throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let state = AppState(settings: Settings(defaults: defaults))
     state.settings.voiceInput.isVoiceInputEnabled = false
     state.settings.history.isHistoryEnabled = true

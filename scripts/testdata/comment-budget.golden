@@ -1,5 +1,4 @@
 {
-  "Koecho/HostedTestDefaults.swift": 1,
   "Koecho/InputPanelController.swift": 4,
   "Koecho/KoechoApp.swift": 1,
   "Koecho/MenuBarContent.swift": 2,
@@ -28,7 +27,7 @@
   "examples/fm-textfmt.sh": 1,
   "scripts/human-review.sh": 2,
   "scripts/testdata/source-rule-violations/SR10/Concurrency.swift": 2,
-  "scripts/verify.py": 4,
+  "scripts/verify.py": 3,
   "scripts/xcstrings_key_order.swift": 1,
   "specs/input-panel/InputPanel.tla": 83,
   "specs/input-panel/Pasteboard.tla": 15,

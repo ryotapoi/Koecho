@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 import Testing
 
 @testable import Koecho
@@ -276,9 +277,7 @@ struct ReplacementServiceTests {
   }
 
   @Test func addingRuleFromPanelKeepsDraftOpenWhileSavedRulesAreProtected() {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let original = Data("invalid json".utf8)
     defaults.set(original, forKey: "replacementRules")
     let appState = AppState(settings: Settings(defaults: defaults))

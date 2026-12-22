@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 import SwiftUI
 import Testing
 
@@ -10,43 +11,31 @@ import Testing
 @MainActor
 @Suite(.failOnUnexpectedAppInput)
 struct AppStartupSettingsTests {
-  @Test func ownedHostedDefaultsCleanupPreservesOtherSuitesAndOwnership() throws {
+  @Test func hostedDefaultsAreSavedNextToTheirOwnershipRecords() throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("koecho-owned-defaults-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
     let owner = try HostedTestDefaults(directory: directory, runID: "fixture-run")
     let other = try HostedTestDefaults(directory: directory, runID: "other-run")
-    defer {
-      _ = try? owner.cleanup()
-      _ = try? other.cleanup()
-    }
     owner.defaults.set("owned", forKey: "sentinel")
-    other.defaults.set("preserved", forKey: "sentinel")
+    other.defaults.set("other", forKey: "sentinel")
     let record = try JSONDecoder().decode(
       HostedTestDefaults.Record.self, from: Data(contentsOf: owner.recordURL))
-    #expect(record.suiteName == "com.ryotapoi.Koecho.hosted-tests-\(record.launchID)")
     #expect(record.runID == "fixture-run")
     #expect(record.pid == ProcessInfo.processInfo.processIdentifier)
     #expect(!record.started.isEmpty && !record.command.isEmpty)
-    #expect(try owner.cleanup())
-    #expect(owner.defaults.persistentDomain(forName: record.suiteName)?.isEmpty != false)
-    let plist = FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent("Library/Preferences/\(record.suiteName).plist")
-    #expect(!FileManager.default.fileExists(atPath: plist.path))
-    #expect(other.defaults.string(forKey: "sentinel") == "preserved")
-    #expect(try owner.cleanup())
-    let completed = try JSONDecoder().decode(
-      HostedTestDefaults.Record.self, from: Data(contentsOf: owner.recordURL))
-    #expect(completed.appCleanup)
+    try #require(owner.defaults.synchronize())
+    let saved = try PropertyListSerialization.propertyList(
+      from: Data(contentsOf: directory.appendingPathComponent("\(record.launchID).plist")), format: nil)
+    #expect((saved as? [String: Any])?["sentinel"] as? String == "owned")
+    #expect(other.defaults.string(forKey: "sentinel") == "other")
   }
 
   @Test func historyUsesRuntimeIdentityAndVerificationOperationsAreIsolated() throws {
     let support = FileManager.default.temporaryDirectory
       .appendingPathComponent("koecho-history-startup-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: support) }
-    let suite = "koecho-history-startup-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = HistorySettings(defaults: defaults)
     let legacy = support.appendingPathComponent("com.ryotapoi.koecho")
     HistoryStore(directoryURL: legacy).add(text: "legacy", settings: settings)
@@ -107,21 +96,15 @@ struct AppStartupSettingsTests {
 
   @Test func hostedStartupIsolatesSettingsBeforeNormalization() throws {
     #expect(KoechoApp.isTesting)
-    let normalName = "koecho-startup-normal-\(UUID().uuidString)"
-    let hostedName = "koecho-startup-hosted-\(UUID().uuidString)"
-    let normal = try #require(UserDefaults(suiteName: normalName))
-    let hosted = try #require(UserDefaults(suiteName: hostedName))
-    defer {
-      normal.removePersistentDomain(forName: normalName)
-      hosted.removePersistentDomain(forName: hostedName)
-    }
+    let normalSuite = TemporaryDefaultsSuite()
+    let hosted = TemporaryDefaultsSuite().open()
     let fixture: [String: Any] = [
       "scriptTimeout": "invalid-timeout",
       "voiceInputMode": "dictation",
       "voiceInputShortcut": Data([0xFF]),
       "audioInputDeviceUID": "normal-only-device",
     ]
-    normal.setPersistentDomain(fixture, forName: normalName)
+    let normal = normalSuite.open(containing: fixture)
     var accessedNormalDefaults = false
     func normalDefaults() -> UserDefaults {
       accessedNormalDefaults = true
@@ -129,7 +112,7 @@ struct AppStartupSettingsTests {
     }
 
     let state = KoechoApp.makeInitialAppState(
-      normalDefaults: normalDefaults(), testingSuiteName: hostedName
+      normalDefaults: normalDefaults(), testingDefaults: hosted
     )
     #expect(!accessedNormalDefaults)
     #expect(state.settings.script.scriptTimeout == 30)
@@ -146,7 +129,7 @@ struct AppStartupSettingsTests {
     state.settings.voiceInput.isVoiceInputEnabled = false
     #expect(hosted.double(forKey: "scriptTimeout") == 17)
     #expect(hosted.string(forKey: "voiceInputMode") == "off")
-    let preserved = try #require(normal.persistentDomain(forName: normalName))
+    let preserved = normalSuite.contents()
     #expect(NSDictionary(dictionary: preserved).isEqual(to: fixture))
     #expect(preserved["scriptTimeout"] is String)
     #expect(preserved["voiceInputMode"] is String)
@@ -169,14 +152,13 @@ struct AppStartupSettingsTests {
     #expect(
       previewPlist.deletingLastPathComponent().standardizedFileURL
         == FileManager.default.temporaryDirectory.standardizedFileURL)
-    let normalSuite = "koecho-preview-normal-fixture-\(UUID().uuidString)"
-    let normalDefaults = try #require(UserDefaults(suiteName: normalSuite))
-    let previewDefaults = try #require(UserDefaults(suiteName: previewSuite))
+    let normalSuite = TemporaryDefaultsSuite()
+    let normalDefaults = normalSuite.open()
+    let previewDefaults = TemporaryDefaultsSuite(path: previewSuite).open()
     let normalSupport = FileManager.default.temporaryDirectory
       .appendingPathComponent("koecho-preview-support-fixture-\(UUID().uuidString)")
     defer {
-      normalDefaults.removePersistentDomain(forName: normalSuite)
-      previewDefaults.removePersistentDomain(forName: previewSuite)
+      try? FileManager.default.removeItem(at: previewPlist)
       try? FileManager.default.removeItem(at: normalSupport)
       try? FileManager.default.removeItem(at: previewHistory)
     }
@@ -186,8 +168,9 @@ struct AppStartupSettingsTests {
     HistoryStore(directoryURL: normalHistory).add(text: "normal history", settings: normalSettings)
     let normalFile = normalHistory.appendingPathComponent("history.json")
     let normalData = try Data(contentsOf: normalFile)
-    let normalPreferences = ["scriptTimeout": "invalid-timeout"]
-    normalDefaults.setPersistentDomain(normalPreferences, forName: normalSuite)
+    normalDefaults.set("invalid-timeout", forKey: "scriptTimeout")
+    let normalPreferences = normalSuite.contents()
+    try #require(normalPreferences["scriptTimeout"] as? String == "invalid-timeout")
 
     func resolveNormalDefaults() -> UserDefaults {
       Issue.record("Preview resolved normal defaults")
@@ -212,7 +195,7 @@ struct AppStartupSettingsTests {
     let preferences = try PropertyListSerialization.propertyList(
       from: Data(contentsOf: previewPlist), format: nil)
     #expect((preferences as? [String: Any])?["scriptTimeout"] as? Double == 17)
-    let preserved = try #require(normalDefaults.persistentDomain(forName: normalSuite))
+    let preserved = normalSuite.contents()
     #expect(NSDictionary(dictionary: preserved).isEqual(to: normalPreferences))
 
     let store = KoechoApp.makeInitialHistoryStore(
@@ -233,9 +216,7 @@ struct AppStartupSettingsTests {
 
   @Test func hostedPanelSkipsFrameAutosaveAndNormalDefaults() throws {
     #expect(KoechoApp.isTesting)
-    let suite = "koecho-panel-hosted-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
 
     func normalDefaults() -> UserDefaults {
       Issue.record("Hosted panel read normal defaults")
@@ -250,9 +231,7 @@ struct AppStartupSettingsTests {
   }
 
   @Test func normalPanelCentersOnlyWithoutASavedFrame() throws {
-    let suite = "koecho-panel-normal-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     var registeredNames: [NSWindow.FrameAutosaveName] = []
 
     let firstLaunch = KoechoApp.shouldCenterInputPanel(
@@ -288,9 +267,7 @@ struct AppStartupSettingsTests {
       try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
       try? FileManager.default.removeItem(at: dir)
     }
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = HistorySettings(defaults: defaults)
     settings.historyMaxCount = 10
     settings.historyRetentionDays = 60
@@ -348,9 +325,8 @@ struct AppStartupSettingsTests {
   }
 
   @Test func historySettingsFieldsApplyLimitsOnlyAfterEditingEnds() throws {
-    let suite = "koecho-history-field-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let suite = TemporaryDefaultsSuite()
+    let defaults = suite.open()
     defaults.set("invalid", forKey: "historyMaxCount")
     defaults.set("invalid", forKey: "historyRetentionDays")
     let settings = HistorySettings(defaults: defaults)
@@ -433,7 +409,7 @@ struct AppStartupSettingsTests {
       #expect(try Data(contentsOf: file) == previousData)
     }
 
-    let reloaded = HistorySettings(defaults: try #require(UserDefaults(suiteName: suite)))
+    let reloaded = HistorySettings(defaults: suite.open())
     #expect(reloaded.loadFailures.isEmpty)
     #expect(reloaded.historyMaxCount == 25)
     #expect(reloaded.historyRetentionDays == 15)
@@ -449,9 +425,7 @@ struct AppStartupSettingsTests {
 
   @Test(arguments: [false, true], [false, true])
   func startupScriptNoticeMatchesAvailableRecovery(scriptsUnreadable: Bool, registrationUnreadable: Bool) throws {
-    let suite = "koecho-startup-scripts-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let unreadableScripts = Data("[".utf8)
     defaults.set(scriptsUnreadable ? unreadableScripts : Data("[]".utf8), forKey: SettingsKey.scripts.rawValue)
     if registrationUnreadable {
@@ -499,15 +473,12 @@ struct AppStartupSettingsTests {
   }
 
   @Test func normalStartupRetainsSettingsAndNormalization() throws {
-    let suiteName = "koecho-startup-normal-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
-    defaults.setPersistentDomain([
+    let defaults = TemporaryDefaultsSuite().open(containing: [
       "scriptTimeout": "invalid-timeout",
       "voiceInputMode": "dictation",
       "voiceInputShortcut": Data([0xFF]),
       "audioInputDeviceUID": "normal-only-device",
-    ], forName: suiteName)
+    ])
 
     let state = KoechoApp.makeInitialAppState(startupMode: .normal, normalDefaults: defaults)
     #expect(state.settings.voiceInput.audioInputDeviceUID == "normal-only-device")

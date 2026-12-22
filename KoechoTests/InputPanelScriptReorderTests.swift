@@ -1,5 +1,6 @@
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import Testing
 
 @testable import Koecho
@@ -23,9 +24,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func movesFirstItemBeforeMiddleItem() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = makeSettings(defaults: defaults)
     let scripts = settings.scripts
 
@@ -38,9 +37,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func movesMiddleItemBeforeFirstItem() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = makeSettings(defaults: defaults)
     let scripts = settings.scripts
 
@@ -53,9 +50,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func movesItemToEnd() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = makeSettings(defaults: defaults)
     let scripts = settings.scripts
 
@@ -68,9 +63,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func preservesCurrentOrderForMultipleSources() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = makeSettings(defaults: defaults)
     let scripts = settings.scripts
 
@@ -83,9 +76,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func missingDestinationAppendsMovedScripts() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = makeSettings(defaults: defaults)
     let scripts = settings.scripts
 
@@ -98,9 +89,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func emptySourcesLeaveScriptsUnchanged() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = makeSettings(defaults: defaults)
     let scripts = settings.scripts
 
@@ -117,9 +106,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func destinationAmongSourcesAppendsMovedScripts() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = makeSettings(defaults: defaults)
     let scripts = settings.scripts
 
@@ -129,9 +116,7 @@ struct InputPanelScriptReorderTests {
   }
 
   @Test func reorderedScriptsPersistThroughSettingsReloadAndKeepBuiltinNormalization() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ScriptSettings(defaults: defaults)
     let builtin = Script.defaultBuiltins[0]
     let duplicateBuiltin = Script.defaultBuiltins[0]

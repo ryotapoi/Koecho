@@ -1,6 +1,7 @@
 import CoreAudio
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import Synchronization
 import Testing
 
@@ -45,7 +46,7 @@ struct OutputVolumeDuckerTests {
   }
 
   private func makeSettings(enabled: Bool = false, level: Float = 0.05) -> VolumeDuckingSettings {
-    let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = VolumeDuckingSettings(defaults: defaults)
     settings.isVolumeDuckingEnabled = enabled
     settings.volumeDuckingLevel = level

@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 import Testing
 
 @testable import Koecho
@@ -52,9 +53,7 @@ struct DisplayMappingTests {
   }
 
   @Test func renamingCustomScriptKeepsDefaultIconAfterReload() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ScriptSettings(defaults: defaults)
     var script = Script(name: "Rewrite", scriptPath: "rewrite.sh")
     settings.addScript(script)

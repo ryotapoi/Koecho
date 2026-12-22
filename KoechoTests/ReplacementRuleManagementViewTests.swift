@@ -1,5 +1,6 @@
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import SwiftUI
 import Testing
 
@@ -9,9 +10,7 @@ import Testing
 @Suite(.failOnUnexpectedAppInput)
 struct ReplacementRuleManagementViewTests {
   @Test func retainedBindingEditsSelectedRuleAcrossReordering() throws {
-    let suite = "test-replacement-rule-binding-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ReplacementSettings(defaults: defaults)
     var selected = ReplacementRule(pattern: "first", replacement: "original")
     let other = ReplacementRule(pattern: "second", replacement: "untouched")
@@ -35,9 +34,7 @@ struct ReplacementRuleManagementViewTests {
   }
 
   @Test func retainedBindingIsSafeAfterDeletingLastRow() throws {
-    let suite = "test-replacement-rule-binding-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ReplacementSettings(defaults: defaults)
     let other = ReplacementRule(pattern: "first", replacement: "untouched")
     let selected = ReplacementRule(pattern: "last", replacement: "original")

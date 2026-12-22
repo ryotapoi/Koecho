@@ -23,5 +23,11 @@
     "guardID": "frame-autosave",
     "mutation": "disable-frame-autosave",
     "fixture": "FrameAutosave.swift"
+  },
+  {
+    "guardID": "test-suite-name",
+    "mutation": "disable-test-suite-name",
+    "fixture": "KoechoTests/NamedSuite.swift",
+    "diagnosticLines": [4, 5, 6, 7]
   }
 ]

@@ -1,4 +1,5 @@
 import Foundation
+import KoechoTestSupport
 import Testing
 
 @testable import KoechoCore
@@ -6,14 +7,11 @@ import Testing
 @MainActor
 struct ReplacementSettingsTests {
   private func makeDefaults() -> UserDefaults {
-    let suiteName = "test-\(UUID().uuidString)"
-    return UserDefaults(suiteName: suiteName)!
+    TemporaryDefaultsSuite().open()
   }
 
   @Test func wholeDocumentShortcutPersistsIndependently() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let local = ShortcutKey(modifiers: [.command], character: "x")!
     let savedLocal = try ShortcutKey.encodeOptional(local)
     defaults.set(savedLocal, forKey: "replacementShortcut")
@@ -38,9 +36,7 @@ struct ReplacementSettingsTests {
 
   @Test(arguments: [true, false])
   func invalidWholeDocumentShortcutReportsFailureAndRestoresDefault(isData: Bool) {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     if isData { defaults.set(Data("invalid json".utf8), forKey: "replacementAllShortcut") }
     else { defaults.set("invalid type", forKey: "replacementAllShortcut") }
     let settings = ReplacementSettings(defaults: defaults)
@@ -50,9 +46,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func invalidShortcutValuesReportFailuresAndRestoreDefaults() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let multipleCharacters = Data(#"{"modifiers":["command"],"character":"AB"}"#.utf8)
     let shiftOnly = Data(#"{"modifiers":["shift"],"character":"G"}"#.utf8)
     defaults.set(multipleCharacters, forKey: "replacementShortcut")
@@ -75,9 +69,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func candidateNavigationShortcutsPersistIndependently() {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ReplacementSettings(defaults: defaults)
     #expect(settings.nextReplacementCandidateShortcutKey == ShortcutKey(modifiers: [.command], character: "g")!)
     #expect(settings.previousReplacementCandidateShortcutKey ==
@@ -101,9 +93,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func corruptCandidateNavigationShortcutsReportFailureAndRestoreDefaults() {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set(Data("invalid json".utf8), forKey: "nextReplacementCandidateShortcut")
     defaults.set("invalid type", forKey: "previousReplacementCandidateShortcut")
     let settings = ReplacementSettings(defaults: defaults)
@@ -224,9 +214,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func duplicateRuleIDsProtectSavedRulesFromDeletion() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let first = ReplacementRule(pattern: "a", replacement: "one")
     let second = ReplacementRule(id: first.id, pattern: "b", replacement: "two")
     let original = try JSONEncoder().encode([first, second])
@@ -248,9 +236,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func loadsSavedRulesWithDistinctIDs() throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let rules = [ReplacementRule(pattern: "a"), ReplacementRule(pattern: "b")]
     defaults.set(try JSONEncoder().encode(rules), forKey: "replacementRules")
 
@@ -288,9 +274,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func malformedReplacementScalarsAreRecordedAndDefaulted() {
-    let suiteName = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set("not shortcut data", forKey: "replacementShortcut")
     defaults.set("not a boolean", forKey: "isAutoReplacementEnabled")
 
@@ -306,9 +290,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func defaultReplacementShortcutKeys() {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = ReplacementSettings(defaults: defaults)
     #expect(settings.replacementShortcutKey == ShortcutKey(modifiers: [.command], character: "r")!)
     #expect(settings.replacementAllShortcutKey == ShortcutKey(modifiers: [.command, .shift], character: "r")!)
@@ -325,9 +307,7 @@ struct ReplacementSettingsTests {
      #"{"character":"r","modifiers":["shift","control"]}"#),
   ])
   func savedControlShortcutsAreNotMigrated(localJSON: String, allJSON: String) throws {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let local = ShortcutKey(modifiers: [.control], character: "r")!
     let all = ShortcutKey(modifiers: [.control, .shift], character: "r")!
     defaults.set(Data(localJSON.utf8), forKey: "replacementShortcut")
@@ -355,9 +335,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func corruptReplacementShortcutDataUsesDefault() {
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set(Data("invalid json".utf8), forKey: "replacementShortcut")
 
     let settings = ReplacementSettings(defaults: defaults)
@@ -366,9 +344,7 @@ struct ReplacementSettingsTests {
   }
 
   @Test func defaultAutoReplacementDisabledWhenUnset() {
-    let suiteName = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     #expect(defaults.object(forKey: "isAutoReplacementEnabled") == nil)
 
     let settings = ReplacementSettings(defaults: defaults)
@@ -379,9 +355,7 @@ struct ReplacementSettingsTests {
 
   @Test(arguments: [true, false])
   func loadsSavedAutoReplacementEnabled(enabled: Bool) {
-    let suiteName = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
     defaults.set(enabled, forKey: "isAutoReplacementEnabled")
 
     let settings = ReplacementSettings(defaults: defaults)
@@ -412,9 +386,7 @@ struct ReplacementSettingsTests {
 
   @Test(arguments: [true, false])
   func persistsAutoReplacementEnabled(enabled: Bool) {
-    let suiteName = "test-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = TemporaryDefaultsSuite().open()
 
     let settings = ReplacementSettings(defaults: defaults)
     settings.isAutoReplacementEnabled = !enabled

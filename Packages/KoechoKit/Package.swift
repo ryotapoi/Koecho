@@ -9,12 +9,16 @@ let package = Package(
   products: [
     .library(name: "KoechoCore", targets: ["KoechoCore"]),
     .library(name: "KoechoPlatform", targets: ["KoechoPlatform"]),
+    .library(name: "KoechoTestSupport", targets: ["KoechoTestSupport"]),
   ],
   targets: [
     .target(name: "KoechoCore", swiftSettings: strictWarnings),
     .target(name: "KoechoPlatform", dependencies: ["KoechoCore"], swiftSettings: strictWarnings),
-    .testTarget(name: "KoechoCoreTests", dependencies: ["KoechoCore"], swiftSettings: strictWarnings),
+    .target(name: "KoechoTestSupport", path: "Tests/KoechoTestSupport", swiftSettings: strictWarnings),
     .testTarget(
-      name: "KoechoPlatformTests", dependencies: ["KoechoPlatform", "KoechoCore"], swiftSettings: strictWarnings),
+      name: "KoechoCoreTests", dependencies: ["KoechoCore", "KoechoTestSupport"], swiftSettings: strictWarnings),
+    .testTarget(
+      name: "KoechoPlatformTests", dependencies: ["KoechoPlatform", "KoechoCore", "KoechoTestSupport"],
+      swiftSettings: strictWarnings),
   ]
 )

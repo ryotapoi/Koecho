@@ -61,16 +61,14 @@ def processes():
     return result
 
 
-def load_host_record(path, run_id=None, owned_path=None):
+def load_host_record(path, run_id):
     record = json.loads(path.read_text())
     launch = str(uuid.UUID(record['launchID'])).upper()
-    suite = 'com.ryotapoi.Koecho.hosted-tests-' + launch
     if (record.get('version') != 1 or record['launchID'] != launch
-            or path.stem != launch or record['suiteName'] != suite
+            or path.stem != launch
             or not isinstance(record['pid'], int) or record['pid'] <= 0
             or not record.get('started') or not record.get('command')
-            or (run_id is not None and record.get('runID') != run_id)
-            or (owned_path is not None and str(owned_path) not in record['command'])):
+            or record.get('runID') != run_id):
         raise ValueError('Ownership mismatch')
     return record
 
@@ -86,48 +84,6 @@ def recorded_hosts(directory, run_id, current):
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return owned
-
-
-def cleanup_hosted_defaults(records, run_id=None, owned_path=None):
-    outcomes = []
-    for path in records:
-        outcome = {'record': str(path), 'success': False}
-        try:
-            record = load_host_record(path, run_id, owned_path)
-            suite = record['suiteName']
-            outcome['suite'] = suite
-            if record['pid'] in processes():
-                raise RuntimeError('Recorded host PID is still present; stop and verify it first')
-            def read_domain():
-                result = subprocess.run(['/usr/bin/defaults', 'read', suite],
-                                        capture_output=True, text=True, timeout=30)
-                if result.returncode == 0:
-                    return re.sub(r'\s', '', result.stdout) != '{}'
-                if result.returncode == 1 and ('does not exist' in result.stderr
-                        or f"Domain '{suite}' not found" in result.stderr):
-                    return False
-                raise RuntimeError('Cannot inspect domain: ' + result.stderr)
-            present = read_domain()
-            outcome['present_before'] = present
-            outcome['app_cleanup'] = record.get('appCleanup') is True
-            plist = Path.home() / 'Library/Preferences' / (suite + '.plist')
-            outcome['plist_before'] = plist.exists()
-            if present:
-                deleted = subprocess.run(['/usr/bin/defaults', 'delete', suite],
-                                         capture_output=True, text=True, timeout=30)
-                if deleted.returncode != 0:
-                    raise RuntimeError('Cannot delete domain: ' + deleted.stderr)
-            # Foundation can leave an empty plist that defaults delete refuses to remove.
-            if not read_domain() and plist.exists():
-                plist.unlink()
-            outcome['present_after'] = read_domain()
-            outcome['plist_remaining'] = plist.exists()
-            outcome['success'] = not (outcome['present_after'] or outcome['plist_remaining'])
-            outcome['recovered_by_helper'] = (present or outcome['plist_before']) and outcome['success']
-        except Exception as error:
-            outcome['error'] = str(error)
-        outcomes.append(outcome)
-    return {'success': bool(outcomes) and all(o['success'] for o in outcomes), 'domains': outcomes}
 
 
 def run_logged(command, evidence, timeout=600, owned_path=None, environment=None,
@@ -619,8 +575,7 @@ def check(run, timeout):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=[*XCODE_ACTIONS, 'formal', 'results', 'log', 'cleanup-hosted-defaults'])
-    parser.add_argument('--record', type=Path, action='append', default=[])
+    parser.add_argument('action', choices=[*XCODE_ACTIONS, 'formal', 'results', 'log'])
     parser.add_argument('--run')
     parser.add_argument('--only', action='append', default=[])
     parser.add_argument('--filter')
@@ -637,12 +592,6 @@ def main():
         require_xcode_version()
     if ns.timeout is None:
         ns.timeout = FORMAL_TIMEOUT if ns.action == 'formal' else 600
-    if ns.action == 'cleanup-hosted-defaults':
-        if not ns.record:
-            parser.error('--record must explicitly name each launch ownership JSON')
-        result = cleanup_hosted_defaults(ns.record)
-        print(json.dumps(result, indent=2))
-        raise SystemExit(0 if result['success'] else 1)
     if ns.action == 'results':
         print(json.dumps(xcresult(ns.path, 'test-details' if ns.test_id else 'summary', ns.test_id), indent=2))
         return
@@ -729,11 +678,6 @@ def main():
     result = run_logged(command, evidence, ns.timeout, environment=environment,
                         hosted_records=ownership, run_id=ns.run)
     result['build_cache'] = 'package_default' if ns.action.startswith('package') else 'xcode_default'
-    if ns.action == 'app-tests':
-        cleanup = cleanup_hosted_defaults(sorted(ownership.glob('*.json')), ns.run)
-        save(evidence / 'hosted-defaults-cleanup.json', cleanup)
-        result['hosted_defaults'] = cleanup
-        result['success'] = result['success'] and cleanup['success']
     try:
         if ns.action == 'build' and result['success']:
             result['strings'] = check_catalog(command, ns.timeout)

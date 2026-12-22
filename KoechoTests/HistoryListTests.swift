@@ -1,6 +1,7 @@
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import KoechoTestSupport
 import SwiftUI
 import Testing
 
@@ -14,9 +15,7 @@ struct HistoryListTests {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("koecho-test-\(UUID())")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let suite = "test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TemporaryDefaultsSuite().open()
     let settings = HistorySettings(defaults: defaults)
     settings.isHistoryEnabled = true
     let store = HistoryStore(directoryURL: dir)

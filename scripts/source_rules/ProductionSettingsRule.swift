@@ -4,6 +4,7 @@ import SwiftSyntax
 let productionDirectories = ["Koecho", "Packages/KoechoKit/Sources"]
 let testDirectories = ["KoechoTests", "Packages/KoechoKit/Tests"]
 private let compositionRoots: Set = ["Koecho/KoechoApp.swift", "Koecho/HostedTestDefaults.swift"]
+private let testDefaultsPath = "Packages/KoechoKit/Tests/KoechoTestSupport/TemporaryDefaultsSuite.swift"
 private let loggerSubsystemPath = "Packages/KoechoKit/Sources/KoechoCore/LoggerSubsystem.swift"
 
 let productionSettingsRule = SourceRule(
@@ -46,6 +47,16 @@ let productionSettingsRule = SourceRule(
       let prefix = literal.representedLiteralValue
         ?? literal.segments.first?.as(StringSegmentSyntax.self)?.content.text
       return prefix?.hasPrefix("com.ryotapoi") == true && !isLoggerSubsystem(literal, path: path)
+    },
+    settingsGuard(
+      "test-suite-name",
+      "Open test settings with TemporaryDefaultsSuite. A suite named here is left in ~/Library/Preferences."
+    ) { node, path in
+      guard path != testDefaultsPath, testDirectories.contains(where: { path.hasPrefix($0 + "/") }),
+        let call = node.as(FunctionCallExprSyntax.self), call.arguments.first?.label?.text == "suiteName"
+      else { return false }
+      let callee = call.calledExpression.trimmedDescription
+      return callee.hasSuffix("UserDefaults") || callee.hasSuffix(".init")
     },
     settingsGuard(
       "frame-autosave", "Configure frame autosaving in KoechoApp and inject the frame setup."
