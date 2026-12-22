@@ -7,7 +7,7 @@
 - 目的・非目標・守る制約: [要件](docs/requirements.md)
 - 設計・責務・依存方向を変える: コード・テストと [機械で強制している規則](docs/enforced-rules.md)。検査に置き換えられていない判断は [decisions/](decisions/)
 - 外部スクリプトを作る・入出力を変える: [スクリプトの契約](docs/script-interface.md)
-- 変更を検証する: [必須 gate](docs/verification.md)
+- 変更を検証する・利用者に操作の手順を渡す: [必須 gate](docs/verification.md)
 - 繰り返したミスを防ぐ規則を確かめる・足す: [機械で強制している規則](docs/enforced-rules.md)
 - 入力パネルの確定・取消・貼り付けなどの受付や順序、または本文編集中のキー入力・カーソル移動と音声結果・認識器再生成の関係を変える: [verify-formal-input-panel](.agents/skills/verify-formal-input-panel/SKILL.md)
 - Xcode・build・test を操作する: [Xcode 操作](docs/xcode.md)

@@ -53,6 +53,8 @@ scripts/verify.py comment-budget --update
 
 自動 gate で確かめられず、実際の画面操作でしか確かめられない振る舞い（OS との接続部の `LiveCGEventClient`、`HotkeyService`、`ClipboardPaster` の実 OS 側、`InputPanel` の窓設定、`LSUIElement`、entitlement など）を変えた Change は、[verify-koecho](../.agents/skills/verify-koecho/SKILL.md) で専用検証アプリを観測・操作できる範囲を agent が確かめる。固定の確認項目は置かない。
 
+利用者に操作を頼むときは、必要な設定変更やダイアログを閉じる操作を、それが要る操作より前に書く。利用者は上から実行しながら読む。
+
 ## 制約と例外
 
 - Xcode 操作は [xcode.md](xcode.md) に従う。必須 gate を実行できない場合は未実行として報告する。
