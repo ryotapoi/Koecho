@@ -13,7 +13,7 @@
 | build / test / Preview、ログ確認、test host の回収 | [Xcode 操作](xcode.md) |
 | 専用検証アプリの起動・撮影 | [verify-koecho](../.agents/skills/verify-koecho/SKILL.md) |
 
-検証方法の選択は共通の `~/.config/agents/principles/test-verification-policy.md` と、下表のプロジェクト固有 gate に従う。
+検証方法の選択は共通の `~/.agents/skills/principle-test-verification-policy/SKILL.md` と、下表のプロジェクト固有 gate に従う。
 
 ## 必須 gate
 
