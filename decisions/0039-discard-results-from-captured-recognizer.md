@@ -6,7 +6,7 @@ status: current
 
 ## 判断
 
-設定と入力パネルの Voice ボタンは `isVoiceInputEnabled` を操作する。Voice が無効なときは、認識開始と音量ダッキングを行わず、キーボード入力・IME marked text・確定・キャンセルを維持する。音声エンジンの選択は [ADR 0030](0030-macos27-speech-and-toolchain.md) に従う。
+設定と入力パネルの Voice ボタンは `isVoiceInputEnabled` を操作する。Voice が無効なときは、認識開始と音量ダッキングを行わず、キーボード入力・IME marked text・確定・キャンセルを維持する。
 
 認識器から届く本文を文字列の一致で削除しない。蓄積済み本文の末尾と新しい確定結果の先頭の比較、ローカル確定本文との完全一致による破棄、再開後の未確定結果の先頭一致による抑止を行わない。
 
