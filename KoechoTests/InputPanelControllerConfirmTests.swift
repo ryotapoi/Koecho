@@ -8,61 +8,6 @@ import Testing
 @testable import Koecho
 @testable import KoechoPlatform
 
-private final class InMemoryPasteboard: ClipboardPasteboard {
-  let name = NSPasteboard.Name("InputPanelConfirmation")
-  private(set) var changeCount = 0
-  private var contents: [PasteboardItem]
-
-  var text: String? {
-    contents.first?.dataByType[.string].flatMap { String(data: $0, encoding: .utf8) }
-  }
-
-  init(text: String) {
-    contents = Self.items(for: text)
-  }
-
-  func snapshot() -> [PasteboardItem] { contents }
-
-  func clearContents() -> Int {
-    changeCount += 1
-    contents = []
-    return changeCount
-  }
-
-  func writeText(_ text: String) -> Bool {
-    contents = Self.items(for: text)
-    return true
-  }
-
-  func restore(_ contents: [PasteboardItem]) -> Bool {
-    _ = clearContents()
-    self.contents = contents
-    return true
-  }
-
-  private static func items(for text: String) -> [PasteboardItem] {
-    [PasteboardItem(types: [.string], dataByType: [.string: Data(text.utf8)])]
-  }
-}
-
-private struct ForegroundPasteTarget: ClipboardPasteTarget {
-  let application: NSRunningApplication
-  let foreground: MockForegroundApplications
-
-  var isTerminated: Bool { false }
-  var isFrontmost: Bool { foreground.frontmostApplication === application }
-  var localizedName: String? { nil }
-
-  func activate() { foreground.activate(application) }
-}
-
-private nonisolated struct ObservedPasteEvents: CGEventClient {
-  let onPaste: @MainActor @Sendable () -> Void
-
-  func isProcessTrusted() -> Bool { true }
-  func simulatePaste() throws { MainActor.assumeIsolated(onPaste) }
-}
-
 extension InputPanelControllerTests {
   enum SpeechBeforeEmptyFinal: CaseIterable {
     case untouched, incorporated, edited, deleted, noFinal
@@ -165,28 +110,12 @@ extension InputPanelControllerTests {
   }
 
   @Test func confirmWithoutAutoRunKeepsFinalAndVolatileSpeechInPlace() async throws {
-    struct Delivery: Equatable {
-      let applicationPID: pid_t?
-      let text: String?
-    }
-
     let original = "original clipboard"
-    let pasteboard = InMemoryPasteboard(text: original)
-    let initialChangeCount = pasteboard.changeCount
-    let foreground = MockForegroundApplications()
-    var deliveries: [Delivery] = []
-    let paster = ClipboardPaster(
-      cgEventClient: ObservedPasteEvents {
-        deliveries.append(
-          Delivery(
-            applicationPID: foreground.frontmostApplication?.processIdentifier,
-            text: pasteboard.text))
-      },
-      readPasteboard: { pasteboard },
-      makeTarget: { ForegroundPasteTarget(application: $0, foreground: foreground) }
-    )
+    let clipboard = ClipboardPasteTestSupport(original: original)
+    let initialChangeCount = clipboard.pasteboard.changeCount
+    let foreground = clipboard.foreground
     let engine = MockVoiceInputEngine()
-    let ctx = makeController(paster: paster, foreground: foreground, makeEngine: { engine })
+    let ctx = makeController(paster: clipboard.paster, foreground: foreground, makeEngine: { engine })
     ctx.appState.settings.script.autoRunScriptId = nil
     ctx.appState.settings.paste.pasteDelay = 0.1
     ctx.controller.showPanel()
@@ -215,9 +144,9 @@ extension InputPanelControllerTests {
     try #require(await stop.next() != nil)
     foreground.activate(foreground.applicationB)
     #expect(ctx.appState.isInputPanelVisible)
-    #expect(deliveries.isEmpty)
-    #expect(pasteboard.text == original)
-    #expect(pasteboard.changeCount == initialChangeCount)
+    #expect(clipboard.deliveries.isEmpty)
+    #expect(clipboard.pasteboard.text == original)
+    #expect(clipboard.pasteboard.changeCount == initialChangeCount)
 
     engine.emitFinal("first phrase")
     engine.emitVolatile(" next")
@@ -225,13 +154,12 @@ extension InputPanelControllerTests {
     await completion.value
 
     let expected = "before|first phrase nextafter"
-    let deadline = ContinuousClock.now + .seconds(2)
-    while pasteboard.text != original, ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(20))
-    }
+    let restored = try await waitForCondition(timeout: .seconds(2)) { clipboard.pasteboard.text == original }
 
-    #expect(deliveries == [Delivery(applicationPID: foreground.applicationA.processIdentifier, text: expected)])
-    #expect(pasteboard.text == original)
+    #expect(clipboard.deliveries == [
+      .init(applicationPID: foreground.applicationA.processIdentifier, text: expected)
+    ])
+    #expect(restored)
     #expect(!ctx.appState.isInputPanelVisible)
     #expect(!ctx.controller.panel.isVisible)
     #expect(ctx.historyStore.entries.map(\.text) == [expected])

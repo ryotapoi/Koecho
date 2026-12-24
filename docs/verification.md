@@ -60,7 +60,7 @@ scripts/verify.py comment-budget --update
 - Xcode 操作は [xcode.md](xcode.md) に従う。必須 gate を実行できない場合は未実行として報告する。
 - hosted test（`KoechoTests`）では、App の初期 `AppState` / `Settings` を、設定を読み込む前に起動ごとの専用ファイルへ隔離し、通常版の `.standard` は使わない。各テストでは引き続き factory / mock を使う。
 - hosted test の初期 HistoryStore は起動ごとの専用一時ディレクトリへ隔離し、通常版の保存先解決・旧履歴移行を行わない。各履歴テストも専用ディレクトリを注入する。起動時 purge はテスト中は抑止される。App は Settings 構築前に launch UUID と host identity を所有記録へ保存する。置き場所は [xcode.md](xcode.md#hosted-test-の所有記録と設定) を参照する。
-- 音声認識の OS / hardware 連携は unit test で実送信せず、注入した engine や mock までを検証する。実動作は [実画面と OS 連携](#実画面と-os-連携) に従って確かめる。
+- 音声ファイルを使うテストは、マイクの代わりに手動レンダリングで実際の認識器へ入力する。日本語の認識モデルが必要。Git 管理外の `.tmp/speech-audio/<文>.wav` があれば再利用し、なければ [生成スクリプト](../scripts/make-speech-audio.sh) が Kyoko の音声を作る。自分の録音を使うときは、テストと同じ文を録音した WAV を同じ名前で置く。物理マイクや権限ダイアログは [実画面と OS 連携](#実画面と-os-連携) に従って確かめる。
 - SPM module を使う Preview は事前 build が必要。
 - app test が hang / timeout した場合は、再実行前に残留した test process / test host app を確認する。中断した run に由来すると確認できる process だけを終了し、再実行結果で判断する。
 

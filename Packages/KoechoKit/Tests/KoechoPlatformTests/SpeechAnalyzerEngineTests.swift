@@ -46,7 +46,7 @@ struct SpeechAnalyzerEngineTests {
 }
 
 @MainActor
-private final class PreparationDelegate: VoiceInputDelegate {
+final class SpeechResultRecorder: VoiceInputDelegate {
   var statuses: [VoiceInputEngineStatus?] = []
   var errors: [VoiceInputEngineError] = []
   var notices: [VoiceInputEngineNotice?] = []
@@ -118,7 +118,7 @@ extension SpeechAnalyzerEngineTests {
     }
     let cache = SpeechModelVerificationCache()
     let locale = Locale(identifier: "ja-JP")
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let engine = SpeechAnalyzerEngine(
       locale: locale, deviceUID: nil, verificationCache: cache,
       audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
@@ -157,7 +157,7 @@ extension SpeechAnalyzerEngineTests {
       _ = await arrived.wait()
       return nil
     }
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let engine = SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: "selected-microphone",
       verificationCache: SpeechModelVerificationCache(),
@@ -183,7 +183,7 @@ extension SpeechAnalyzerEngineTests {
     let (stop, fail) = ending
     let oldWait = SpeechPreparationSuspension<Bool>()
     let nextWait = SpeechPreparationSuspension<Bool>()
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let access = AudioInputExclusiveAccess()
     var acquires = 0
     var monitorIDOwner = AsyncOperationOwner()
@@ -281,7 +281,7 @@ extension SpeechAnalyzerEngineTests {
       _ = await arrived.wait()
       return nil
     }
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let engine = SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: nil,
       verificationCache: SpeechModelVerificationCache(),
@@ -321,7 +321,7 @@ extension SpeechAnalyzerEngineTests {
     var monitorOwner = AsyncOperationOwner()
     let monitor = monitorOwner.begin()
     access.markAsActive(id: monitor) { acquisitions += 1 }
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let engine = SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: nil,
       verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
@@ -374,7 +374,7 @@ extension SpeechAnalyzerEngineTests {
       markOldCancellationComplete.finish()
     }
     let access = AudioInputExclusiveAccess()
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let engine = SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: nil,
       verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
@@ -467,7 +467,7 @@ extension SpeechAnalyzerEngineTests {
       return format
     }
     let access = AudioInputExclusiveAccess()
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let engine = SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: nil,
       verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
@@ -531,7 +531,7 @@ extension SpeechAnalyzerEngineTests {
       return .init(format: format, notice: nil)
     }
     dependencies.bestFormat = { _, _ in format }
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     let engine = SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: nil,
       verificationCache: SpeechModelVerificationCache(),
@@ -597,7 +597,7 @@ extension SpeechAnalyzerEngineTests {
     dependencies.consumeResults = { _, deliver in publishDelivery.yield(deliver) }
     dependencies.cancelForRestart = { _ in }
     let engine = makeOfflineEngine(dependencies)
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     engine.delegate = delegate
     defer { engine.cancel() }
 
@@ -625,7 +625,7 @@ extension SpeechAnalyzerEngineTests {
     dependencies.finalize = { _ in _ = await oldFinalize.wait() }
     dependencies.consumeResults = { _, _ in }
     let engine = makeOfflineEngine(dependencies)
-    let delegate = PreparationDelegate()
+    let delegate = SpeechResultRecorder()
     engine.delegate = delegate
     defer { engine.cancel() }
 
