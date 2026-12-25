@@ -70,6 +70,8 @@ run=20261002-screen-capture
 
 窓を観測してから `plan` の専用版の絶対パスを `cua.getApp` に渡し、そのアプリの窓を撮影する。Bundle ID が同じ別ビルドは対象解決を曖昧にする。窓がないと取得がタイムアウトし、Settings や入力パネルを開くと取得できる。通常の Dock 非表示の専用版を使う。
 
+確定するとパネルが閉じる。ほかに専用版の窓がなければ、直後の `cua.getApp` は `timeoutReached` になる。これだけで確定や貼り付けの失敗とは判断せず、確定も押し直さない。貼り付けの結果は、貼り付け先に保存した本文と、確定前後のクリップボードの比較で確かめる。専用版の観測を続けるときは、`menu settings` か `menu panel` で窓を開いてから取得し直す。
+
 ## Evidence と Cleanup
 
 証拠は `.tmp/verification/verify-koecho/<run>/` に残す。build・PID の照合と、窓・スクリーンショットの観測結果を分けて記録する。
