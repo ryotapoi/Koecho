@@ -39,8 +39,6 @@ High-risk にはディクテーション制御、テキスト編集・確定の 
 
 ## コメント行数の上限を更新する
 
-コードコメントは、ライセンス・著作権、外部の制約、公開 API の契約、変更すると壊れる理由、`CHANGE-VERIFY:` に限って残す。検査の抑制にはその箇所に理由を書く。
-
 `check` の `comment-budget` 段は、Git が追跡する Swift・Python・shell・TLA の作業ツリーを [ファイルごとの上限](../scripts/testdata/comment-budget.golden) と照合する。新しいファイルは先に Git の追跡対象に加える。表にないファイルの上限は 0 行。TLA は上限を超えた場合に失敗する。ほかの対象ファイルは、削除した分だけ表の上限も下げる。shell は先頭行の shebang を除き、`#` を含む物理行をすべて数える。
 
 [Xcode 操作](xcode.md#cli-の保存済み入口)に従って `DEVELOPER_DIR` で版を選んでから更新する。
