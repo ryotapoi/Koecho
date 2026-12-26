@@ -56,6 +56,23 @@ build-only run は launch / adopt を拒否する。実画面確認には別の�
 .agents/skills/verify-koecho/scripts/session.py doctor --run 20261002-screen-capture
 ```
 
+### 設定を変えて確かめる
+
+検証版の設定は、設定画面を操作せず、検証版が止まっている間に `defaults` で書き換える。設定は次の run にも残るため、確認の前提になる項目は毎回書く。通常版の `com.ryotapoi.Koecho` には書かない。
+
+```sh
+domain=com.ryotapoi.Koecho.Verification
+defaults write "$domain" pasteDelay -float 2
+defaults write "$domain" hotkeyConfig -data "$(printf %s '{"modifierKey":"option","side":"right","tapMode":"singleToggle"}' | xxd -p | tr -d '\n')"
+```
+
+キー名は `SettingsKey` にある。ホットキーやショートカットなど、JSON を `Data` で保存する項目は `-data` で書く。
+
+### 利用者と同じ Mac で確かめる
+
+- 利用者に操作してもらう確認では、設定と起動を済ませてから頼み、終わったと言われるまで、委譲先も含めて画面を操作しない。
+- agent が computer use でマウスやキーボードを動かす必要があるときは、始める前に利用者へ知らせる。
+
 ## 窓を開いて撮影する
 
 専用版の観測・窓を開く操作・撮影には事前承認を求めない。ヘルパーは署名と所有記録を照合した専用 PID に AX を限定する。AX が sandbox に制限される場合は対象コマンドだけを承認付きで実行する。
