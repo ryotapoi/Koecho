@@ -420,6 +420,13 @@ struct ReplacementRuleTests {
     #expect(result == "GitHubとGitHubを使う")
   }
 
+  @Test func multiplePatternsDoNotReplaceGeneratedTextWithinTheSameRule() {
+    let rules = [ReplacementRule(patterns: ["sure", "ok"], replacement: "okay")]
+
+    #expect(applyReplacementRules(rules, to: "sure") == "okay")
+    #expect(applyReplacementRules(rules, to: "sure", insertionPoint: 4).text == "okay")
+  }
+
   @Test func multiplePatternsLongestMatchFirst() {
     let rules = [
       ReplacementRule(patterns: ["Git", "GitHub"], replacement: "X")
