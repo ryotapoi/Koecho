@@ -16,6 +16,7 @@
 - AppKit・Swift・Speech の既知の罠を調べる: [プラットフォーム観測](docs/platform-observations.md)
 - 音声認識の語彙・発音モデルを再検討する: [実験記録](docs/speech-custom-vocabulary-experiments.md)
 - 今後の作業・版に含める作業を確認する: [backlog](backlog/backlog.md)
+- 困っていること・思いつき・決まっていないことを確認する・書く: [inbox](backlog/inbox.md)
 - 版を切る: [リリース手順](docs/release.md)
 
 過去の判断理由が必要な場合だけ、git 履歴を参照する。
