@@ -12,7 +12,7 @@
 ## 言語と変更履歴
 
 - コード、コードコメント、コミットメッセージは英語、ドキュメントは日本語で書く。
-- コミットの形式は共通の `~/.agents/skills/commit/commit.md` に従う（Conventional Commits）。
+- コミットの形式は Conventional Commits に従う。
 - コミットでは hook を `--no-verify` でスキップしない。明示指示なしに force push しない。
 
 ## README
