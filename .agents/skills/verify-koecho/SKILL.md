@@ -68,6 +68,8 @@ defaults write "$domain" hotkeyConfig -data "$(printf %s '{"modifierKey":"option
 
 キー名は `SettingsKey` にある。ホットキーやショートカットなど、JSON を `Data` で保存する項目は `-data` で書く。
 
+音声入力（`voiceInputMode`）は起動引数が優先され、`defaults` で書いた値は使われない。オンにするときは `build_launch.py launch` に `--voice-input-on` を付ける。
+
 ### 利用者と同じ Mac で確かめる
 
 - 利用者に操作してもらう確認では、設定と起動を済ませてから頼み、終わったと言われるまで、委譲先も含めて画面を操作しない。
