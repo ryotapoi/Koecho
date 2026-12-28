@@ -246,14 +246,16 @@ class VerificationTests(unittest.TestCase):
             ]},
         ]}]}
         summary = {'passedTests': 2, 'failedTests': 0, 'skippedTests': 0, 'result': 'Passed'}
-        for only, totals, expected_exit, missing in (
-            ([plain, parameterized], summary, 0, []),
-            (['SettingsTests', parameterized], summary, 0, []),
-            ([plain, parameterized, 'InputTests/missing()'], summary, 1, ['KoechoTests/InputTests/missing()']),
-            ([plain, parameterized, 'Input'], summary, 1, ['KoechoTests/Input']),
-            ([plain, parameterized], {**summary, 'failedTests': 1}, 1, []),
+        for only, totals, record_run, expected_exit, missing in (
+            ([plain, parameterized], summary, 'selected', 0, []),
+            (['SettingsTests', parameterized], summary, 'selected', 0, []),
+            ([plain, parameterized, 'InputTests/missing()'], summary, 'selected', 1, ['KoechoTests/InputTests/missing()']),
+            ([plain, parameterized, 'Input'], summary, 'selected', 1, ['KoechoTests/Input']),
+            ([plain, parameterized], {**summary, 'failedTests': 1}, 'selected', 1, []),
+            ([plain, parameterized], summary, None, 1, []),
+            ([plain, parameterized], summary, 'another-run', 1, []),
         ):
-            with self.subTest(only=only, totals=totals), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(only=only, totals=totals, record_run=record_run), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 evidence = root / '.tmp/verification/cli/selected'
                 argv = ['verify.py', 'app-tests', '--run', 'selected']
@@ -262,6 +264,11 @@ class VerificationTests(unittest.TestCase):
 
                 def run(*args, **kwargs):
                     (evidence / 'tests.xcresult').mkdir()
+                    if record_run:
+                        launch = str(uuid.uuid4()).upper()
+                        (evidence / 'hosted-defaults' / (launch + '.json')).write_text(json.dumps({
+                            'version': 1, 'launchID': launch, 'pid': 12345, 'started': 'start',
+                            'command': '/shared/Koecho', 'runID': record_run}))
                     return {'success': True}
 
                 with patch.object(verify, 'ROOT', root), patch.object(sys, 'argv', argv), \

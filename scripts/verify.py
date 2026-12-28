@@ -73,16 +73,20 @@ def load_host_record(path, run_id):
     return record
 
 
+def host_records(directory, run_id):
+    records = []
+    for path in directory.glob('*.json') if directory else []:
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            records.append(load_host_record(path, run_id))
+    return records
+
+
 def recorded_hosts(directory, run_id, current):
     owned = {}
-    for path in directory.glob('*.json') if directory else []:
-        try:
-            record = load_host_record(path, run_id)
-            process = current.get(record['pid'])
-            if process and all(process[key] == record[key] for key in ('started', 'command')):
-                owned[record['pid']] = process
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
+    for record in host_records(directory, run_id):
+        process = current.get(record['pid'])
+        if process and all(process[key] == record[key] for key in ('started', 'command')):
+            owned[record['pid']] = process
     return owned
 
 
@@ -707,6 +711,9 @@ def main():
                 if missing:
                     result['missing_tests'] = missing
                     result['success'] = False
+            if result['success'] and not host_records(ownership, ns.run):
+                result['success'] = False
+                result['result_error'] = 'No test host record, so leftover test hosts cannot be ruled out'
         elif ns.action == 'package-tests' and (evidence / 'events.jsonl').exists():
             summary = package_summary(evidence / 'events.jsonl')
             save(evidence / 'test-summary.json', summary)
