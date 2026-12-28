@@ -67,5 +67,5 @@ scripts/verify.py comment-budget --update
 ## テストの配置と隔離
 
 - マイク、権限、子プロセス、クリップボードなどの外部依存は、factory と mock を注入するか失敗時の動作をテストする。UI 近傍のテストも `TestSupport` の factory と mock を使い、global singleton に依存しない。
-- 設定テストの UserDefaults は `KoechoTestSupport` の `TemporaryDefaultsSuite` で開く。設定は一時ディレクトリに保存され、テストの process が終了すると消える。`UserDefaults(suiteName:)` に名前だけを渡すと、`removePersistentDomain` の後も `~/Library/Preferences` に空のファイルが残る。nil 相当の保存値は該当 Settings の既存方式に合わせ、`Data()` sentinel と `removeObject` を混在させない。
+- 設定テストの UserDefaults は `KoechoTestSupport` の `TemporaryDefaultsSuite` で開く。設定は一時ディレクトリに保存され、テストの process が普通に終了すると消える。強制終了やクラッシュでは残るが、次のテストには影響しない。`UserDefaults(suiteName:)` に名前だけを渡すと、`removePersistentDomain` の後も `~/Library/Preferences` に空のファイルが残る。nil 相当の保存値は該当 Settings の既存方式に合わせ、`Data()` sentinel と `removeObject` を混在させない。
 - menu や selector 周辺のロジックは、SwiftUI の見た目だけに頼らず、対象メソッドと状態遷移を直接検証する。JSON や Foundation 型を使うテストファイルでは `import Foundation` を明示する。
