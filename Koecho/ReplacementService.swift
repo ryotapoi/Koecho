@@ -124,11 +124,11 @@ final class ReplacementService {
     let voicePoint = application.mapInsertionPoint(voiceCoordinator.voiceInsertionPoint)
     voiceCoordinator.moveVoiceInsertionPoint(to: voicePoint, in: application.text)
     appState.setInputText(application.text)
-    appState.errorMessage = nil
     textView.replaceText(
       application.text,
       selecting: UTF16Range(location: start, length: end - start).nsRange,
       applying: .manual(matches))
+    voiceCoordinator.handleReplacementEdit()
   }
 
   private func applyNow(rules: [ReplacementRule]) {
@@ -142,7 +142,7 @@ final class ReplacementService {
       voiceCoordinator.moveVoiceInsertionPoint(to: voiceInsertionPoint, in: result)
 
       appState.setInputText(result)
-      appState.errorMessage = nil
+      voiceCoordinator.clearEditingError()
       textView?.replaceText(
         result, selecting: NSRange(location: voiceInsertionPoint, length: 0), applying: .automatic(application.edits))
     }

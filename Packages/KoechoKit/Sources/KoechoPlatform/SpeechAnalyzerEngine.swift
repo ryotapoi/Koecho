@@ -121,11 +121,16 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   }
 
   public func start() {
+    start(activatingRestart: false)
+  }
+
+  private func start(activatingRestart: Bool) {
     switch state {
     case .listening, .stopping: return
     case .idle, .error, .restartPreparationFailed: break
     }
     let owner = recognitionOwner.begin()
+    isRestarting = activatingRestart
     hasReportedAudioConversionFailure = false
     state = .listening
     delegate?.voiceInput(didUpdateNotice: nil)
@@ -135,7 +140,10 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       startTask = Task { @MainActor [weak self] in
         guard let self else { return }
         await self.startRecognition(owner: owner)
-        self.recognitionOwner.applyIfCurrent(owner) { self.startTask = nil }
+        self.recognitionOwner.applyIfCurrent(owner) {
+          self.startTask = nil
+          self.isRestarting = false
+        }
       }
     }
   }
@@ -385,6 +393,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     let consumeResults = dependencies.consumeResults
     resultTask = Task { @MainActor [weak self] in
       var resultProgress = SpeechResultProgress()
+      let failure: VoiceInputEngineError
       do {
         try await consumeResults(transcriber) { [weak self] result in
           guard let self, self.recognitionOwner.owns(owner), !Task.isCancelled,
@@ -404,13 +413,15 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
             } ?? false
           } ?? false
         }
-      } catch is CancellationError {
+        failure = .recognitionEnded
       } catch {
-        guard let self, self.recognitionOwner.owns(owner), !Task.isCancelled,
-          self.state == .listening else { return }
-        self.resultOwner.applyIfCurrent(resultToken) {
-          self.reportError(.recognitionError(description: error.localizedDescription))
-        }
+        failure = .recognitionError(description: error.localizedDescription)
+      }
+      guard let self, self.recognitionOwner.owns(owner), !Task.isCancelled,
+        self.state == .listening
+      else { return }
+      self.resultOwner.applyIfCurrent(resultToken) {
+        self.reportError(failure)
       }
     }
   }
@@ -530,7 +541,12 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     case .restartPreparationFailed:
       owner = recognitionOwner.begin()
       state = .listening
-    case .idle, .stopping, .error:
+    case .error:
+      start(activatingRestart: true)
+      guard let retryOwner = recognitionOwner.current else { return false }
+      await startTask?.value
+      return canStart(owner: retryOwner) && hasActiveRecognitionSession
+    case .idle, .stopping:
       return false
     }
     isRestarting = true
@@ -600,7 +616,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     let description = String(describing: error)
     logger.error("\(description, privacy: .public)")
     let owner = recognitionOwner.current
-    finish(canRetryPreparation ? .restartPreparationFailed(error) : .error(description)) {
+    finish(canRetryPreparation ? .restartPreparationFailed(error) : .error(error)) {
       delegate?.voiceInput(didUpdateNotice: nil)
       if let owner {
         recognitionOwner.applyIfCurrent(owner) { delegate?.voiceInput(didEncounterError: error) }

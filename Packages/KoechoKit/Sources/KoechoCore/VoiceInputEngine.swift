@@ -4,7 +4,7 @@ public enum VoiceInputState: Equatable, Sendable {
   case idle
   case listening
   case stopping
-  case error(String)
+  case error(VoiceInputEngineError)
   case restartPreparationFailed(VoiceInputEngineError)
 }
 
@@ -26,6 +26,7 @@ public enum VoiceInputEngineError: Error, Sendable, Equatable {
   case audioFormatConversionNotSupported
   case audioEngineStartFailed(description: String)
   case recognitionRestartTimedOut
+  case recognitionEnded
   case recognitionError(description: String)
 }
 

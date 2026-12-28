@@ -365,6 +365,50 @@ extension InputPanelControllerTests {
     }
   }
 
+  @Test(arguments: [
+    VoiceInputEngineError.microphoneAccessDenied,
+    .recognitionError(description: "disconnected"),
+    .recognitionEnded,
+  ])
+  func editingRecoversFromAStoppedRecognizer(error: VoiceInputEngineError) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    if error == .microphoneAccessDenied { engine.startError = error }
+    let ctx = makeController(makeEngine: { engine })
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    let coordinator = try #require(ctx.controller.voiceCoordinator)
+
+    if engine.startError == nil {
+      view.insertText("前", replacementRange: view.selectedRange())
+      await coordinator.restartTranscriberTask?.value
+      engine.emitError(error)
+    }
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "補", replacement: "編集"))
+    let initialText = ctx.appState.inputText
+    let errorMessage = try #require(ctx.appState.errorMessage)
+    #expect(engine.state == .error(error))
+    let restartsBeforeEdit = engine.restartTranscriberCallCount
+    engine.onRestart = { #expect(ctx.appState.errorMessage == errorMessage) }
+    engine.restartPreparationError = error
+
+    view.insertText("補", replacementRange: view.selectedRange())
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == restartsBeforeEdit + 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+    #expect(ctx.appState.inputText == initialText + "編集")
+
+    engine.restartPreparationError = nil
+    view.setSelectedRange(NSRange(location: 0, length: 0))
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == restartsBeforeEdit + 2)
+    #expect(ctx.appState.errorMessage == nil)
+    engine.delegate?.voiceInput(didFinalize: "声")
+    #expect(ctx.appState.inputText == "声" + initialText + "編集")
+    engine.onRestart = nil
+  }
+
   @Test func recoveringCaretMoveUsesEditorSelectionAfterFinalSpeech() async throws {
     let ctx = makeController(makeEngine: { MockRestartableVoiceInputEngine() })
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
@@ -416,7 +460,7 @@ extension InputPanelControllerTests {
     engine.restartPreparationError = .noAudioInputDevice
     textView.setSelectedRange(NSRange(location: 0, length: 0))
     await coordinator.restartTranscriberTask?.value
-    try #require(ctx.appState.errorMessage != nil)
+    let voiceError = try #require(ctx.appState.errorMessage)
     #expect(ctx.appState.inputText == "before|draftafter")
     #expect(textView.volatileRange == nil)
 
@@ -437,7 +481,7 @@ extension InputPanelControllerTests {
     for await _ in preparationStarted.stream { break }
     defer { resumePreparation?.resume() }
     #expect(engine.state == .listening)
-    #expect(ctx.appState.errorMessage == unrelatedError)
+    #expect(ctx.appState.errorMessage == (unrelatedError ?? voiceError))
     #expect(engine.recognitionSessionID == originalSession)
 
     await ctx.controller.toggleVoiceInput()

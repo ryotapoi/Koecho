@@ -51,6 +51,10 @@ final class PanelLifecycleManager {
     appState.pendingReplacementPattern = nil
   }
 
+  func duckVolumeForVoiceInput() {
+    if appState.settings.voiceInput.isVoiceInputEnabled { ducker.duck() }
+  }
+
   func hide() {
     panel.orderOut(nil)
   }

@@ -49,6 +49,7 @@ struct SpeechAnalyzerEngineTests {
 final class SpeechResultRecorder: VoiceInputDelegate {
   var statuses: [VoiceInputEngineStatus?] = []
   var errors: [VoiceInputEngineError] = []
+  var onError: ((VoiceInputEngineError) -> Void)?
   var notices: [VoiceInputEngineNotice?] = []
   var activatedRestarts: [UUID] = []
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?) { notices.append(notice) }
@@ -58,7 +59,10 @@ final class SpeechResultRecorder: VoiceInputDelegate {
   func voiceInput(didUpdateVolatile text: String) { volatileTexts.append(text) }
   func voiceInputDidAdvancePastPreview() {}
   func voiceInputDidActivateRestart(_ session: UUID) { activatedRestarts.append(session) }
-  func voiceInput(didEncounterError error: VoiceInputEngineError) { errors.append(error) }
+  func voiceInput(didEncounterError error: VoiceInputEngineError) {
+    errors.append(error)
+    onError?(error)
+  }
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?) { statuses.append(status) }
 }
 
@@ -302,7 +306,8 @@ extension SpeechAnalyzerEngineTests {
 extension SpeechAnalyzerEngineTests {
   @Test(arguments: [VoiceInputEngineError.noAudioInputDevice,
     .audioFormatConversionNotSupported,
-    .audioEngineStartFailed(description: "Client format was rejected")])
+    .audioEngineStartFailed(description: "Client format was rejected"),
+  ])
   func audioConfigurationFailureEndsPreparation(error: VoiceInputEngineError) async throws {
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
@@ -335,6 +340,7 @@ extension SpeechAnalyzerEngineTests {
     #expect(createdAudio == nil)
     #expect(acquisitions == 0)
     #expect(await engine.restartTranscriber() == false)
+    #expect(delegate.errors == [error, error])
     engine.cancel()
     access.clearActive(monitor)
   }
@@ -588,13 +594,73 @@ extension SpeechAnalyzerEngineTests {
   }
 }
 
-
 extension SpeechAnalyzerEngineTests {
+  @Test(arguments: [false, true])
+  func unexpectedResultTerminationReleasesCaptureAndCanRestart(throwsError: Bool) async throws {
+    let (endFirstStream, firstStream) = AsyncStream<Void>.makeStream()
+    let (endSecondStream, secondStream) = AsyncStream<Void>.makeStream()
+    let (reportedErrors, reportError) = AsyncStream<VoiceInputEngineError>.makeStream()
+    let streamError = NSError(domain: "Speech", code: 1)
+    var sessions = 0
+    var dependencies = try offlineDependencies()
+    dependencies.consumeResults = { _, _ in
+      sessions += 1
+      if sessions == 1 {
+        for await _ in endFirstStream {}
+        if throwsError { throw streamError }
+      } else {
+        for await _ in endSecondStream {}
+      }
+    }
+    dependencies.finalize = { _ in secondStream.finish() }
+    let access = AudioInputExclusiveAccess()
+    let engine = makeOfflineEngine(dependencies, audioInputExclusiveAccess: access)
+    let delegate = SpeechResultRecorder()
+    delegate.onError = { reportError.yield($0) }
+    engine.delegate = delegate
+    defer {
+      engine.cancel()
+      firstStream.finish()
+      secondStream.finish()
+      reportError.finish()
+    }
+
+    engine.start()
+    await (try #require(engine.startTask)).value
+    try #require(engine.hasActiveRecognitionSession)
+    #expect(access.isInUse)
+    let firstSession = engine.recognitionSessionID
+    firstStream.finish()
+    var errors = reportedErrors.makeAsyncIterator()
+    let expectedError: VoiceInputEngineError =
+      throwsError
+      ? .recognitionError(description: streamError.localizedDescription) : .recognitionEnded
+    #expect(await errors.next() == expectedError)
+    #expect(engine.state == .error(expectedError))
+    #expect(!engine.hasActiveRecognitionSession)
+    #expect(!access.isInUse)
+
+    try #require(await engine.restartTranscriber())
+    #expect(engine.hasActiveRecognitionSession)
+    #expect(access.isInUse)
+    #expect(engine.recognitionSessionID != firstSession)
+    #expect(delegate.activatedRestarts == [engine.recognitionSessionID])
+    await engine.stop()
+    #expect(engine.state == .idle)
+    #expect(!engine.hasActiveRecognitionSession)
+    #expect(!access.isInUse)
+    #expect(delegate.errors == [expectedError])
+  }
+
   @Test func oldResultDeliveryIsRejectedAfterRestartWithinTheSameStart() async throws {
     typealias Delivery = @MainActor @Sendable (SpeechAnalyzerEngine.RecognitionResult) -> Bool
     let (deliveries, publishDelivery) = AsyncStream<Delivery>.makeStream()
     var dependencies = try offlineDependencies()
-    dependencies.consumeResults = { _, deliver in publishDelivery.yield(deliver) }
+    dependencies.consumeResults = { _, deliver in
+      publishDelivery.yield(deliver)
+      let (results, _) = AsyncStream<Void>.makeStream()
+      for await _ in results {}
+    }
     dependencies.cancelForRestart = { _ in }
     let engine = makeOfflineEngine(dependencies)
     let delegate = SpeechResultRecorder()
@@ -623,7 +689,10 @@ extension SpeechAnalyzerEngineTests {
     let oldFinalize = SpeechPreparationSuspension<Bool>()
     var dependencies = try offlineDependencies()
     dependencies.finalize = { _ in _ = await oldFinalize.wait() }
-    dependencies.consumeResults = { _, _ in }
+    dependencies.consumeResults = { _, _ in
+      let (results, _) = AsyncStream<Void>.makeStream()
+      for await _ in results {}
+    }
     let engine = makeOfflineEngine(dependencies)
     let delegate = SpeechResultRecorder()
     engine.delegate = delegate
@@ -667,11 +736,12 @@ extension SpeechAnalyzerEngineTests {
   }
 
   private func makeOfflineEngine(
-    _ dependencies: SpeechAnalyzerEngine.Dependencies
+    _ dependencies: SpeechAnalyzerEngine.Dependencies,
+    audioInputExclusiveAccess: AudioInputExclusiveAccess = AudioInputExclusiveAccess()
   ) -> SpeechAnalyzerEngine {
     SpeechAnalyzerEngine(
       locale: Locale(identifier: "ja-JP"), deviceUID: nil,
       verificationCache: SpeechModelVerificationCache(),
-      audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
+      audioInputExclusiveAccess: audioInputExclusiveAccess, dependencies: dependencies)
   }
 }

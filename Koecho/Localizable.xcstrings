@@ -1890,6 +1890,16 @@
         }
       }
     },
+    "Speech recognition stopped. Edit the text to try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識が止まりました。文章を編集すると再試行します。"
+          }
+        }
+      }
+    },
     "Speech recognition took too long to restart." : {
       "localizations" : {
         "ja" : {

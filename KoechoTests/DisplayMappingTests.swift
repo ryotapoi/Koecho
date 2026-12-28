@@ -172,6 +172,10 @@ struct DisplayMappingTests {
         String(localized: "Speech recognition took too long to restart.")
       ),
       (
+        .recognitionEnded,
+        String(localized: "Speech recognition stopped. Edit the text to try again.")
+      ),
+      (
         .recognitionError(description: "timed out"),
         String(localized: "Speech recognition error: timed out")
       ),

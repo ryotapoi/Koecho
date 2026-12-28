@@ -232,9 +232,15 @@ final class InputPanelController {
         .finishAuto(job.id, output: nil)
       ) else { return }
       scriptService.releaseExecution()
-      voiceCoordinator.finishConfirmation()
       textView?.isEditable = true
       appState.errorMessage = scriptService.scriptErrorMessage(for: error, script: job.script)
+      if appState.settings.voiceInput.isVoiceInputEnabled {
+        lifecycleManager.duckVolumeForVoiceInput()
+        voiceCoordinator.prepareForShow()
+        voiceCoordinator.startEngine()
+      } else {
+        voiceCoordinator.finishConfirmation()
+      }
     }
   }
 
@@ -259,8 +265,11 @@ final class InputPanelController {
       let input = editor.restoredScriptInput ?? paste.output
       appState.setInputText(input)
       appState.errorMessage = errorMessage(for: error)
+      let voiceEnabled = appState.settings.voiceInput.isVoiceInputEnabled
+      lifecycleManager.duckVolumeForVoiceInput()
       panel.makeKeyAndOrderFront(nil)
-      clearTextView(in: editor.round, startEngine: false)
+      if voiceEnabled { voiceCoordinator.prepareForShow() }
+      clearTextView(in: editor.round, startEngine: voiceEnabled)
       logger.error("Paste failed: \(error)")
     }
   }
@@ -347,7 +356,7 @@ final class InputPanelController {
     } else if textView?.hasMarkedText() == true {
       appState.discardScriptUndo()
     }
-    appState.errorMessage = nil
+    voiceCoordinator.clearEditingError()
     replacementService.handleInput()
     voiceCoordinator.handleTextChanged()
   }

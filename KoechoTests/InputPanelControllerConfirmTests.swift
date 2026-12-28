@@ -1658,7 +1658,7 @@ extension InputPanelControllerTests {
     #expect(ctx.historyStore.entries.isEmpty)
     #expect(ctx.appState.lastContent == ">draft!")
     #expect(paster.restoreClipboardCallCount == 1)
-    #expect(engine.startCallCount == startCallCountBeforeFailure)
+    #expect(engine.startCallCount == startCallCountBeforeFailure + 1)
     #expect(reader.readPIDs == [firstPID])
 
     let errorMessage = switch error {
@@ -1704,7 +1704,36 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.lastContent == sentText)
     #expect(ctx.historyStore.entries.map(\.text) == [sentText])
     #expect(reader.readPIDs == [firstPID])
-    #expect(engine.startCallCount == startCallCountBeforeFailure)
+    #expect(engine.startCallCount == startCallCountBeforeFailure + 1)
+  }
+
+  @Test(arguments: [true, false])
+  func autoScriptFailureResumesEditingWithTheSelectedVoiceSetting(voiceEnabled: Bool) async throws {
+    let engine = MockVoiceInputEngine()
+    let ducker = MockVolumeDucker()
+    let ctx = makeController(makeEngine: { engine }, ducker: ducker)
+    let failure = Script(name: "Failure", scriptPath: "exit 7")
+    ctx.appState.settings.script.scripts = [failure]
+    ctx.appState.settings.script.autoRunScriptId = failure.id
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = voiceEnabled
+    ctx.controller.showPanel()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    textView.insertText("原稿", replacementRange: textView.selectedRange())
+
+    await ctx.controller.confirm()?.value
+
+    #expect(textView.isEditable)
+    #expect(ctx.appState.inputText == "原稿")
+    #expect(ctx.appState.errorMessage != nil)
+    #expect(ctx.paster.pastedTexts.isEmpty)
+    #expect(engine.startCallCount == (voiceEnabled ? 2 : 0))
+    #expect(engine.state == (voiceEnabled ? .listening : .idle))
+    #expect(ducker.restoreCallCount == 0)
+    #expect(ducker.duckCallCount == (voiceEnabled ? 2 : 0))
+    if voiceEnabled {
+      engine.emitFinal("続き")
+      #expect(ctx.appState.inputText == "原稿続き")
+    }
   }
 
   @Test func retryKeepsRestoredInputAfterAnAutoScriptFailure() async throws {
@@ -1881,14 +1910,15 @@ extension InputPanelControllerTests {
     #expect(ctx.historyStore.entries.map(\.text) == ["draft!!"])
   }
 
-  @Test(arguments: [ClipboardPasterError.accessibilityNotTrusted, .targetAppTerminated])
-  func pasteFailureRefocusesTheEditorWithoutRestartingVoiceInput(error: ClipboardPasterError)
-    async throws
-  {
+  @Test(arguments: [ClipboardPasterError.accessibilityNotTrusted, .targetAppTerminated], [true, false])
+  func pasteFailureRefocusesTheEditorAndRestartsVoiceInput(
+    error: ClipboardPasterError, voiceEnabled: Bool
+  ) async throws {
     let paster = MockPaster()
     paster.errorToThrow = error
     let engine = MockVoiceInputEngine()
-    let ctx = makeController(paster: paster, makeEngine: { engine })
+    let ducker = MockVolumeDucker()
+    let ctx = makeController(paster: paster, makeEngine: { engine }, ducker: ducker)
 
     let hostingView = try #require(ctx.controller.panel.contentView)
     let contentView = NSView(frame: hostingView.frame)
@@ -1905,6 +1935,7 @@ extension InputPanelControllerTests {
       hostingView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
 
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = voiceEnabled
     ctx.controller.showPanel()
     await Task.yield()
     let textView = try #require(findVoiceInputTextView(in: ctx.controller), "textView not found")
@@ -1929,10 +1960,17 @@ extension InputPanelControllerTests {
     expectVisibleWithoutTakingFocus(ctx.controller.panel)
     #expect(ctx.controller.panel.firstResponder === textView)
     #expect(textView.selectedRange() == NSRange(location: (text as NSString).length, length: 0))
-    #expect(engine.startCallCount == startCallCountBeforeFailure)
+    #expect(engine.startCallCount == startCallCountBeforeFailure + (voiceEnabled ? 1 : 0))
     #expect(engine.stopCallCount == stopCallCountBeforeFailure + 1)
     #expect(engine.cancelCallCount == cancelCallCountBeforeFailure)
-    #expect(engine.state == .idle)
+    #expect(engine.state == (voiceEnabled ? .listening : .idle))
+    #expect(ducker.restoreCallCount == 1)
+    #expect(ducker.duckCallCount == (voiceEnabled ? 2 : 0))
+
+    if voiceEnabled {
+      engine.emitFinal("続き")
+      #expect(ctx.appState.inputText == "こんにちは続き")
+    }
   }
 
   @Test(arguments: [true, false])

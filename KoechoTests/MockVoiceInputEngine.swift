@@ -55,12 +55,22 @@ final class MockRestartableVoiceInputEngine: VoiceInputEngine, TranscriberRestar
     delegate?.voiceInputDidActivateRestart(recognitionSessionID)
   }
   var restartResult = true
+  var startError: VoiceInputEngineError?
   var restartPreparationError: VoiceInputEngineError?
   var stopCallCount = 0
   var restartTranscriberCallCount = 0
 
   func start() {
+    if let startError {
+      emitError(startError)
+      return
+    }
     state = .listening
+  }
+
+  func emitError(_ error: VoiceInputEngineError) {
+    state = .error(error)
+    delegate?.voiceInput(didEncounterError: error)
   }
 
   func stop() async {
