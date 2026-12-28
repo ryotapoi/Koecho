@@ -4,7 +4,8 @@
 
 ## 作業ごとの入口
 
-- 目的・非目標・守る制約: [要件](docs/requirements.md)
+- プロジェクトの原則（要件に答えがなく、どうするか判断するとき）: [docs/principles/](docs/principles/)
+- 非目標・守る制約: [要件](docs/requirements.md)
 - 設計・責務・依存方向を変える: コード・テストと [機械で強制している規則](docs/enforced-rules.md)。検査に置き換えられていない判断は [decisions/](decisions/)（読むだけにし、新しい ADR は作らない）
 - 外部スクリプトを作る・入出力を変える: [スクリプトの契約](docs/script-interface.md)
 - 変更を検証する・利用者に操作の手順を渡す: [必須 gate](docs/verification.md)
