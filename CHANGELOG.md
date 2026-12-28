@@ -4,6 +4,15 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.7 — 2026-12-29
+
+### Internal
+
+- Koecho has no user-facing changes in this version.
+- Tests now run audio files through the real on-device speech recognizer. They check that speech still in progress is pasted when you confirm, and that speech before and after a caret move is inserted at the right positions.
+- Tests no longer leave settings files in `~/Library/Preferences`, and verification rejects tests that would.
+- Architecture decision records already explained by the code and tests were removed.
+
 ## 2.2.6 — 2026-12-22
 
 ### Internal
