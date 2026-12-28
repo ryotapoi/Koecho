@@ -12,7 +12,7 @@
 - 入力パネルの確定・取消・貼り付けなどの受付や順序、または本文編集中のキー入力・カーソル移動と音声結果・認識器再生成の関係を変える: [verify-formal-input-panel](.agents/skills/verify-formal-input-panel/SKILL.md)
 - Xcode・build・test を操作する: [Xcode 操作](docs/xcode.md)
 - 専用検証アプリの窓を開いて撮影する: [verify-koecho](.agents/skills/verify-koecho/SKILL.md)
-- 文書・ADR・backlog の配置や内容を変える: [情報管理の原則](docs/information-management.md)
+- 文書・ADR・backlog の配置や内容を変える: `/poi:principle information-management`
 - AppKit・Swift・Speech の既知の罠を調べる: [プラットフォーム観測](docs/platform-observations.md)
 - 音声認識の語彙・発音モデルを再検討する: [実験記録](docs/speech-custom-vocabulary-experiments.md)
 - 今後の作業・版に含める作業を確認する: [backlog](backlog/backlog.md)
