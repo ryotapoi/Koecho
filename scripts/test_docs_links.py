@@ -39,6 +39,12 @@ class DocsLinksTests(unittest.TestCase):
         self.write('docs/guide.md', '# Guide\n[origin](../README.md)\n')
         self.assertTrue(check_docs_links(self.root, 10)['success'])
 
+    def test_unstaged_deletion_is_skipped_but_links_to_it_are_reported(self):
+        (self.root / 'docs/guide.md').unlink()
+        self.assert_problem('relative-path', 'README.md:1')
+        self.write('README.md', '')
+        self.assertTrue(check_docs_links(self.root, 10)['success'])
+
     def test_markdown_heading_must_exist_in_destination(self):
         self.write('README.md', '[guide](docs/guide.md#日本語--swift-api)\n')
         self.assert_problem('markdown-heading', 'README.md:1')

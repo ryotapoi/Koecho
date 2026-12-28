@@ -128,6 +128,8 @@ def check_docs_links(root, timeout):
         for entry in tracked.split(b'\0'):
             if entry:
                 path = Path(os.fsdecode(entry))
+                if not os.path.lexists(root / path):
+                    continue
                 try:
                     documents[path] = list(markdown_lines((root / path).read_text(encoding='utf-8')))
                 except (OSError, UnicodeError) as error:
