@@ -606,8 +606,9 @@ def main():
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if result['success'] else 1)
     if ns.action == 'log':
-        matches = [(n, line.rstrip()) for n, line in enumerate(ns.path.open(), 1)
-                   if re.search(ns.pattern, line, re.IGNORECASE)]
+        with ns.path.open() as log:
+            matches = [(n, line.rstrip()) for n, line in enumerate(log, 1)
+                       if re.search(ns.pattern, line, re.IGNORECASE)]
         print(json.dumps({'total': len(matches), 'truncated': len(matches) > ns.limit,
                           'matches': matches[:ns.limit], 'full_log': str(ns.path)}, indent=2))
         return
