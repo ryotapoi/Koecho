@@ -4,6 +4,17 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.8 — 2026-12-29
+
+### Bug Fixes
+
+- When pasting or an auto-run script fails and you return to the input panel, voice input now resumes if it is on, and other audio is turned down again. Previously the voice button stayed on but Koecho was not listening.
+- If voice input cannot start or recognition fails, Koecho now tries again the next time you edit the text or move the caret. Replacements, built-in text operations, undoing a script, and typing in a script's prompt field also count as edits. The error stays visible until voice input resumes. Previously typing hid the error while voice input stayed stopped.
+- If a speech model cannot be downloaded, the error stays visible and editing does not start another download. To try again, reopen the panel or turn voice input off and on.
+- If speech recognition ends without an error, Koecho now shows "Speech recognition stopped. Edit the text to try again." Previously it still appeared to be listening.
+- If voice input also fails after a paste or script failure, the paste or script error is shown first. The voice input error appears once you edit the text.
+- If an auto-run script fails while a script's prompt field is open, the text in the field is kept, including speech still being recognized, and further speech goes into that field.
+
 ## 2.2.7 — 2026-12-29
 
 ### Internal
