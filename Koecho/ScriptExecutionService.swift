@@ -63,7 +63,7 @@ final class ScriptExecutionService {
       appState.errorMessage = scriptErrorMessage(for: error, script: job.script)
     }
     clearPromptText()
-    voiceCoordinator.resumeAfterManualScript()
+    voiceCoordinator.resumeAfterScript()
   }
 
   @discardableResult

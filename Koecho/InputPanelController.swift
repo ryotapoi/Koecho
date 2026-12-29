@@ -237,10 +237,9 @@ final class InputPanelController {
         scriptService.scriptErrorMessage(for: error, script: job.script))
       if appState.settings.voiceInput.isVoiceInputEnabled {
         lifecycleManager.duckVolumeForVoiceInput()
-        voiceCoordinator.prepareForShow()
-        voiceCoordinator.startEngine()
+        voiceCoordinator.resumeAfterScript()
       } else {
-        voiceCoordinator.finishConfirmation()
+        voiceCoordinator.finishScriptSpeech()
       }
     }
   }

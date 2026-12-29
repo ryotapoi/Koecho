@@ -145,6 +145,7 @@ MarkJapanese ==
 
 Speak ==
   /\ Phase = "editing"
+  /\ ~p.panel.prompt
   /\ CanSampleInput
   /\ p.voice
   /\ p.panel.speech = "none"
@@ -678,7 +679,8 @@ ScriptFixedAtConfirm ==
 AutoFailure ==
   (Phase = "auto" /\ p'.confirmation.autoOutcome \in {"failure", "timeout", "empty"}) =>
     (p'.panel.phase = "editing" /\ p'.panel.body = p.confirmation.beforeScript /\
-     p'.paste = NoPaste /\ p'.panel.error = p'.confirmation.autoOutcome)
+     p'.panel.prompt = p.panel.prompt /\ p'.paste = NoPaste /\
+     p'.panel.error = p'.confirmation.autoOutcome)
 AutoFailureSafe == [][AutoFailure]_p
 
 EditingLocked ==

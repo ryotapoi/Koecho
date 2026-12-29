@@ -66,15 +66,16 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     restartTranscriberTask?.cancel()
   }
 
-  func finishConfirmation() {
-    currentVoiceTarget = .textEditor
+  func finishScriptSpeech() {
+    currentVoiceTarget = appState.promptScript == nil ? .textEditor : .prompt
     discardPendingSpeech()
     moveVoiceInsertionPoint(toEndOf: appState.inputText)
   }
 
-  func resumeAfterManualScript() {
-    finishConfirmation()
+  func resumeAfterScript() {
+    resetState()
     regenerateEngine()
+    finishScriptSpeech()
     startEngine()
   }
 

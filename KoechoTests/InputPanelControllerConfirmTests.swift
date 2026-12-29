@@ -2168,3 +2168,36 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.errorMessage == (recovers ? nil : voiceError))
   }
 }
+
+extension InputPanelControllerTests {
+  @Test(arguments: [true, false])
+  func autoScriptFailureKeepsSpeechInOpenPrompt(voiceOn: Bool) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext(voiceOn: voiceOn)
+    let failure = Script(name: "Failing script", scriptPath: "exit 7")
+    ctx.appState.settings.script.scripts.append(failure)
+    ctx.appState.settings.script.autoRunScriptId = failure.id
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    let prompt = try #require(ctx.appState.promptScript)
+    ctx.appState.promptText = "typed"
+
+    await (try #require(ctx.controller.confirm())).value
+    #expect(ctx.appState.promptScript == prompt)
+    #expect(ctx.appState.promptText == "typed")
+    #expect(ctx.appState.errorMessage?.contains(failure.name) == true)
+    if !voiceOn { await ctx.controller.toggleVoiceInput() }
+    #expect(engine.state == .listening)
+
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    #expect(ctx.appState.volatilePromptText == " draft")
+    #expect(view.string == "before|after")
+    engine.delegate?.voiceInput(didFinalize: " spoken")
+    #expect(ctx.appState.promptText == "typed spoken")
+    #expect(ctx.appState.inputText == "before|after")
+
+    ctx.controller.cancelPrompt()
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    engine.delegate?.voiceInput(didFinalize: " body")
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.inputText == "before|after body")
+  }
+}
