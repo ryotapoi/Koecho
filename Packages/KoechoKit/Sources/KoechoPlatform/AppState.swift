@@ -66,8 +66,7 @@ public final class AppState {
 
   public func clearEditingError() {
     switch panelError {
-    case .editing: panelError = nil
-    case .operationFailure: panelError = voiceErrorMessage == nil ? nil : .voice
+    case .editing, .operationFailure: panelError = voiceErrorMessage == nil ? nil : .voice
     case .voice, nil: break
     }
   }

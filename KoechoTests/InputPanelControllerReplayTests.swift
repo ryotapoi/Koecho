@@ -409,24 +409,49 @@ extension InputPanelControllerTests {
     engine.onRestart = nil
   }
 
+  @Test func editingClearsNoPasteTargetErrorWhileVoiceIsListening() async throws {
+    let foreground = MockForegroundApplications()
+    foreground.frontmostApplication = nil
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(foreground: foreground, makeEngine: { engine })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    defer { ctx.controller.cancel() }
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    await Task.yield()
+    try #require(engine.state == .listening)
+
+    #expect(ctx.controller.confirm() == nil)
+    #expect(ctx.appState.errorMessage == String(localized: "No paste target application"))
+
+    view.insertText("編", replacementRange: view.selectedRange())
+    #expect(ctx.appState.inputText == "編")
+    #expect(engine.state == .listening)
+    #expect(ctx.appState.errorMessage == nil)
+  }
+
   @Test(arguments: [false, true], [false, true])
   func modelDownloadFailureWaitsForFreshStart(
     failsDuringEdit: Bool, reopenPanel: Bool
   ) async throws {
     var allowsMicrophone = !failsDuringEdit
     var modelRequests = 0
-    let ctx = makeController(makeEngine: {
-      var dependencies = SpeechAnalyzerEngine.Dependencies()
-      dependencies.permissionAction = { allowsMicrophone ? .proceed : .deny }
-      dependencies.installationRequest = { _ in
-        modelRequests += 1
-        return { throw URLError(.notConnectedToInternet) }
-      }
-      return SpeechAnalyzerEngine(
-        locale: Locale(identifier: "ja-JP"), deviceUID: nil,
-        verificationCache: SpeechModelVerificationCache(),
-        audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
-    })
+    let foreground = MockForegroundApplications()
+    foreground.frontmostApplication = nil
+    let ctx = makeController(
+      foreground: foreground,
+      makeEngine: {
+        var dependencies = SpeechAnalyzerEngine.Dependencies()
+        dependencies.permissionAction = { allowsMicrophone ? .proceed : .deny }
+        dependencies.installationRequest = { _ in
+          modelRequests += 1
+          return { throw URLError(.notConnectedToInternet) }
+        }
+        return SpeechAnalyzerEngine(
+          locale: Locale(identifier: "ja-JP"), deviceUID: nil,
+          verificationCache: SpeechModelVerificationCache(),
+          audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
+      })
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
     ctx.controller.showPanel()
     defer { ctx.controller.cancel() }
@@ -449,6 +474,9 @@ extension InputPanelControllerTests {
     }
     let errorMessage = try #require(ctx.appState.errorMessage)
     let initialText = ctx.appState.inputText
+
+    #expect(ctx.controller.confirm() == nil)
+    #expect(ctx.appState.errorMessage == String(localized: "No paste target application"))
 
     view.insertText("編", replacementRange: view.selectedRange())
     await coordinator.restartTranscriberTask?.value
