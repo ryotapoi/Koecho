@@ -142,7 +142,7 @@ final class ReplacementService {
       voiceCoordinator.moveVoiceInsertionPoint(to: voiceInsertionPoint, in: result)
 
       appState.setInputText(result)
-      voiceCoordinator.clearEditingError()
+      appState.clearEditingError()
       textView?.replaceText(
         result, selecting: NSRange(location: voiceInsertionPoint, length: 0), applying: .automatic(application.edits))
     }

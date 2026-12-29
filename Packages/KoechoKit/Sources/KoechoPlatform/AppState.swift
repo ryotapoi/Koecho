@@ -5,6 +5,12 @@ import os
 
 @MainActor @Observable
 public final class AppState {
+  private enum PanelError {
+    case editing(String)
+    case confirmation(String)
+    case voice
+  }
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "AppState")
 
   public let settings: Settings
@@ -21,7 +27,18 @@ public final class AppState {
     )
   }
   public var promptScript: Script? { inputPanel.visibleRound?.prompt }
-  public var errorMessage: String?
+  private var panelError: PanelError?
+  public private(set) var voiceErrorMessage: String?
+  public var errorMessage: String? {
+    get {
+      switch panelError {
+      case .editing(let message), .confirmation(let message): message
+      case .voice: voiceErrorMessage
+      case nil: nil
+      }
+    }
+    set { panelError = newValue.map(PanelError.editing) }
+  }
   public var promptText: String = ""
   public var volatilePromptText: String = ""
   public var pendingReplacementPattern: String?
@@ -30,6 +47,29 @@ public final class AppState {
 
   public init(settings: Settings) {
     self.settings = settings
+  }
+
+  public func reportConfirmationError(_ message: String) {
+    panelError = .confirmation(message)
+  }
+
+  public func reportVoiceError(_ message: String) {
+    voiceErrorMessage = message
+    if case .confirmation = panelError { return }
+    panelError = .voice
+  }
+
+  public func clearVoiceError() {
+    voiceErrorMessage = nil
+    if case .voice = panelError { panelError = nil }
+  }
+
+  public func clearEditingError() {
+    switch panelError {
+    case .editing: panelError = nil
+    case .confirmation: panelError = voiceErrorMessage == nil ? nil : .voice
+    case .voice, nil: break
+    }
   }
 
   @discardableResult

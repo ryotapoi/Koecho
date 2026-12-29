@@ -233,7 +233,8 @@ final class InputPanelController {
       ) else { return }
       scriptService.releaseExecution()
       textView?.isEditable = true
-      appState.errorMessage = scriptService.scriptErrorMessage(for: error, script: job.script)
+      appState.reportConfirmationError(
+        scriptService.scriptErrorMessage(for: error, script: job.script))
       if appState.settings.voiceInput.isVoiceInputEnabled {
         lifecycleManager.duckVolumeForVoiceInput()
         voiceCoordinator.prepareForShow()
@@ -264,7 +265,7 @@ final class InputPanelController {
       paster.restoreClipboard()
       let input = editor.restoredScriptInput ?? paste.output
       appState.setInputText(input)
-      appState.errorMessage = errorMessage(for: error)
+      appState.reportConfirmationError(errorMessage(for: error))
       let voiceEnabled = appState.settings.voiceInput.isVoiceInputEnabled
       lifecycleManager.duckVolumeForVoiceInput()
       panel.makeKeyAndOrderFront(nil)
@@ -356,7 +357,7 @@ final class InputPanelController {
     } else if textView?.hasMarkedText() == true {
       appState.discardScriptUndo()
     }
-    voiceCoordinator.clearEditingError()
+    appState.clearEditingError()
     replacementService.handleInput()
     voiceCoordinator.handleTextChanged()
   }

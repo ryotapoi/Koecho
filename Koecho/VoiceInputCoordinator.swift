@@ -25,7 +25,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private var stopTask: Task<Void, Never>?
   private var pendingSpeechDestination: SpeechDestination?
   private var speechDeferredByComposition: [String] = []
-  private var voiceErrorMessage: String?
   private var sessionID: UUID {
     (engine as? any TranscriberRestartable)?.recognitionSessionID ?? engineSessionID
   }
@@ -154,7 +153,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func disableEngine() async {
     guard appState.inputPanel.isEditing else { return }
     appState.voiceInputNotice = nil
-    clearVoiceError()
+    appState.clearVoiceError()
     if let stopTask {
       await stopTask.value
     } else {
@@ -199,7 +198,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func resetState() {
     appState.voiceInputNotice = nil
-    clearVoiceError()
+    appState.clearVoiceError()
     recognition = VoiceSessionState()
     stopTask = nil
     restartTranscriberTask?.cancel()
@@ -243,17 +242,13 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     }
   }
 
-  func clearEditingError() {
-    if appState.errorMessage != voiceErrorMessage { appState.errorMessage = nil }
-  }
-
   func handleTextChanged() {
     restartTranscriberIfNeeded()
   }
 
   func handleReplacementEdit() {
-    clearEditingError()
-    if voiceErrorMessage != nil { restartTranscriberIfNeeded() }
+    appState.clearEditingError()
+    if appState.voiceErrorMessage != nil { restartTranscriberIfNeeded() }
   }
 
   func recordLocalFinalization() {
@@ -362,9 +357,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
     guard appState.isInputPanelVisible else { return }
     recognition.transition(.abandonRestart)
-    let message = displayMessage(for: error)
-    voiceErrorMessage = message
-    appState.errorMessage = message
+    appState.reportVoiceError(displayMessage(for: error))
   }
 
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?) {
@@ -421,7 +414,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   private func regenerateEngine() {
-    clearVoiceError()
+    appState.clearVoiceError()
     recognition = VoiceSessionState()
     discardPendingSpeech()
     engine.delegate = nil
@@ -458,15 +451,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       let finished = self.recognition.transition(
         .finishRestart(
           id, session: restartableEngine.recognitionSessionID, succeeded: succeeded))
-      if finished, succeeded { self.clearVoiceError() }
+      if finished, succeeded { self.appState.clearVoiceError() }
     }
-  }
-
-  private func clearVoiceError() {
-    if appState.errorMessage == voiceErrorMessage {
-      appState.errorMessage = nil
-    }
-    voiceErrorMessage = nil
   }
 
   private func insertFinalizedText(_ text: String, at insertionPoint: Int) {

@@ -2127,3 +2127,44 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.scriptUndoText == nil)
   }
 }
+
+extension InputPanelControllerTests {
+  @Test(arguments: [false, true], [false, true])
+  func confirmationFailureTakesPriorityOverVoiceError(autoRun: Bool, recovers: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let failure = Script(name: "Failing script", scriptPath: "exit 7")
+    ctx.appState.settings.script.scripts = [failure]
+    ctx.appState.settings.script.autoRunScriptId = autoRun ? failure.id : nil
+    ctx.paster.errorToThrow = ClipboardPasterError.targetAppTerminated
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("draft", replacementRange: view.selectedRange())
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+
+    engine.startError = .microphoneAccessDenied
+    engine.restartPreparationError = recovers ? nil : .microphoneAccessDenied
+    await (try #require(ctx.controller.confirm())).value
+    await Task.yield()
+    #expect(engine.state == .error(.microphoneAccessDenied))
+    let message = try #require(ctx.appState.errorMessage)
+    if autoRun {
+      #expect(message.contains(failure.name))
+    } else {
+      #expect(message == String(localized: "Paste target application has been terminated."))
+    }
+
+    if recovers {
+      view.setSelectedRange(NSRange(location: 0, length: 0))
+      await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+      #expect(engine.state == .listening)
+      #expect(ctx.appState.errorMessage == message)
+    }
+    view.insertText(" edited", replacementRange: view.selectedRange())
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    let voiceError = String(
+      localized: "Microphone access denied. Open System Settings > Privacy & Security > Microphone."
+    )
+    #expect(ctx.appState.errorMessage == (recovers ? nil : voiceError))
+  }
+}
