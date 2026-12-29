@@ -45,7 +45,8 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | ローカル確定から再開まで途中結果を表示しない | 取り込んだ言葉が再び未確定表示され、入力位置に紛れ込む | `PreviewSuppressed`、`WaitFollowsEvents` |
 | ローカル確定の時点で動いていた認識器から届く途中結果・確定結果は、本文・表示・待ちのどれにも反映しない。ローカル確定の時点で進行中の再生成は取りやめ、その完了は使わない。新しい認識器は、ローカル確定の後に始めた再生成で動く | 取り込んだ言葉が確定結果としてもう一度入る、または取り込んだ認識器が動き続けて音声が入らなくなる | `StaleSpeechHidden`、`ResumeNeedsNewSession`、`BodyFollowsEdits`、`WaitFollowsEvents` |
 | 同じ回で、ローカル確定の後に始まった再生成の成功、または新しい認識器から本文向けの確定通知が先に届いたことで表示を再開する。空の確定通知も待ちを解く。失敗・未応答・前の回の完了では待ち続ける | 再生成が成功しても途中の文字が見えない、または再開条件を満たす前に表示される | `WaitFollowsEvents`、`PreviewResumes` |
-| 音声入力の再設定または開始に失敗したら資源を解放し、編集操作まで待つ。次のキー入力か実際のカーソル移動で再試行し、原因が続けばエラーを再表示する。Voice がオフの間は開始せず、オンに戻したときは本文と挿入位置を保持して新しいセッションを開始する | 操作なしでマイクを開いたり、本文を残したまま音声入力へ戻れなくなったりする | `RecoveryFollowsEvents`、`BodyFollowsEdits` |
+| 音声入力の再設定に失敗したら資源を解放し、次のキー入力か実際のカーソル移動で再試行する。原因が続けばエラーを再表示する。Voice がオフの間は開始せず、オンに戻したときは本文と挿入位置を保持して新しいセッションを開始する | 操作なしでマイクを開いたり、本文を残したまま音声入力へ戻れなくなったりする | `RecoveryFollowsEvents`、`BodyFollowsEdits` |
+| 音声モデルの取得失敗は、開始時も編集中の再試行時も理由を表示し続け、本文の編集やカーソル移動では再試行しない。パネルを開き直すか Voice をオフからオンにすると取得を試す。ほかの音声入力の開始失敗や認識の終了後は、次の編集かカーソル移動で再試行する | オフラインで入力するたびに取得と失敗を繰り返す、またはほかの失敗の後で音声入力が止まったままになる | アプリのテスト |
 
 編集中の操作を変更したら、対応表の `VoiceLocalFinalization` から編集・カーソル通知と本文・未確定表示への書き込みをたどる。再生成は要求・エンジンの待機点・応答の処理を順に確認する。
 
@@ -77,6 +78,12 @@ scripts/verify.py app-tests --run formal-voice-restart --only 'KoechoTests/Voice
 
 ```sh
 scripts/verify.py app-tests --run formal-voice-recovery --only 'KoechoTests/InputPanelControllerTests/editingRecoversFromRestartPreparationFailure(action:)'
+```
+
+形式モデルの失敗は、起動済みの認識器を編集中に再設定できなかった場合を表す。起動時や編集からの再試行時に行う音声モデルの取得は、アプリのテストで確認する。
+
+```sh
+scripts/verify.py app-tests --run voice-model-download-recovery --only 'KoechoTests/InputPanelControllerTests/modelDownloadFailureWaitsForFreshStart(failsDuringEdit:reopenPanel:)'
 ```
 
 書き直し前に、検査の前提と限界の範囲で下記の不一致を除いて3モデルの動作が製品コードと一致することを確認した commit は `95085b536dbddaa7fb9d96c2d1007bf6a46fcd27`。この照合で差分を調べた起点はパネル・クリップボードで `b7b4b673a3dba36d653752bb01ffc64907fab227`、本文編集中の音声で `01eb0ad4ef35949b1294436490b44144d4e614b4`。仕様変更・独立点検・確認済み commit の更新は `formal-verification` の `references/maintain.md` に従う。

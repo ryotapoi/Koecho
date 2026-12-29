@@ -541,6 +541,8 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     case .restartPreparationFailed:
       owner = recognitionOwner.begin()
       state = .listening
+    case .error(.modelDownloadFailed):
+      return false
     case .error:
       start(activatingRestart: true)
       guard let retryOwner = recognitionOwner.current else { return false }

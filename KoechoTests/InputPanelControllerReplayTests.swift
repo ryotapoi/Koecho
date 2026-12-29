@@ -1,11 +1,10 @@
 import AppKit
 import Foundation
 import KoechoCore
-import KoechoPlatform
 import Testing
 
 @testable import Koecho
-
+@testable import KoechoPlatform
 
 private enum VoiceRecoveryAction: CaseIterable, Sendable {
   case key, cursor, voiceToggle
@@ -407,6 +406,81 @@ extension InputPanelControllerTests {
     engine.delegate?.voiceInput(didFinalize: "声")
     #expect(ctx.appState.inputText == "声" + initialText + "編集")
     engine.onRestart = nil
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func modelDownloadFailureWaitsForFreshStart(
+    failsDuringEdit: Bool, reopenPanel: Bool
+  ) async throws {
+    var allowsMicrophone = !failsDuringEdit
+    var modelRequests = 0
+    let ctx = makeController(makeEngine: {
+      var dependencies = SpeechAnalyzerEngine.Dependencies()
+      dependencies.permissionAction = { allowsMicrophone ? .proceed : .deny }
+      dependencies.installationRequest = { _ in
+        modelRequests += 1
+        return { throw URLError(.notConnectedToInternet) }
+      }
+      return SpeechAnalyzerEngine(
+        locale: Locale(identifier: "ja-JP"), deviceUID: nil,
+        verificationCache: SpeechModelVerificationCache(),
+        audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
+    })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    defer { ctx.controller.cancel() }
+    let coordinator = try #require(ctx.controller.voiceCoordinator)
+    let engine = try #require(coordinator.engine as? SpeechAnalyzerEngine)
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    await (try #require(engine.startTask)).value
+
+    if failsDuringEdit {
+      #expect(engine.state == .error(.microphoneAccessDenied))
+      #expect(modelRequests == 0)
+      allowsMicrophone = true
+      view.insertText("前", replacementRange: view.selectedRange())
+      await coordinator.restartTranscriberTask?.value
+    }
+    try #require(modelRequests == 1)
+    guard case .error(.modelDownloadFailed) = engine.state else {
+      Issue.record("Expected a speech model download error")
+      return
+    }
+    let errorMessage = try #require(ctx.appState.errorMessage)
+    let initialText = ctx.appState.inputText
+
+    view.insertText("編", replacementRange: view.selectedRange())
+    await coordinator.restartTranscriberTask?.value
+    #expect(ctx.appState.inputText == initialText + "編")
+    #expect(modelRequests == 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+
+    view.setSelectedRange(NSRange(location: 0, length: 0))
+    await coordinator.restartTranscriberTask?.value
+    #expect(modelRequests == 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+
+    view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+    await coordinator.restartTranscriberTask?.value
+    view.deleteBackward(nil)
+    await coordinator.restartTranscriberTask?.value
+    #expect(ctx.appState.inputText == initialText)
+    #expect(modelRequests == 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+
+    let requestsBeforeFreshStart = modelRequests
+    if reopenPanel {
+      ctx.controller.cancel()
+      ctx.controller.showPanel()
+    } else {
+      await ctx.controller.toggleVoiceInput()
+      #expect(modelRequests == requestsBeforeFreshStart)
+      await ctx.controller.toggleVoiceInput()
+    }
+    let freshEngine = try #require(coordinator.engine as? SpeechAnalyzerEngine)
+    await (try #require(freshEngine.startTask)).value
+    #expect(modelRequests == requestsBeforeFreshStart + 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
   }
 
   @Test func recoveringCaretMoveUsesEditorSelectionAfterFinalSpeech() async throws {
