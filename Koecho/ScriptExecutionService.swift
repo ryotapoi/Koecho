@@ -25,7 +25,7 @@ final class ScriptExecutionService {
   func execute(_ script: Script) async {
     guard appState.inputPanel.acceptsManual(script) else { return }
     if appState.advanceInputPanel(.showPrompt(script)) != nil {
-      appState.errorMessage = nil
+      appState.clearEditingError()
       return
     }
 

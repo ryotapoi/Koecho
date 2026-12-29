@@ -17,6 +17,7 @@ struct InputPanelContent: View {
   var onCancelPrompt: () -> Void
   var onUndoScript: () -> Void = {}
   var onPromptFocused: () -> Void = {}
+  var onPromptTextChanged: () -> Void = {}
   var onAddReplacementRule: (ReplacementRule) -> Void = { _ in }
   var onTextChanged: (String) -> Void = { _ in }
   var onRefreshReplacementCandidates: () -> Void = {}
@@ -156,6 +157,7 @@ struct InputPanelContent: View {
           Task { await onExecuteScript(promptScript) }
         },
         onCancelPrompt: onCancelPrompt,
+        onPromptTextChanged: onPromptTextChanged,
         isFocused: $isPromptFocused
       )
     }

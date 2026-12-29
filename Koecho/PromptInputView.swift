@@ -10,14 +10,17 @@ struct PromptInputView: View {
   let panelActions: InputPanelState.AvailableActions
   var onExecuteScript: () -> Void
   var onCancelPrompt: () -> Void
+  var onPromptTextChanged: () -> Void = {}
   var isFocused: FocusState<Bool>.Binding
 
   private var displayedPromptText: Binding<String> {
     Binding(
       get: { promptText + volatilePromptText },
-      set: {
-        promptText = $0
+      set: { text in
+        let changed = !text.utf16.elementsEqual((promptText + volatilePromptText).utf16)
+        promptText = text
         volatilePromptText = ""
+        if changed { onPromptTextChanged() }
       }
     )
   }

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KoechoCore
+import KoechoTestSupport
 import Testing
 
 @testable import Koecho
@@ -486,6 +487,24 @@ extension InputPanelControllerTests {
     #expect(modelRequests == 1)
     #expect(ctx.appState.errorMessage == errorMessage)
 
+    let promptShortcut = try #require(ShortcutKey(modifiers: [.control], character: "p"))
+    let prompt = Script(
+      name: "Prompt", scriptPath: "cat", shortcutKey: promptShortcut, requiresPrompt: true)
+    ctx.appState.settings.script.scripts.append(prompt)
+    try #require(ctx.controller.panel.onShortcutKey?(promptShortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    let promptEditor = try await promptFieldEditor(in: ctx.controller.panel)
+    #expect(ctx.appState.errorMessage == errorMessage)
+
+    promptEditor.insertText("typed", replacementRange: promptEditor.selectedRange())
+    let typed = try await waitForCondition(timeout: .seconds(2)) { ctx.appState.promptText == "typed" }
+    try #require(typed)
+    await coordinator.restartTranscriberTask?.value
+    #expect(modelRequests == 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+    #expect(ctx.appState.inputText == initialText)
+    ctx.controller.cancelPrompt()
+
     let requestsBeforeFreshStart = modelRequests
     if reopenPanel {
       ctx.controller.cancel()
@@ -595,5 +614,52 @@ extension InputPanelControllerTests {
     freshEngine.delegate?.voiceInput(didFinalize: "new|")
     #expect(ctx.appState.inputText == "before|new|draftafter")
     #expect(ctx.appState.errorMessage == unrelatedError)
+  }
+}
+
+extension InputPanelControllerTests {
+  @Test(arguments: [true, false])
+  func promptEditRetriesStoppedVoiceInput(recovers: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    engine.startError = .microphoneAccessDenied
+    engine.restartPreparationError = recovers ? nil : .microphoneAccessDenied
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "p"))
+    let prompt = Script(
+      name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    ctx.appState.settings.script.scripts = [prompt]
+    ctx.controller.showPanel()
+    await Task.yield()
+    let errorMessage = try #require(ctx.appState.errorMessage)
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    let fieldEditor = try await promptFieldEditor(in: ctx.controller.panel)
+    #expect(ctx.appState.errorMessage == errorMessage)
+    #expect(engine.restartTranscriberCallCount == 0)
+
+    engine.onRestart = { #expect(ctx.appState.errorMessage == errorMessage) }
+    defer { engine.onRestart = nil }
+    fieldEditor.insertText("typed", replacementRange: fieldEditor.selectedRange())
+    let typed = try await waitForCondition(timeout: .seconds(2)) { ctx.appState.promptText == "typed" }
+    try #require(typed)
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == 1)
+    #expect(ctx.appState.errorMessage == (recovers ? nil : errorMessage))
+    if recovers {
+      #expect(engine.state == .listening)
+      engine.delegate?.voiceInput(didFinalize: " spoken")
+      #expect(ctx.appState.promptText == "typed spoken")
+    }
+    #expect(ctx.appState.inputText.isEmpty)
+  }
+
+  private func promptFieldEditor(in panel: InputPanel) async throws -> NSTextView {
+    let focused = try await waitForCondition(timeout: .seconds(2)) {
+      panel.contentView?.layoutSubtreeIfNeeded()
+      return (panel.firstResponder as? NSTextView)?.isFieldEditor == true
+    }
+    try #require(focused)
+    return try #require(panel.firstResponder as? NSTextView)
   }
 }
