@@ -247,7 +247,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     restartTranscriberIfNeeded()
   }
 
-  func handleReplacementEdit() {
+  func recoverVoiceAfterEdit() {
     appState.clearEditingError()
     if appState.voiceErrorMessage != nil { restartTranscriberIfNeeded() }
   }

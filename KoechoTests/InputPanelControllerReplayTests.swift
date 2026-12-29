@@ -468,6 +468,24 @@ extension InputPanelControllerTests {
     #expect(modelRequests == 1)
     #expect(ctx.appState.errorMessage == errorMessage)
 
+    let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "q"))
+    let quote = try #require(BuiltinScript(feature: .blockQuote))
+    ctx.appState.settings.script.scripts = [
+      Script(id: UUID(), builtin: quote, shortcutKey: shortcut)
+    ]
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    await coordinator.restartTranscriberTask?.value
+    #expect(ctx.appState.inputText == "> " + initialText)
+    #expect(modelRequests == 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+
+    ctx.controller.undoLastScript()
+    await coordinator.restartTranscriberTask?.value
+    #expect(ctx.appState.inputText == initialText)
+    #expect(modelRequests == 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+
     let requestsBeforeFreshStart = modelRequests
     if reopenPanel {
       ctx.controller.cancel()

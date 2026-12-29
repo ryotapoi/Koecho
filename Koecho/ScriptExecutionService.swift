@@ -85,6 +85,7 @@ final class ScriptExecutionService {
     textView?.clearReplacementPreviews()
     textView?.replaceText(originalText)
     voiceCoordinator.moveVoiceInsertionPoint(toEndOf: originalText)
+    voiceCoordinator.recoverVoiceAfterEdit()
   }
 
   func cycleAutoRunScript() {
@@ -144,7 +145,6 @@ final class ScriptExecutionService {
       builtin: builtin
     )
 
-    appState.errorMessage = nil
     textView?.replaceText(result.text, selecting: result.selection)
     appState.setInputText(result.text)
     voiceCoordinator.moveVoiceInsertionPoint(
@@ -152,6 +152,7 @@ final class ScriptExecutionService {
       in: result.text
     )
     appState.offerScriptUndo(restoring: textIncludingFinalizedVoice)
+    voiceCoordinator.recoverVoiceAfterEdit()
   }
 
   private func makeScriptContext(prompt: String) -> ScriptRunnerContext {

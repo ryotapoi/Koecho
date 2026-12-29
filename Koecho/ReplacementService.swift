@@ -128,7 +128,7 @@ final class ReplacementService {
       application.text,
       selecting: UTF16Range(location: start, length: end - start).nsRange,
       applying: .manual(matches))
-    voiceCoordinator.handleReplacementEdit()
+    voiceCoordinator.recoverVoiceAfterEdit()
   }
 
   private func applyNow(rules: [ReplacementRule]) {

@@ -1026,3 +1026,46 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.settings.voiceInput.isVoiceInputEnabled)
   }
 }
+
+extension InputPanelControllerTests {
+  @Test(arguments: [true, false])
+  func builtinEditAndUndoRetryStoppedVoiceInput(recoverOnUndo: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "q"))
+    let quote = try #require(BuiltinScript(feature: .blockQuote))
+    ctx.appState.settings.script.scripts = [
+      Script(id: UUID(), builtin: quote, shortcutKey: shortcut)
+    ]
+    ctx.controller.showPanel()
+    let editor = try #require(findVoiceInputTextView(in: ctx.controller))
+    editor.insertText("draft", replacementRange: editor.selectedRange())
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+
+    engine.emitError(.recognitionEnded)
+    engine.restartPreparationError = .recognitionEnded
+    let errorMessage = try #require(ctx.appState.errorMessage)
+    let beforeEdit = engine.restartTranscriberCallCount
+    engine.onRestart = { #expect(ctx.appState.errorMessage == errorMessage) }
+    defer { engine.onRestart = nil }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    #expect(ctx.appState.inputText == "> draft")
+    #expect(engine.restartTranscriberCallCount == beforeEdit + 1)
+    #expect(ctx.appState.errorMessage == errorMessage)
+
+    engine.restartPreparationError = recoverOnUndo ? nil : .recognitionEnded
+    ctx.controller.undoLastScript()
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    #expect(ctx.appState.inputText == "draft")
+    #expect(engine.restartTranscriberCallCount == beforeEdit + 2)
+    #expect(ctx.appState.errorMessage == (recoverOnUndo ? nil : errorMessage))
+    if recoverOnUndo {
+      #expect(engine.state == .listening)
+      engine.delegate?.voiceInput(didFinalize: " voice")
+      #expect(ctx.appState.inputText == "draft voice")
+    }
+  }
+}
