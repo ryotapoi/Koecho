@@ -2185,6 +2185,48 @@ extension InputPanelControllerTests {
 }
 
 extension InputPanelControllerTests {
+  @Test(arguments: [false, true])
+  func autoScriptFailurePreservesPromptPreview(finalWhileStopping: Bool) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    let failure = Script(name: "Failing script", scriptPath: "exit 7")
+    ctx.appState.settings.script.scripts.append(failure)
+    ctx.appState.settings.script.autoRunScriptId = failure.id
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    let prompt = try #require(ctx.appState.promptScript)
+    let panel = ctx.controller.panel
+    let focused = try await waitForCondition(timeout: .seconds(2)) {
+      panel.contentView?.layoutSubtreeIfNeeded()
+      return (panel.firstResponder as? NSTextView)?.isFieldEditor == true
+    }
+    try #require(focused)
+    let editor = try #require(panel.firstResponder as? NSTextView)
+    editor.insertText("typed", replacementRange: editor.selectedRange())
+    let typed = try await waitForCondition(timeout: .seconds(2)) {
+      ctx.appState.promptText == "typed"
+    }
+    try #require(typed)
+
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    try #require(ctx.appState.volatilePromptText == " draft")
+    if finalWhileStopping {
+      engine.onStop = { [weak engine] in
+        engine?.delegate?.voiceInput(didFinalize: " draft")
+      }
+    }
+
+    await (try #require(ctx.controller.confirm())).value
+    #expect(ctx.appState.promptScript == prompt)
+    #expect(ctx.appState.errorMessage?.contains(failure.name) == true)
+    #expect(engine.state == .listening)
+    #expect(ctx.appState.promptText + ctx.appState.volatilePromptText == "typed draft")
+
+    engine.delegate?.voiceInput(didUpdateVolatile: " next")
+    #expect(ctx.appState.promptText + ctx.appState.volatilePromptText == "typed draft next")
+    engine.delegate?.voiceInput(didFinalize: " next")
+    #expect(ctx.appState.promptText + ctx.appState.volatilePromptText == "typed draft next")
+    #expect(view.string == "before|after")
+  }
+
   @Test(arguments: [true, false])
   func autoScriptFailureKeepsSpeechInOpenPrompt(voiceOn: Bool) async throws {
     let (ctx, engine, view, shortcut) = try await makePromptRestartContext(voiceOn: voiceOn)

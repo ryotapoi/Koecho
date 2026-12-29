@@ -233,6 +233,10 @@ final class InputPanelController {
       ) else { return }
       scriptService.releaseExecution()
       textView?.isEditable = true
+      if appState.promptScript != nil {
+        appState.promptText += appState.volatilePromptText
+        appState.volatilePromptText = ""
+      }
       appState.reportOperationFailure(
         scriptService.scriptErrorMessage(for: error, script: job.script))
       if appState.settings.voiceInput.isVoiceInputEnabled {
