@@ -2129,13 +2129,20 @@ extension InputPanelControllerTests {
 }
 
 extension InputPanelControllerTests {
-  @Test(arguments: [false, true], [false, true])
-  func confirmationFailureTakesPriorityOverVoiceError(autoRun: Bool, recovers: Bool) async throws {
+  enum FailedOperation: CaseIterable {
+    case paste, automaticScript, manualScript
+  }
+
+  @Test(arguments: FailedOperation.allCases, [false, true])
+  func operationFailureTakesPriorityOverVoiceError(
+    operation: FailedOperation, recovers: Bool
+  ) async throws {
     let engine = MockRestartableVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
-    let failure = Script(name: "Failing script", scriptPath: "exit 7")
+    let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "s"))
+    let failure = Script(name: "Failing script", scriptPath: "exit 7", shortcutKey: shortcut)
     ctx.appState.settings.script.scripts = [failure]
-    ctx.appState.settings.script.autoRunScriptId = autoRun ? failure.id : nil
+    ctx.appState.settings.script.autoRunScriptId = operation == .automaticScript ? failure.id : nil
     ctx.paster.errorToThrow = ClipboardPasterError.targetAppTerminated
     ctx.controller.showPanel()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
@@ -2144,18 +2151,26 @@ extension InputPanelControllerTests {
 
     engine.startError = .microphoneAccessDenied
     engine.restartPreparationError = recovers ? nil : .microphoneAccessDenied
-    await (try #require(ctx.controller.confirm())).value
-    await Task.yield()
+    switch operation {
+    case .paste, .automaticScript:
+      await (try #require(ctx.controller.confirm())).value
+      await Task.yield()
+    case .manualScript:
+      try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+      await (try #require(ctx.controller.shortcutScriptTask)).value
+    }
     #expect(engine.state == .error(.microphoneAccessDenied))
     let message = try #require(ctx.appState.errorMessage)
-    if autoRun {
-      #expect(message.contains(failure.name))
-    } else {
+    switch operation {
+    case .paste:
       #expect(message == String(localized: "Paste target application has been terminated."))
+    case .automaticScript, .manualScript:
+      #expect(message.contains(failure.name))
     }
 
     if recovers {
-      view.setSelectedRange(NSRange(location: 0, length: 0))
+      let position = view.selectedRange().location == 0 ? view.string.utf16.count : 0
+      view.setSelectedRange(NSRange(location: position, length: 0))
       await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
       #expect(engine.state == .listening)
       #expect(ctx.appState.errorMessage == message)

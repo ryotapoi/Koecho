@@ -60,7 +60,7 @@ final class ScriptExecutionService {
     case .success:
       appState.offerScriptUndo(restoring: job.input)
     case .failure(let error):
-      appState.errorMessage = scriptErrorMessage(for: error, script: job.script)
+      appState.reportOperationFailure(scriptErrorMessage(for: error, script: job.script))
     }
     clearPromptText()
     voiceCoordinator.resumeAfterScript()

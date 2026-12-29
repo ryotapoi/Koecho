@@ -27,7 +27,7 @@ description: Koecho の入力パネルで、確定・取消・音声停止・ス
 | I 自動スクリプト失敗時は加工前の本文とプロンプト入力欄の開閉状態を保つ。欄が開いていれば入力済みの文字を残し、再開後の音声をその欄に入れる | 元の本文やプロンプトが失われたり、話した指示が本文に入ったりする | `AutoFailureSafe`、アプリのテスト `autoScriptFailureKeepsSpeechInOpenPrompt` |
 | J 自動復元の直前に、貼り付け用の `clearContents()` が返した更新番号と現在の番号を比較し、一致しない場合は復元しない。 | 番号の記録後に利用者がコピーしたデータを、比較で変更を検出したにもかかわらず失う | `RestoreSkipsChangedClipboard` |
 | 貼り付け待ちの開く操作は1件にまとめ、成功後に開く。失敗時は前の回に戻る | 新しい入力が消えたり、連打で開く操作が重なったり、開く要求が失われたりする | `NoOpenDuringPaste`、`SinglePendingOpen`、`DeferredOpenRecorded`、`PendingOpenCompletes`、`RetryRestoresBeforeScript` |
-| 貼り付けや自動スクリプトからの復帰時は、その失敗理由を音声エラーより優先する。失敗理由が消えた時点で音声がまだエラーなら音声の理由を表示する | 確定できなかった理由や、音声が止まっている理由が分からなくなる | アプリのテスト `confirmationFailureTakesPriorityOverVoiceError` |
+| 貼り付けやスクリプト（手動・自動）が失敗して編集へ戻るときは、その失敗理由を音声エラーより優先する。失敗理由が消えた時点で音声がまだエラーなら音声の理由を表示する | 貼り付けやスクリプトが失敗した理由や、音声が止まっている理由が分からなくなる | アプリのテスト `operationFailureTakesPriorityOverVoiceError` |
 | モデルの状態が定めた型と上限に収まる | 意図していない状態を探索結果に含める | `TypeOK` |
 
 ### クリップボードで受け入れる競合

@@ -7,7 +7,7 @@ import os
 public final class AppState {
   private enum PanelError {
     case editing(String)
-    case confirmation(String)
+    case operationFailure(String)
     case voice
   }
 
@@ -32,7 +32,7 @@ public final class AppState {
   public var errorMessage: String? {
     get {
       switch panelError {
-      case .editing(let message), .confirmation(let message): message
+      case .editing(let message), .operationFailure(let message): message
       case .voice: voiceErrorMessage
       case nil: nil
       }
@@ -49,13 +49,13 @@ public final class AppState {
     self.settings = settings
   }
 
-  public func reportConfirmationError(_ message: String) {
-    panelError = .confirmation(message)
+  public func reportOperationFailure(_ message: String) {
+    panelError = .operationFailure(message)
   }
 
   public func reportVoiceError(_ message: String) {
     voiceErrorMessage = message
-    if case .confirmation = panelError { return }
+    if case .operationFailure = panelError { return }
     panelError = .voice
   }
 
@@ -67,7 +67,7 @@ public final class AppState {
   public func clearEditingError() {
     switch panelError {
     case .editing: panelError = nil
-    case .confirmation: panelError = voiceErrorMessage == nil ? nil : .voice
+    case .operationFailure: panelError = voiceErrorMessage == nil ? nil : .voice
     case .voice, nil: break
     }
   }
