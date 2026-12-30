@@ -393,6 +393,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     let consumeResults = dependencies.consumeResults
     resultTask = Task { @MainActor [weak self] in
       var resultProgress = SpeechResultProgress()
+      var resultStreamWasCancelled = false
       let failure: VoiceInputEngineError
       do {
         try await consumeResults(transcriber) { [weak self] result in
@@ -415,6 +416,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
         }
         failure = .recognitionEnded
       } catch is CancellationError {
+        resultStreamWasCancelled = true
         failure = .recognitionEnded
       } catch {
         failure = .recognitionError(description: error.localizedDescription)
@@ -423,6 +425,9 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
         self.state == .listening
       else { return }
       self.resultOwner.applyIfCurrent(resultToken) {
+        if resultStreamWasCancelled {
+          self.logger.notice("Speech recognition result stream cancelled while listening")
+        }
         self.reportError(failure)
       }
     }

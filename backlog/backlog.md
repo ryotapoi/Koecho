@@ -59,7 +59,7 @@
 
   マイク準備の失敗がどちらの経路でも `capture failed` になり、ほかの開始の失敗は `startup failed` のままなら完了とする。
 
-- [ ] OS の側が認識を取り消したことを、ログで見分けられるようにする
+- [x] OS の側が認識を取り消したことを、ログで見分けられるようにする
 
   OS の側が認識を取り消すと、ログには普通の終了と同じものしか残らない。OS が実際にこの終わり方をするかを、後から確かめられない。[認識結果を受け取る処理](../Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift)の `startResultTask`
 
