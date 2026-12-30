@@ -4,6 +4,17 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.9 — 2026-12-31
+
+### Bug Fixes
+
+- If macOS cancels speech recognition while Koecho is listening, Koecho now shows "Speech recognition stopped. Edit the text to try again." Previously it showed a technical error message.
+- If you confirm while speaking into a script's prompt field and an auto-run script then fails, the field now keeps the final recognition result received while voice input was stopping. Previously that result was lost and the earlier, unfinished text stayed in the field.
+
+### Internal
+
+- Logs now record how voice input restarts after an error, and whether macOS cancelled speech recognition.
+
 ## 2.2.8 — 2026-12-29
 
 ### Bug Fixes
