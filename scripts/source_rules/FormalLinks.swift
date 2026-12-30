@@ -2,8 +2,10 @@ import Foundation
 import SwiftParser
 import SwiftSyntax
 
-private let formalModels = ["InputPanel", "Pasteboard", "VoiceLocalFinalization"]
+private let formalModels = ["VoiceInput"]
 private let eventOwners = ["InputPanelState", "VoiceSessionState"]
+private let fullyLinkedEventOwners = ["VoiceSessionState"]
+private let stepGroups: Set<String> = ["PanelStep", "RecognizerStep"]
 
 private final class FormalDeclarations: SyntaxAnyVisitor {
   private(set) var names: Set<String> = []
@@ -74,9 +76,20 @@ func formalNextActions(_ source: String, model: String) throws -> Set<String> {
   let withoutComments = source.replacing(
     #/"(?:\\.|[^"\\])*"|\\\*[^\n]*|\(\*(?:[^*]|\*(?!\)))*\*\)/#,
     with: { $0.output.hasPrefix("\"") ? String($0.output) : "" })
-  let next = withoutComments.firstMatch(of: #/(?m)^Next[ \t]*==/#)
-  guard let next else { throw FormalLinkInputError("\(model).tla: missing Next definition") }
-  let rest = withoutComments[next.range.upperBound...]
+  let groups = try alternatives(of: "Next", in: withoutComments, model: model)
+  guard groups == stepGroups else {
+    throw FormalLinkInputError("\(model).tla: expected Next to be \(stepGroups.sorted().joined(separator: #" \/ "#))")
+  }
+  return try groups.reduce(into: []) { actions, group in
+    actions.formUnion(try alternatives(of: group, in: withoutComments, model: model))
+  }
+}
+
+private func alternatives(of definition: String, in source: String, model: String) throws -> Set<String> {
+  guard let start = source.firstMatch(of: try Regex("(?m)^\(definition)[ \\t]*==")) else {
+    throw FormalLinkInputError("\(model).tla: missing \(definition) definition")
+  }
+  let rest = source[start.range.upperBound...]
   let end = rest.firstMatch(of: #/(?m)^[A-Za-z_]\w*(?:\([^\n]*\))?[ \t]*==|^====+/#)
   let body = rest[..<(end?.range.lowerBound ?? rest.endIndex)]
   let tokens = body.matches(of: #/"(?:\\.|[^"\\])*"|\\/|\\[EA]\b|<<|>>|[A-Za-z_]\w*|\S/#)
@@ -95,26 +108,26 @@ func formalNextActions(_ source: String, model: String) throws -> Set<String> {
         closers.append(closer)
       } else if brackets.values.contains(token) {
         guard closers.popLast() == token else {
-          throw FormalLinkInputError("\(model).tla: unbalanced brackets in Next")
+          throw FormalLinkInputError("\(model).tla: unbalanced brackets in \(definition)")
         }
       }
     }
   }
   guard closers.isEmpty, !alternative.isEmpty else {
-    throw FormalLinkInputError("\(model).tla: incomplete Next definition")
+    throw FormalLinkInputError("\(model).tla: incomplete \(definition) definition")
   }
   alternatives.append(alternative)
   return try Set(alternatives.map { branch in
     var expression = branch[...]
     while let first = expression.first, [#"\E"#, #"\A"#].contains(first) {
       guard let colon = expression.firstIndex(of: ":") else {
-        throw FormalLinkInputError("\(model).tla: missing quantifier body in Next")
+        throw FormalLinkInputError("\(model).tla: missing quantifier body in \(definition)")
       }
       expression = expression.suffix(from: expression.index(after: colon))
     }
     guard let name = expression.first, name.wholeMatch(of: #/[A-Za-z_]\w*/#) != nil,
       expression.count == 1 || Array(expression.dropFirst()) == ["("]
-    else { throw FormalLinkInputError("\(model).tla: expected an action in Next: \(branch.joined(separator: " "))") }
+    else { throw FormalLinkInputError("\(model).tla: expected an action in \(definition): \(branch.joined(separator: " "))") }
     return name
   })
 }
@@ -169,7 +182,10 @@ func formalLinkProblems(
       problems.append("links.tsv: missing Swift transition \(owner).transition")
     }
   }
-  problems += declarations.events.subtracting(linkedEvents).sorted().map { "links.tsv: missing event \($0)" }
+  let requiredEvents = declarations.events.filter { event in
+    fullyLinkedEventOwners.contains { event.hasPrefix("\($0).") }
+  }
+  problems += requiredEvents.subtracting(linkedEvents).sorted().map { "links.tsv: missing event \($0)" }
   problems += linkedEvents.subtracting(declarations.events).sorted().map { "links.tsv: unknown event \($0)" }
   return problems
 }

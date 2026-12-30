@@ -1654,11 +1654,45 @@ extension InputPanelControllerTests {
     }
   }
 
+  @Test func stalePasteFailurePreservesTheCurrentEditorAndTarget() async throws {
+    let ctx = makeController()
+    let paster = ctx.paster
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("previous draft")
+    paster.suspendsPaste = true
+    paster.errorToThrow = ClipboardPasterError.targetAppTerminated
+    let previousConfirmation = try #require(ctx.controller.confirm())
+    await paster.waitForPasteStart()
+    defer { paster.finishPaste() }
+
+    guard case .pasting(let previous) = ctx.appState.inputPanel else {
+      Issue.record("Expected the previous paste to be suspended")
+      return
+    }
+    try #require(ctx.appState.advanceInputPanel(.finishPaste(previous.id, succeeded: true)) != nil)
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    ctx.controller.showPanel()
+    let currentRound = try #require(ctx.appState.inputPanel.visibleRound?.id)
+    ctx.appState.setInputText("current draft")
+
+    paster.finishPaste()
+    await previousConfirmation.value
+
+    #expect(ctx.appState.inputPanel.visibleRound?.id == currentRound)
+    #expect(ctx.appState.inputText == "current draft")
+    #expect(ctx.appState.errorMessage == nil)
+    #expect(ctx.foreground.monitor.displayedPasteTarget === ctx.foreground.applicationB)
+    #expect(paster.restoreClipboardCallCount == 0)
+    #expect(ctx.historyStore.entries.isEmpty)
+  }
+
   @Test(arguments: [
-    ClipboardPasterError.accessibilityNotTrusted, .failedToCreateCGEvent, .targetAppTerminated,
-    .targetAppNotFrontmost, .failedToWriteClipboard,
-  ])
-  func pasteFailureRestoresScriptInputAndAllowsRetry(error: ClipboardPasterError) async throws {
+    ClipboardPasterError.accessibilityNotTrusted, ClipboardPasterError.failedToCreateCGEvent,
+    ClipboardPasterError.targetAppTerminated, ClipboardPasterError.targetAppNotFrontmost,
+    ClipboardPasterError.failedToWriteClipboard, URLError(.timedOut),
+  ] as [any Error])
+  func pasteFailureRestoresScriptInputAndAllowsRetry(error: any Error) async throws {
     let inputs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: inputs) }
     let script = Script(name: "Prefix", scriptPath: """
@@ -1713,16 +1747,18 @@ extension InputPanelControllerTests {
     #expect(reader.readPIDs == [firstPID])
 
     let errorMessage = switch error {
-    case .accessibilityNotTrusted:
+    case ClipboardPasterError.accessibilityNotTrusted:
       InputPanelController.pastePermissionMessage(for: ProcessInfo.processInfo.operatingSystemVersion)
-    case .failedToCreateCGEvent:
+    case ClipboardPasterError.failedToCreateCGEvent:
       String(localized: "Failed to simulate paste keystroke.")
-    case .targetAppTerminated:
+    case ClipboardPasterError.targetAppTerminated:
       String(localized: "Paste target application has been terminated.")
-    case .targetAppNotFrontmost:
+    case ClipboardPasterError.targetAppNotFrontmost:
       String(localized: "Could not confirm that the paste target application is in front.")
-    case .failedToWriteClipboard:
+    case ClipboardPasterError.failedToWriteClipboard:
       String(localized: "Could not write the text to the clipboard.")
+    default:
+      String(describing: error)
     }
     #expect(ctx.appState.errorMessage == errorMessage)
 
@@ -1734,7 +1770,7 @@ extension InputPanelControllerTests {
     #expect(try String(contentsOf: inputs, encoding: .utf8) == "draft!\n")
     #expect(paster.pastedApplications.map(\.processIdentifier) == [firstPID])
 
-    let changesScript = error == .targetAppTerminated
+    let changesScript = (error as? ClipboardPasterError) == .targetAppTerminated
     if changesScript {
       ctx.appState.settings.script.autoRunScriptId = otherScript.id
     }

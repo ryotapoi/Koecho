@@ -131,3 +131,389 @@ struct InputPanelStateTests {
       restoredInput(advance(state, .discardRestoredInput(ifChangedTo: canonicallyEqual))) == nil)
   }
 }
+
+extension InputPanelStateTests {
+  private struct EditorSnapshot: Equatable {
+    var round: UUID
+    var prompt: Script?
+    var restoredInput: String?
+  }
+
+  private struct ManualSnapshot: Equatable {
+    var id: UUID
+    var editor: EditorSnapshot
+    var script: Script
+    var input: String
+    var context: [String]
+  }
+
+  private final class TestPasteTarget: NSRunningApplication, @unchecked Sendable {
+    override var processIdentifier: pid_t { 100_001 }
+  }
+
+  private struct ConfirmationSnapshot: Equatable {
+    var id: UUID
+    var editor: EditorSnapshot
+    var target: ObjectIdentifier
+    var script: Script?
+    var speechTarget: InputPanelState.SpeechTarget
+  }
+
+  private struct AutoSnapshot: Equatable {
+    var id: UUID
+    var round: UUID
+    var prompt: Script?
+    var target: ObjectIdentifier
+    var script: Script
+    var input: String
+  }
+
+  private struct PasteSnapshot: Equatable {
+    var id: UUID
+    var round: UUID
+    var target: ObjectIdentifier
+    var inputBeforeScript: String?
+    var output: String
+    var openRequested = false
+  }
+
+  private enum PanelSnapshot: Equatable {
+    case closed
+    case deferredOpen
+    case editing(EditorSnapshot)
+    case manualStopping(ManualSnapshot)
+    case manual(ManualSnapshot)
+    case stopping(ConfirmationSnapshot)
+    case stopped(ConfirmationSnapshot)
+    case auto(AutoSnapshot)
+    case pasting(PasteSnapshot)
+  }
+
+  private enum Reception: Equatable {
+    case rejected
+    case accepted
+    case advanced(PanelSnapshot)
+  }
+
+  private enum Probe: CaseIterable {
+    case openWithHotkey, hotkeyDuringPaste, openDeferred
+    case edit, markJapanese, deleteSpeech, discardWithoutText, discardSameText, discardChangedText
+    case selectScript, changeRecognition, noTarget, speak, deliverSpeech
+    case showPrompt, showPromptForPlainScript, closePrompt
+    case startPlain, startPrompted, startOtherPrompt, startBuiltin
+    case finishManualStop, staleManualStop, finishManualUnchanged, finishManualChanged, staleManual
+    case confirmPlain, confirmScripted, finishConfirmStop, staleConfirmStop
+    case collect, collectEmpty, staleCollect, finishAuto, failAuto, staleAuto, staleAutoFailure
+    case finishPaste, failPaste, stalePaste, stalePasteFailure, escape
+  }
+
+  private struct Scenario {
+    var state: PanelSnapshot
+    var path: [InputPanelState.Action]
+  }
+
+  private struct ReceptionTable {
+    let round = UUID()
+    let newRound = UUID()
+    let id = UUID()
+    let oldID = UUID()
+    let target = TestPasteTarget()
+    var targetID: ObjectIdentifier { ObjectIdentifier(target) }
+    let plain = Script(name: "Plain", scriptPath: "cat")
+    let prompted = Script(name: "Prompted", scriptPath: "cat", requiresPrompt: true)
+    let otherPrompt = Script(name: "Other prompt", scriptPath: "cat", requiresPrompt: true)
+    let builtin = Script.defaultBuiltins[0]
+    let input = "user input"
+    let output = "script output"
+    let context = ScriptRunnerContext(selection: "selected", selectionStart: "2", selectionEnd: "10", prompt: "instruction")
+
+    var actions: [InputPanelState.Action] {
+      [
+        .openWithHotkey(newRound), .hotkeyDuringPaste, .openDeferred(newRound),
+        .edit, .markJapanese, .deleteSpeech,
+        .discardRestoredInput(ifChangedTo: nil), .discardRestoredInput(ifChangedTo: input),
+        .discardRestoredInput(ifChangedTo: output), .selectScript, .changeRecognition, .noTarget,
+        .speak, .deliverSpeech, .showPrompt(prompted), .showPrompt(plain), .closePrompt,
+        manualAction(plain), manualAction(prompted), manualAction(otherPrompt), manualAction(builtin),
+        .finishManualStop(id), .finishManualStop(oldID),
+        .finishManual(id, body: input), .finishManual(id, body: output), .finishManual(oldID, body: output),
+        confirmAction(nil, .textEditor), confirmAction(plain, .prompt),
+        .finishConfirmStop(id), .finishConfirmStop(oldID),
+        .collect(id, input), .collect(id, ""), .collect(oldID, input),
+        .finishAuto(id, output: output), .finishAuto(id, output: nil),
+        .finishAuto(oldID, output: output), .finishAuto(oldID, output: nil),
+        .finishPaste(id, succeeded: true), .finishPaste(id, succeeded: false),
+        .finishPaste(oldID, succeeded: true), .finishPaste(oldID, succeeded: false), .escape,
+      ]
+    }
+
+    func manualAction(_ script: Script) -> InputPanelState.Action {
+      .startManual(id: id, script: script, input: input, context: context)
+    }
+
+    func confirmAction(_ script: Script?, _ speechTarget: InputPanelState.SpeechTarget) -> InputPanelState.Action {
+      .confirm(id: id, target: target, script: script, speechTarget: speechTarget)
+    }
+
+    var scenarios: [Scenario] {
+      var rows = [Scenario(state: .closed, path: [])]
+      let open: [InputPanelState.Action] = [.openWithHotkey(round)]
+      let collect: [InputPanelState.Action] = [.finishConfirmStop(id), .collect(id, input)]
+      let restore = open + [confirmAction(plain, .textEditor)] + collect + [.finishAuto(id, output: nil)]
+      let plainPaste = open + [confirmAction(nil, .textEditor)] + collect
+      rows.append(Scenario(
+        state: .deferredOpen, path: plainPaste + [.hotkeyDuringPaste, .finishPaste(id, succeeded: true)]))
+
+      for restoredInput in [nil, input] {
+        for prompt in [nil, prompted] {
+          let editor = EditorSnapshot(round: round, prompt: prompt, restoredInput: restoredInput)
+          let path = (restoredInput == nil ? open : restore) + (prompt.map { [.showPrompt($0)] } ?? [])
+          rows.append(Scenario(state: .editing(editor), path: path))
+
+          let script = prompt ?? plain
+          let manual = ManualSnapshot(
+            id: id, editor: editor, script: script, input: input, context: InputPanelStateTests.contextFields(context))
+          let manualPath = path + [manualAction(script)]
+          rows.append(Scenario(state: .manualStopping(manual), path: manualPath))
+          rows.append(Scenario(state: .manual(manual), path: manualPath + [.finishManualStop(id)]))
+
+          for autoScript in [nil, plain] {
+            let speechTarget: InputPanelState.SpeechTarget = prompt == nil ? .textEditor : .prompt
+            let confirmation = ConfirmationSnapshot(
+              id: id, editor: editor, target: targetID, script: autoScript, speechTarget: speechTarget)
+            let confirmPath = path + [confirmAction(autoScript, speechTarget)]
+            rows.append(Scenario(state: .stopping(confirmation), path: confirmPath))
+            rows.append(Scenario(state: .stopped(confirmation), path: confirmPath + [.finishConfirmStop(id)]))
+          }
+        }
+      }
+
+      for prompt in [nil, prompted] {
+        let promptPath: [InputPanelState.Action] = prompt.map { [.showPrompt($0)] } ?? []
+        rows.append(Scenario(
+          state: .auto(AutoSnapshot(id: id, round: round, prompt: prompt, target: targetID, script: plain, input: input)),
+          path: open + promptPath + [confirmAction(plain, prompt == nil ? .textEditor : .prompt)] + collect))
+      }
+      let scriptedPaste = open + [confirmAction(plain, .textEditor)] + collect + [.finishAuto(id, output: output)]
+      for openRequested in [false, true] {
+        let request: [InputPanelState.Action] = openRequested ? [.hotkeyDuringPaste] : []
+        rows.append(Scenario(
+          state: .pasting(PasteSnapshot(
+            id: id, round: round, target: targetID, inputBeforeScript: nil, output: input, openRequested: openRequested)),
+          path: plainPaste + request))
+        rows.append(Scenario(
+          state: .pasting(PasteSnapshot(
+            id: id, round: round, target: targetID, inputBeforeScript: input, output: output, openRequested: openRequested)),
+          path: scriptedPaste + request))
+      }
+      return rows
+    }
+
+    func probe(_ action: InputPanelState.Action) -> Probe {
+      switch action {
+      case .openWithHotkey: .openWithHotkey
+      case .hotkeyDuringPaste: .hotkeyDuringPaste
+      case .openDeferred: .openDeferred
+      case .edit: .edit
+      case .markJapanese: .markJapanese
+      case .deleteSpeech: .deleteSpeech
+      case .discardRestoredInput(nil): .discardWithoutText
+      case .discardRestoredInput(input): .discardSameText
+      case .discardRestoredInput: .discardChangedText
+      case .selectScript: .selectScript
+      case .changeRecognition: .changeRecognition
+      case .noTarget: .noTarget
+      case .speak: .speak
+      case .deliverSpeech: .deliverSpeech
+      case .showPrompt(prompted): .showPrompt
+      case .showPrompt: .showPromptForPlainScript
+      case .closePrompt: .closePrompt
+      case .startManual(_, plain, _, _): .startPlain
+      case .startManual(_, prompted, _, _): .startPrompted
+      case .startManual(_, builtin, _, _): .startBuiltin
+      case .startManual: .startOtherPrompt
+      case .finishManualStop(id): .finishManualStop
+      case .finishManualStop: .staleManualStop
+      case .finishManual(id, input): .finishManualUnchanged
+      case .finishManual(id, _): .finishManualChanged
+      case .finishManual: .staleManual
+      case .confirm(_, _, nil, _): .confirmPlain
+      case .confirm: .confirmScripted
+      case .finishConfirmStop(id): .finishConfirmStop
+      case .finishConfirmStop: .staleConfirmStop
+      case .collect(id, ""): .collectEmpty
+      case .collect(id, _): .collect
+      case .collect: .staleCollect
+      case .finishAuto(id, nil): .failAuto
+      case .finishAuto(id, _): .finishAuto
+      case .finishAuto(_, nil): .staleAutoFailure
+      case .finishAuto: .staleAuto
+      case .finishPaste(id, true): .finishPaste
+      case .finishPaste(id, false): .failPaste
+      case .finishPaste(_, true): .stalePaste
+      case .finishPaste(_, false): .stalePasteFailure
+      case .escape: .escape
+      }
+    }
+
+    func reception(in state: PanelSnapshot) -> [Probe: Reception] {
+      switch state {
+      case .closed:
+        return [
+          .openWithHotkey: .advanced(.editing(EditorSnapshot(round: newRound))),
+          .selectScript: .accepted, .changeRecognition: .accepted,
+        ]
+      case .deferredOpen:
+        return [
+          .openDeferred: .advanced(.editing(EditorSnapshot(round: newRound))),
+          .selectScript: .accepted, .changeRecognition: .accepted,
+        ]
+      case .editing(let editor):
+        return editingReception(editor)
+      case .manualStopping(let job):
+        return [.finishManualStop: .advanced(.manual(job)), .escape: .advanced(.closed)]
+      case .manual(let job):
+        let cleared = EditorSnapshot(round: job.editor.round)
+        return [
+          .finishManualUnchanged: .advanced(.editing(EditorSnapshot(
+            round: cleared.round, restoredInput: job.editor.restoredInput))),
+          .finishManualChanged: .advanced(.editing(cleared)),
+          .escape: .advanced(.closed),
+        ]
+      case .stopping(let attempt):
+        var accepted: [Probe: Reception] = [
+          .finishConfirmStop: .advanced(.stopped(attempt)),
+          .deliverSpeech: .accepted, .escape: .advanced(.closed),
+        ]
+        if attempt.script == nil { accepted[.speak] = .accepted }
+        return accepted
+      case .stopped(let attempt):
+        let collected: PanelSnapshot
+        if let script = attempt.script {
+          collected = .auto(AutoSnapshot(id: id, round: attempt.editor.round, prompt: attempt.editor.prompt,
+            target: attempt.target, script: script, input: input))
+        } else {
+          collected = .pasting(PasteSnapshot(id: id, round: attempt.editor.round, target: attempt.target, output: input))
+        }
+        return [.collect: .advanced(collected), .collectEmpty: .advanced(.closed), .escape: .advanced(.closed)]
+      case .auto(let job):
+        return [
+          .finishAuto: .advanced(.pasting(PasteSnapshot(
+            id: id, round: job.round, target: job.target, inputBeforeScript: job.input, output: output))),
+          .failAuto: .advanced(.editing(EditorSnapshot(round: job.round, prompt: job.prompt, restoredInput: job.input))),
+          .escape: .advanced(.closed),
+        ]
+      case .pasting(let paste):
+        var accepted: [Probe: Reception] = [
+          .finishPaste: .advanced(paste.openRequested ? .deferredOpen : .closed),
+          .failPaste: .advanced(.editing(EditorSnapshot(round: paste.round, restoredInput: paste.inputBeforeScript))),
+        ]
+        if !paste.openRequested {
+          var requested = paste
+          requested.openRequested = true
+          accepted[.hotkeyDuringPaste] = .advanced(.pasting(requested))
+        }
+        return accepted
+      }
+    }
+
+    private func editingReception(_ editor: EditorSnapshot) -> [Probe: Reception] {
+      let withoutPrompt = EditorSnapshot(round: editor.round, restoredInput: editor.restoredInput)
+      let withoutRestoredInput = EditorSnapshot(round: editor.round, prompt: editor.prompt)
+      let discard: Reception = editor.restoredInput == nil ? .accepted : .advanced(.editing(withoutRestoredInput))
+      func manual(_ script: Script) -> Reception {
+        .advanced(.manualStopping(ManualSnapshot(id: id, editor: editor, script: script, input: input,
+          context: InputPanelStateTests.contextFields(context))))
+      }
+      var accepted: [Probe: Reception] = [
+        .edit: .accepted, .markJapanese: .accepted, .deleteSpeech: .accepted,
+        .selectScript: .accepted, .changeRecognition: .accepted, .noTarget: .accepted,
+        .speak: .accepted, .deliverSpeech: .accepted,
+        .discardSameText: .accepted, .discardWithoutText: discard, .discardChangedText: discard,
+        .confirmPlain: .advanced(.stopping(ConfirmationSnapshot(
+          id: id, editor: editor, target: targetID, script: nil, speechTarget: .textEditor))),
+        .confirmScripted: .advanced(.stopping(ConfirmationSnapshot(
+          id: id, editor: editor, target: targetID, script: plain, speechTarget: .prompt))),
+        .startPrompted: manual(prompted),
+        .escape: .advanced(editor.prompt == nil ? .closed : .editing(withoutPrompt)),
+      ]
+      if editor.prompt == nil {
+        accepted[.showPrompt] = .advanced(.editing(EditorSnapshot(
+          round: editor.round, prompt: prompted, restoredInput: editor.restoredInput)))
+        accepted[.startPlain] = manual(plain)
+        accepted[.startOtherPrompt] = manual(otherPrompt)
+      } else {
+        accepted[.closePrompt] = .advanced(.editing(withoutPrompt))
+      }
+      return accepted
+    }
+  }
+
+  private static func contextFields(_ context: ScriptRunnerContext) -> [String] {
+    [context.selection, context.selectionStart, context.selectionEnd, context.prompt]
+  }
+
+  private func snapshot(_ state: InputPanelState) -> PanelSnapshot {
+    func editor(_ value: InputPanelState.Editor) -> EditorSnapshot {
+      EditorSnapshot(round: value.round.id, prompt: value.round.prompt, restoredInput: value.restoredScriptInput)
+    }
+    func manual(_ job: InputPanelState.Manual) -> ManualSnapshot {
+      ManualSnapshot(id: job.id, editor: editor(job.editor), script: job.script, input: job.input,
+        context: Self.contextFields(job.context))
+    }
+    func confirmation(_ attempt: InputPanelState.Confirmation) -> ConfirmationSnapshot {
+      ConfirmationSnapshot(id: attempt.id, editor: editor(attempt.editor), target: ObjectIdentifier(attempt.target),
+        script: attempt.script, speechTarget: attempt.speechTarget)
+    }
+    switch state {
+    case .closed: return .closed
+    case .deferredOpen: return .deferredOpen
+    case .editing(let value): return .editing(editor(value))
+    case .manualStopping(let job): return .manualStopping(manual(job))
+    case .manual(let job): return .manual(manual(job))
+    case .stopping(let attempt): return .stopping(confirmation(attempt))
+    case .stopped(let attempt): return .stopped(confirmation(attempt))
+    case .auto(let job):
+      return .auto(AutoSnapshot(id: job.id, round: job.round.id, prompt: job.round.prompt,
+        target: ObjectIdentifier(job.target), script: job.script, input: job.input))
+    case .pasting(let paste):
+      let input: String?
+      switch paste.body {
+      case .plain: input = nil
+      case .scripted(let original, _): input = original
+      }
+      return .pasting(PasteSnapshot(id: paste.id, round: paste.roundID, target: ObjectIdentifier(paste.target),
+        inputBeforeScript: input, output: paste.output, openRequested: paste.openRequested))
+    }
+  }
+
+  @Test
+  func allStatesReceiveOnlyTheSpecifiedActions() {
+    let table = ReceptionTable()
+    let actions = table.actions
+    #expect(Set(actions.map(table.probe)) == Set(Probe.allCases))
+    #expect(actions.count == Probe.allCases.count)
+    for row in table.scenarios {
+      var state: InputPanelState? = .closed
+      for step in row.path {
+        state = state.flatMap { advance($0, step) }
+      }
+      guard let state, snapshot(state) == row.state else {
+        Issue.record("Expected to reach \(row.state). Reached \(String(describing: state.map(snapshot))).")
+        continue
+      }
+      let reception = table.reception(in: row.state)
+      for action in actions {
+        let actual: Reception
+        switch state.transition(action) {
+        case nil: actual = .rejected
+        case .accepted: actual = .accepted
+        case .advanced(let next): actual = .advanced(snapshot(next))
+        }
+        let probe = table.probe(action)
+        let expected = reception[probe] ?? .rejected
+        #expect(actual == expected, "\(probe) in \(row.state)")
+      }
+    }
+  }
+}
