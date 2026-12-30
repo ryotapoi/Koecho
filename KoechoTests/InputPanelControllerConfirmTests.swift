@@ -2185,8 +2185,8 @@ extension InputPanelControllerTests {
 }
 
 extension InputPanelControllerTests {
-  @Test(arguments: [false, true])
-  func autoScriptFailurePreservesPromptPreview(finalWhileStopping: Bool) async throws {
+  @Test(arguments: [nil, " draft", " corrected", ""] as [String?])
+  func autoScriptFailurePreservesPromptPreview(finalWhileStopping: String?) async throws {
     let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
     let failure = Script(name: "Failing script", scriptPath: "exit 7")
     ctx.appState.settings.script.scripts.append(failure)
@@ -2208,9 +2208,10 @@ extension InputPanelControllerTests {
 
     engine.delegate?.voiceInput(didUpdateVolatile: " draft")
     try #require(ctx.appState.volatilePromptText == " draft")
-    if finalWhileStopping {
-      engine.onStop = { [weak engine] in
-        engine?.delegate?.voiceInput(didFinalize: " draft")
+    if let finalWhileStopping {
+      engine.onStop = { [weak engine, appState = ctx.appState] in
+        engine?.delegate?.voiceInput(didFinalize: finalWhileStopping)
+        #expect(appState.promptText + appState.volatilePromptText == "typed draft")
       }
     }
 
@@ -2218,12 +2219,15 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.promptScript == prompt)
     #expect(ctx.appState.errorMessage?.contains(failure.name) == true)
     #expect(engine.state == .listening)
-    #expect(ctx.appState.promptText + ctx.appState.volatilePromptText == "typed draft")
+    let expectedPrompt = "typed" + (finalWhileStopping ?? " draft")
+    #expect(ctx.appState.promptText == expectedPrompt)
+    #expect(ctx.appState.volatilePromptText.isEmpty)
 
     engine.delegate?.voiceInput(didUpdateVolatile: " next")
-    #expect(ctx.appState.promptText + ctx.appState.volatilePromptText == "typed draft next")
+    #expect(ctx.appState.promptText + ctx.appState.volatilePromptText == expectedPrompt + " next")
     engine.delegate?.voiceInput(didFinalize: " next")
-    #expect(ctx.appState.promptText + ctx.appState.volatilePromptText == "typed draft next")
+    #expect(ctx.appState.promptText == expectedPrompt + " next")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
     #expect(view.string == "before|after")
   }
 

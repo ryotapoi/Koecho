@@ -24,6 +24,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private var engineSessionID = UUID()
   private var stopTask: Task<Void, Never>?
   private var pendingSpeechDestination: SpeechDestination?
+  private var stoppedPromptSpeech: String?
   private var speechDeferredByComposition: [String] = []
   private var sessionID: UUID {
     (engine as? any TranscriberRestartable)?.recognitionSessionID ?? engineSessionID
@@ -182,6 +183,11 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     }
   }
 
+  func takeStoppedPromptSpeech() -> String? {
+    defer { stoppedPromptSpeech = nil }
+    return stoppedPromptSpeech
+  }
+
   func finalizeVolatileForTextOperation() {
     guard let textView, let range = textView.volatileRange else {
       textView?.finalizeVolatileText()
@@ -205,6 +211,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     restartTranscriberTask?.cancel()
     restartTranscriberTask = nil
     discardPendingSpeech()
+    stoppedPromptSpeech = nil
     speechDeferredByComposition.removeAll()
     currentVoiceTarget = .textEditor
   }
@@ -266,15 +273,21 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     switch appState.advanceInputPanel(.deliverSpeech) {
     case .stopping(let attempt):
       guard !recognition.isCapturedSession(sessionID) else { return }
-      guard consumeSpeechDestination(defaultingTo: attempt.speechTarget) == .field(.textEditor) else { return }
-      recognition.transition(.receiveFinal(sessionID))
-      let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
-      if attempt.script == nil { textView?.clearVolatileText() }
-      if let textView,
-        let insertionPoint = textView.finalizeSpeechForConfirmation(text, at: speechPosition)
-      {
-        voiceInsertionPoint = insertionPoint
-        appState.setInputText(textView.finalizedString)
+      switch consumeSpeechDestination(defaultingTo: attempt.speechTarget) {
+      case .field(.prompt) where attempt.script != nil:
+        stoppedPromptSpeech = (stoppedPromptSpeech ?? "") + text
+      case .field(.textEditor):
+        recognition.transition(.receiveFinal(sessionID))
+        let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
+        if attempt.script == nil { textView?.clearVolatileText() }
+        if let textView,
+          let insertionPoint = textView.finalizeSpeechForConfirmation(text, at: speechPosition)
+        {
+          voiceInsertionPoint = insertionPoint
+          appState.setInputText(textView.finalizedString)
+        }
+      case .field(.prompt), .closedPrompt:
+        break
       }
     case .editing:
       guard !recognition.isCapturedSession(sessionID) else {

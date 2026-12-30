@@ -202,7 +202,7 @@ final class InputPanelController {
       paster.restoreClipboard()
       resetStateAndHidePanel()
     case .auto(let job):
-      await applyAutoRunScript(job)
+      await applyAutoRunScript(job, stoppedPromptSpeech: voiceCoordinator.takeStoppedPromptSpeech())
     case .pasting(let paste):
       await pasteAndRecord(paste)
     default:
@@ -216,7 +216,7 @@ final class InputPanelController {
     lifecycleManager.hide()
   }
 
-  private func applyAutoRunScript(_ job: InputPanelState.Auto) async {
+  private func applyAutoRunScript(_ job: InputPanelState.Auto, stoppedPromptSpeech: String?) async {
     appState.setInputText(job.input)
     textView?.replaceText(job.input)
 
@@ -234,7 +234,7 @@ final class InputPanelController {
       scriptService.releaseExecution()
       textView?.isEditable = true
       if appState.promptScript != nil {
-        appState.promptText += appState.volatilePromptText
+        appState.promptText += stoppedPromptSpeech ?? appState.volatilePromptText
         appState.volatilePromptText = ""
       }
       appState.reportOperationFailure(
