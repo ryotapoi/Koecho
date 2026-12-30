@@ -577,7 +577,9 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       }
       if !Task.isCancelled {
         switch state {
-        case .error, .restartPreparationFailed:
+        case .restartPreparationFailed:
+          outcome = "capture failed"
+        case .error:
           outcome = "startup failed"
         case .idle, .listening, .stopping:
           break

@@ -53,7 +53,7 @@
 
   最初から始めるのか、認識器だけを作り直すのかが、名前から分かる形になったら完了とする。動きと、両方の経路で残るログは変えない。
 
-- [ ] 同じマイク準備の失敗を、ログに同じ語で残す
+- [x] 同じマイク準備の失敗を、ログに同じ語で残す
 
   マイクの準備に失敗したとき、普通の作り直しでは `capture failed`、エラーからの再開では `startup failed` とログに残る。片方の語で探すと、もう片方が漏れる。[認識器の作り直し](../Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift)の `restartTranscriber`
 
