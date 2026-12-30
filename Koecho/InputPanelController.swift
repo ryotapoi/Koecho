@@ -406,11 +406,11 @@ final class InputPanelController {
           guard let self else { return }
           self.voiceCoordinator.currentVoiceTarget = .prompt
         },
-        onPromptTextChanged: { [weak self] in
+        onPromptEdited: { [weak self] text in
           guard let self, self.appState.inputPanel.isEditing,
             self.appState.promptScript != nil
           else { return }
-          self.voiceCoordinator.recoverVoiceAfterEdit()
+          self.voiceCoordinator.handlePromptEdit(text)
         },
         onAddReplacementRule: { [weak self] rule in
           self?.replacementService.addRule(rule)

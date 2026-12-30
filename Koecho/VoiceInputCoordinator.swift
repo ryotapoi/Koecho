@@ -43,12 +43,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       restartableEngine.hasActiveRecognitionSession
     else { return }
 
-    if let textView, let preview = textView.volatileRange {
-      textView.finalizeVolatileText()
-      let body = textView.finalizedString
-      appState.setInputText(body)
-      moveVoiceInsertionPoint(to: NSMaxRange(preview), in: body)
-    }
+    keepBodyPreview()
     captureCurrentSession()
     restartTranscriberIfNeeded()
   }
@@ -122,7 +117,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     engine.delegate = nil
     guard appState.inputPanel.isEditing else { return }
 
-    finalizeRemainingVolatile()
+    keepPreviewsOfEndedSession()
     if let textView, !textView.hasMarkedText() { appState.setInputText(textView.finalizedString) }
     if appState.settings.voiceInput.isVoiceInputEnabled {
       regenerateEngine()
@@ -131,7 +126,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       startEngine()
       logger.info("Engine switched while panel visible")
     } else {
-      discardPendingSpeech()
       logger.info("Engine disabled while panel visible")
     }
   }
@@ -145,17 +139,17 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func switchEngine() async {
     guard appState.inputPanel.isEditing else { return }
     appState.voiceInputNotice = nil
-    if let stop = recognition.stop, case .recognition = stop {
-      finishStop(stop)
-    } else {
-      await beginStop(.recognition(UUID())).value
-    }
+    await stopForRecognitionChange()
   }
 
   func disableEngine() async {
     guard appState.inputPanel.isEditing else { return }
     appState.voiceInputNotice = nil
     appState.clearVoiceError()
+    await stopForRecognitionChange()
+  }
+
+  private func stopForRecognitionChange() async {
     if let stopTask {
       await stopTask.value
     } else {
@@ -181,6 +175,23 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     if textView?.volatileRange != nil {
       textView?.finalizeVolatileText()
     }
+  }
+
+  private func keepBodyPreview() {
+    guard let textView, let preview = textView.volatileRange else { return }
+    textView.finalizeVolatileText()
+    let body = textView.finalizedString
+    appState.setInputText(body)
+    moveVoiceInsertionPoint(to: NSMaxRange(preview), in: body)
+  }
+
+  private func keepPreviewsOfEndedSession() {
+    keepBodyPreview()
+    if !appState.volatilePromptText.isEmpty {
+      appState.promptText += appState.volatilePromptText
+      appState.volatilePromptText = ""
+    }
+    discardPendingSpeech()
   }
 
   func takeStoppedPromptSpeech() -> String? {
@@ -252,6 +263,17 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func handleTextChanged() {
     restartTranscriberIfNeeded()
+  }
+
+  func handlePromptEdit(_ text: String) {
+    let capturesPreview = !appState.volatilePromptText.isEmpty
+    appState.promptText = text
+    appState.volatilePromptText = ""
+    if capturesPreview {
+      captureCurrentSession()
+      restartTranscriberIfNeeded()
+    }
+    recoverVoiceAfterEdit()
   }
 
   func recoverVoiceAfterEdit() {
@@ -365,12 +387,13 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func voiceInputDidActivateRestart(_ session: UUID) {
     guard recognition.transition(.activateRestart(session)) else { return }
-    discardPendingSpeech()
+    keepPreviewsOfEndedSession()
   }
 
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
     guard appState.isInputPanelVisible else { return }
     recognition.transition(.abandonRestart)
+    if appState.inputPanel.isEditing { keepPreviewsOfEndedSession() }
     appState.reportVoiceError(displayMessage(for: error))
   }
 

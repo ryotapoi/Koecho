@@ -172,69 +172,6 @@ struct VoiceInputCoordinatorTests {
     #expect(coordinator.voiceInsertionPoint == 11)
   }
 
-  @Test func reenabledSessionSurvivesPreviousDisableCompletion() async {
-    let defaults = TemporaryDefaultsSuite().open()
-    let appState = AppState(settings: Settings(defaults: defaults))
-    appState.advanceInputPanel(.openWithHotkey(UUID()))
-    appState.setInputText("base")
-    let oldEngine = MockVoiceInputEngine()
-    let newEngine = MockVoiceInputEngine()
-    var isInitialEngine = true
-    let coordinator = makeTestVoiceCoordinator(appState: appState) {
-      defer { isInitialEngine = false }
-      return isInitialEngine ? oldEngine : newEngine
-    }
-    let textView = VoiceInputTextView()
-    textView.replaceText("base", selecting: NSRange(location: 4, length: 0))
-    coordinator.textView = textView
-    coordinator.startEngine()
-
-    let stopStarted = AsyncStream<Void>.makeStream()
-    let finishStop = AsyncStream<Void>.makeStream()
-    defer {
-      stopStarted.continuation.finish()
-      finishStop.continuation.finish()
-    }
-    var isFirstStop = true
-    oldEngine.onStop = {
-      guard isFirstStop else { return }
-      isFirstStop = false
-      stopStarted.continuation.yield(())
-      for await _ in finishStop.stream { break }
-    }
-
-    appState.settings.voiceInput.isVoiceInputEnabled = false
-    let disableTask = Task { await coordinator.disableEngine() }
-    for await _ in stopStarted.stream { break }
-    appState.settings.voiceInput.isVoiceInputEnabled = true
-    await coordinator.switchEngine()
-
-    #expect(newEngine.state == .listening)
-    newEngine.delegate?.voiceInput(didFinalize: " new")
-    newEngine.delegate?.voiceInput(didUpdateVolatile: " draft")
-    coordinator.recordLocalFinalization()
-    let selection = textView.selectedRange()
-    let insertionPoint = coordinator.voiceInsertionPoint
-    #expect(textView.string == "base new draft")
-    #expect(textView.volatileRange == NSRange(location: 8, length: 6))
-    #expect(appState.inputText == "base new")
-
-
-    finishStop.continuation.yield(())
-    await disableTask.value
-
-    #expect(textView.string == "base new draft")
-    #expect(textView.volatileRange == NSRange(location: 8, length: 6))
-    #expect(appState.inputText == "base new")
-
-    #expect(textView.selectedRange() == selection)
-    #expect(coordinator.voiceInsertionPoint == insertionPoint)
-    #expect(newEngine.state == .listening)
-    newEngine.delegate?.voiceInput(didFinalize: " next")
-    #expect(textView.string == "base new draft")
-    #expect(appState.inputText == "base new")
-  }
-
   @Test func disableEnginePreservesFollowingRepeatedSpeech() async {
     let (coordinator, _, mockTV, _) = makeCoordinator()
     coordinator.voiceInput(didFinalize: "hello.")
@@ -544,4 +481,100 @@ struct VoiceInputCoordinatorTests {
     #expect(engine.restartTranscriberCallCount == 1)
   }
 
+  private func makeEditorCoordinator(
+    engines: [MockRestartableVoiceInputEngine]
+  ) -> (VoiceInputCoordinator, AppState, VoiceInputTextView) {
+    let appState = makeTestAppState()
+    appState.advanceInputPanel(.openWithHotkey(UUID()))
+    var remaining = engines
+    let coordinator = makeTestVoiceCoordinator(appState: appState) {
+      remaining.count > 1 ? remaining.removeFirst() : remaining[0]
+    }
+    let textView = VoiceInputTextView()
+    coordinator.textView = textView
+    coordinator.startEngine()
+    return (coordinator, appState, textView)
+  }
+
+  @Test(arguments: [true, false])
+  func quickRecognitionChangeKeepsSpeechFromTheStoppingSession(turnsOffFirst: Bool) async throws {
+    let oldEngine = MockRestartableVoiceInputEngine()
+    let newEngine = MockRestartableVoiceInputEngine()
+    let (coordinator, appState, textView) = makeEditorCoordinator(engines: [oldEngine, newEngine])
+    let stopStarted = AsyncStream<Void>.makeStream()
+    let finishStop = AsyncStream<Void>.makeStream()
+    oldEngine.onStop = {
+      stopStarted.continuation.yield(())
+      for await _ in finishStop.stream { break }
+    }
+
+    appState.settings.voiceInput.isVoiceInputEnabled = !turnsOffFirst
+    let first = Task {
+      if turnsOffFirst { await coordinator.disableEngine() } else { await coordinator.switchEngine() }
+    }
+    for await _ in stopStarted.stream { break }
+    appState.settings.voiceInput.isVoiceInputEnabled = true
+    let second = Task { await coordinator.switchEngine() }
+    await Task.yield()
+    oldEngine.delegate?.voiceInput(didFinalize: "last words")
+    finishStop.continuation.yield(())
+    await first.value
+    await second.value
+
+    #expect(textView.string == "last words")
+    #expect(appState.inputText == "last words")
+    #expect(oldEngine.stopCallCount == 1)
+    #expect(newEngine.state == .listening)
+    newEngine.delegate?.voiceInput(didFinalize: " and more")
+    #expect(appState.inputText == "last words and more")
+  }
+
+  @Test(arguments: [true, false])
+  func promptPreviewSurvivesRecognitionStopWithoutFinal(turnsBackOn: Bool) async {
+    let oldEngine = MockRestartableVoiceInputEngine()
+    let newEngine = MockRestartableVoiceInputEngine()
+    let (coordinator, appState, _) = makeEditorCoordinator(engines: [oldEngine, newEngine])
+    coordinator.currentVoiceTarget = .prompt
+    coordinator.voiceInput(didUpdateVolatile: "spoken")
+
+    appState.settings.voiceInput.isVoiceInputEnabled = turnsBackOn
+    if turnsBackOn { await coordinator.switchEngine() } else { await coordinator.disableEngine() }
+
+    #expect(appState.promptText == "spoken")
+    #expect(appState.volatilePromptText.isEmpty)
+    guard turnsBackOn else { return }
+    newEngine.delegate?.voiceInput(didUpdateVolatile: " next")
+    #expect(appState.promptText + appState.volatilePromptText == "spoken next")
+  }
+
+  @Test(arguments: [true, false])
+  func previewShownBeforeScheduledRestartStaysInItsField(inPrompt: Bool) async {
+    let engine = MockRestartableVoiceInputEngine()
+    let (coordinator, appState, textView) = makeEditorCoordinator(engines: [engine])
+    coordinator.currentVoiceTarget = inPrompt ? .prompt : .textEditor
+
+    coordinator.handleTextChanged()
+    coordinator.voiceInput(didUpdateVolatile: "first")
+    await coordinator.restartTranscriberTask?.value
+    coordinator.voiceInput(didUpdateVolatile: "second")
+
+    let shown = inPrompt ? appState.promptText + appState.volatilePromptText : textView.string
+    #expect(shown == "firstsecond")
+  }
+
+  @Test(arguments: [true, false])
+  func failedSessionKeepsShownSpeechAndReleasesItsDestination(inPrompt: Bool) async {
+    let engine = MockRestartableVoiceInputEngine()
+    let (coordinator, appState, textView) = makeEditorCoordinator(engines: [engine])
+    coordinator.currentVoiceTarget = inPrompt ? .prompt : .textEditor
+    coordinator.voiceInput(didUpdateVolatile: "first")
+    engine.emitError(.microphoneAccessDenied)
+
+    coordinator.currentVoiceTarget = inPrompt ? .textEditor : .prompt
+    engine.start()
+    coordinator.voiceInput(didFinalize: "second")
+
+    #expect(textView.string == (inPrompt ? "second" : "first"))
+    #expect(appState.promptText + appState.volatilePromptText == (inPrompt ? "first" : "second"))
+  }
 }

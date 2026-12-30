@@ -17,7 +17,7 @@ struct InputPanelContent: View {
   var onCancelPrompt: () -> Void
   var onUndoScript: () -> Void = {}
   var onPromptFocused: () -> Void = {}
-  var onPromptTextChanged: () -> Void = {}
+  var onPromptEdited: (String) -> Void = { _ in }
   var onAddReplacementRule: (ReplacementRule) -> Void = { _ in }
   var onTextChanged: (String) -> Void = { _ in }
   var onRefreshReplacementCandidates: () -> Void = {}
@@ -148,8 +148,8 @@ struct InputPanelContent: View {
   private func promptInput(panelActions: InputPanelState.AvailableActions) -> some View {
     if let promptScript = appState.promptScript {
       PromptInputView(
-        promptText: $appState.promptText,
-        volatilePromptText: $appState.volatilePromptText,
+        promptText: appState.promptText,
+        volatilePromptText: appState.volatilePromptText,
         promptScript: promptScript,
         panelActions: panelActions,
         onExecuteScript: {
@@ -157,7 +157,7 @@ struct InputPanelContent: View {
           Task { await onExecuteScript(promptScript) }
         },
         onCancelPrompt: onCancelPrompt,
-        onPromptTextChanged: onPromptTextChanged,
+        onPromptEdited: onPromptEdited,
         isFocused: $isPromptFocused
       )
     }

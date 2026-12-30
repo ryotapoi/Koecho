@@ -4,23 +4,21 @@ import KoechoPlatform
 import SwiftUI
 
 struct PromptInputView: View {
-  @Binding var promptText: String
-  @Binding var volatilePromptText: String
+  let promptText: String
+  let volatilePromptText: String
   let promptScript: Script
   let panelActions: InputPanelState.AvailableActions
   var onExecuteScript: () -> Void
   var onCancelPrompt: () -> Void
-  var onPromptTextChanged: () -> Void = {}
+  var onPromptEdited: (String) -> Void
   var isFocused: FocusState<Bool>.Binding
 
   private var displayedPromptText: Binding<String> {
     Binding(
       get: { promptText + volatilePromptText },
       set: { text in
-        let changed = !text.utf16.elementsEqual((promptText + volatilePromptText).utf16)
-        promptText = text
-        volatilePromptText = ""
-        if changed { onPromptTextChanged() }
+        guard !text.utf16.elementsEqual((promptText + volatilePromptText).utf16) else { return }
+        onPromptEdited(text)
       }
     )
   }
@@ -95,12 +93,13 @@ struct PromptInputView: View {
     @FocusState var isFocused: Bool
     var body: some View {
       PromptInputView(
-        promptText: .constant(""),
-        volatilePromptText: .constant(""),
+        promptText: "",
+        volatilePromptText: "",
         promptScript: Script(name: "AI Rewrite", scriptPath: "ai.sh"),
         panelActions: InputPanelState.closed.availableActions(),
         onExecuteScript: {},
         onCancelPrompt: {},
+        onPromptEdited: { _ in },
         isFocused: $isFocused
       )
     }
@@ -116,12 +115,13 @@ struct PromptInputView: View {
 
     var body: some View {
       PromptInputView(
-        promptText: .constant("箇条書きにして"),
-        volatilePromptText: .constant(""),
+        promptText: "箇条書きにして",
+        volatilePromptText: "",
         promptScript: Script(name: "AI Rewrite", scriptPath: "ai.sh"),
         panelActions: panelActions,
         onExecuteScript: {},
         onCancelPrompt: {},
+        onPromptEdited: { _ in },
         isFocused: $isFocused
       )
     }

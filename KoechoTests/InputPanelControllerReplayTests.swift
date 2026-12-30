@@ -682,6 +682,34 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText.isEmpty)
   }
 
+  @Test func promptEditKeepsShownSpeechOnce() async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "p"))
+    ctx.appState.settings.script.scripts = [
+      Script(name: "Prompt", scriptPath: "cat", shortcutKey: shortcut, requiresPrompt: true)
+    ]
+    ctx.controller.showPanel()
+    await Task.yield()
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    let fieldEditor = try await promptFieldEditor(in: ctx.controller.panel)
+    engine.delegate?.voiceInput(didUpdateVolatile: "spoken")
+    let shown = try await waitForCondition(timeout: .seconds(2)) { fieldEditor.string == "spoken" }
+    try #require(shown)
+
+    fieldEditor.insertText("!", replacementRange: NSRange(location: 6, length: 0))
+    let edited = try await waitForCondition(timeout: .seconds(2)) { ctx.appState.promptText == "spoken!" }
+    try #require(edited)
+    engine.delegate?.voiceInput(didFinalize: "spoken")
+    #expect(ctx.appState.promptText == "spoken!")
+
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == 1)
+    engine.delegate?.voiceInput(didFinalize: " next")
+    #expect(ctx.appState.promptText == "spoken! next")
+  }
+
   private func promptFieldEditor(in panel: InputPanel) async throws -> NSTextView {
     let focused = try await waitForCondition(timeout: .seconds(2)) {
       panel.contentView?.layoutSubtreeIfNeeded()
