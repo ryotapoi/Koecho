@@ -21,6 +21,7 @@ public enum SettingsKey: String, CaseIterable, Hashable, Sendable {
   case volumeDuckingLevel
   case voiceInputMode
   case speechAnalyzerLocale
+  case japaneseRecognizer
   case audioInputDeviceUID
   case audioInputDeviceName
   case builtinScriptsRegistered

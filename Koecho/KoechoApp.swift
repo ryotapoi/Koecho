@@ -280,6 +280,7 @@ struct KoechoApp: App {
     case .volumeDuckingLevel: String(localized: "Target volume")
     case .voiceInputMode: String(localized: "Enable voice input")
     case .speechAnalyzerLocale: String(localized: "Language")
+    case .japaneseRecognizer: String(localized: "Japanese recognition")
     case .scripts, .builtinScriptsRegistered, .replacementRules, .autoRunScriptId, .autoRunShortcut, .nextLanguageShortcut,
       .voiceInputShortcut, .historyMaxCount, .historyRetentionDays, .audioInputDeviceUID, .audioInputDeviceName:
       nil

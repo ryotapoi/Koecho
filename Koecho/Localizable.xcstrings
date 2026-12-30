@@ -2173,6 +2173,46 @@
           }
         }
       }
+    },
+    "Japanese recognition" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日本語の音声認識"
+          }
+        }
+      }
+    },
+    "Haas (experimental)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas（試験版）"
+          }
+        }
+      }
+    },
+    "Loading speech model..." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声モデルを読み込み中..."
+          }
+        }
+      }
+    },
+    "Failed to load speech model: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声モデルを読み込めませんでした: %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

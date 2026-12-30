@@ -493,6 +493,33 @@ struct InputPanelControllerTests {
     #expect(ctx.appState.inputText.contains("switched"))
   }
 
+  @Test func choosingHaasSwitchesOnlyJapaneseRecognitionInTheOpenPanel() async throws {
+    var recognizers: [SpeechRecognizerKind] = []
+    let appState = makeTestAppState()
+    let settings = appState.settings.voiceInput
+    settings.speechAnalyzerLocale = "ja-JP"
+    let ctx = makeController(
+      appState: appState,
+      makeRecognitionEngine: { recognizer, _, _, _ in
+        recognizers.append(recognizer)
+        return MockVoiceInputEngine()
+      })
+    defer { ctx.controller.cancel() }
+    ctx.controller.showPanel()
+    let initialCount = recognizers.count
+    #expect(recognizers.last == .macOS)
+
+    await ctx.controller.changeRecognition(.japaneseRecognizer(.haas))
+    #expect(recognizers.count == initialCount + 1)
+    #expect(recognizers.last == .haas)
+
+    await ctx.controller.changeRecognition(.language("en-US"))
+    #expect(recognizers.last == .macOS)
+    let englishCount = recognizers.count
+    await ctx.controller.changeRecognition(.japaneseRecognizer(.macOS))
+    #expect(recognizers.count == englishCount)
+  }
+
   @Test func settingsLocaleSpellingCorrectionDoesNotRestartRecognition() async throws {
     let ctx = makeController()
     let settings = ctx.appState.settings.voiceInput

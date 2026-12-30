@@ -72,6 +72,7 @@ enum PersistenceSurfaceProbe {
     settings.voiceInput.isVoiceInputEnabled = true
     settings.voiceInput.voiceInputShortcutKey = shortcut
     settings.voiceInput.nextLanguageShortcutKey = shortcut
+    settings.voiceInput.japaneseRecognizer = .haas
     settings.voiceInput.audioInputDeviceUID = "device-id"
     settings.voiceInput.audioInputDeviceName = "Example Mic"
     settings.paste.pinsApplicationAtInputStart = true

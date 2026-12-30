@@ -199,6 +199,9 @@ struct SettingsTests {
     case .voiceInputMode:
       #expect(settings.voiceInput.isVoiceInputEnabled)
       try expectStored("on" as NSString)
+    case .japaneseRecognizer:
+      #expect(settings.voiceInput.japaneseRecognizer == .macOS)
+      try expectStored("macOS" as NSString)
     case .speechAnalyzerLocale:
       let locale = VoiceInputSettings.systemSpeechAnalyzerLocale()
       #expect(settings.voiceInput.speechAnalyzerLocale == locale)

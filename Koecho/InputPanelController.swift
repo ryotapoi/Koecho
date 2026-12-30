@@ -25,7 +25,7 @@ final class InputPanelController {
   @ObservationIgnored private var lifecycleManager: PanelLifecycleManager!
 
   typealias VoiceEngineFactory = (
-    Locale, String?, @escaping @MainActor () -> Void
+    SpeechRecognizerKind, Locale, String?, @escaping @MainActor () -> Void
   ) -> any VoiceInputEngine
 
   init(
@@ -34,8 +34,13 @@ final class InputPanelController {
     selectedTextReader: any SelectedTextReading,
     paster: any Pasting,
     makeScriptRunner: @escaping () -> ScriptRunner,
-    makeEngine: @escaping VoiceEngineFactory = { locale, deviceUID, onModelPrepared in
-      SpeechAnalyzerEngine(locale: locale, deviceUID: deviceUID, onModelPrepared: onModelPrepared)
+    makeEngine: @escaping VoiceEngineFactory = { recognizer, locale, deviceUID, onModelPrepared in
+      switch recognizer {
+      case .macOS:
+        SpeechAnalyzerEngine(locale: locale, deviceUID: deviceUID, onModelPrepared: onModelPrepared)
+      case .haas:
+        HaasVoiceInputEngine(deviceUID: deviceUID)
+      }
     },
     historyStore: HistoryStore,
     ducker: any VolumeDucking,
@@ -63,7 +68,7 @@ final class InputPanelController {
       makeEngine: {
         let settings = appState.settings.voiceInput
         return makeEngine(
-          Locale(identifier: settings.speechAnalyzerLocale), settings.audioInputDeviceUID
+          settings.recognizer, Locale(identifier: settings.speechAnalyzerLocale), settings.audioInputDeviceUID
         ) {
           Task { await languages.manager.refreshReservations() }
         }
@@ -320,6 +325,9 @@ final class InputPanelController {
         voiceInput.isVoiceInputEnabled
           && SpeechLocale.normalizationKey(identifier)
             != SpeechLocale.normalizationKey(voiceInput.speechAnalyzerLocale)
+      case .japaneseRecognizer(let recognizer):
+        voiceInput.isVoiceInputEnabled && voiceInput.recognizesJapanese
+          && recognizer != voiceInput.japaneseRecognizer
       }
     guard appState.changeRecognition(change) else { return false }
     if appState.inputPanel.isEditing, changesEngine {

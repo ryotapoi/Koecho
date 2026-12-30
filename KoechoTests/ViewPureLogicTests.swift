@@ -139,6 +139,7 @@ struct ViewPureLogicTests {
     (.volumeDuckingLevel, "Target volume"),
     (.voiceInputMode, "Enable voice input"),
     (.speechAnalyzerLocale, "Language"),
+    (.japaneseRecognizer, "Japanese recognition"),
     (.audioInputDeviceUID, "Microphone was reset to System Default"),
     (.audioInputDeviceName, "The saved Microphone name was cleared"),
   ])

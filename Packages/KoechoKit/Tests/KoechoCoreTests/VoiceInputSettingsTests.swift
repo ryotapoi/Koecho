@@ -116,6 +116,22 @@ struct VoiceInputSettingsTests {
     #expect(reloaded.speechAnalyzerLocale == "en-US")
   }
 
+  @Test func persistsJapaneseRecognizer() {
+    let defaults = makeDefaults()
+    let settings = VoiceInputSettings(defaults: defaults)
+    #expect(settings.japaneseRecognizer == .macOS)
+    settings.japaneseRecognizer = .haas
+    #expect(VoiceInputSettings(defaults: defaults).japaneseRecognizer == .haas)
+  }
+
+  @Test(arguments: [("ja-JP", SpeechRecognizerKind.haas), ("ja_JP", .haas), ("en-US", .macOS)])
+  func haasRecognizesOnlyJapanese(locale: String, expected: SpeechRecognizerKind) {
+    let settings = VoiceInputSettings(defaults: makeDefaults())
+    settings.japaneseRecognizer = .haas
+    settings.speechAnalyzerLocale = locale
+    #expect(settings.recognizer == expected)
+  }
+
   @Test func systemSpeechAnalyzerLocaleMapping() {
     #expect(VoiceInputSettings.systemSpeechAnalyzerLocale(preferredLanguage: "ja-JP") == "ja-JP")
     #expect(VoiceInputSettings.systemSpeechAnalyzerLocale(preferredLanguage: "en-US") == "en-US")

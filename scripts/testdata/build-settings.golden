@@ -1,3 +1,4 @@
+Package HaasRecognition swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"},{"kind":{"swiftLanguageMode":{"_0":"5"}},"tool":"swift"}]
 Package KoechoCore swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"}]
 Package KoechoCoreTests swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"}]
 Package KoechoPlatform swiftSettings = [{"kind":{"treatAllWarnings":{"_0":"error"}},"tool":"swift"}]

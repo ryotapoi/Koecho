@@ -62,7 +62,7 @@ func makeController<PasteDriver: Pasting>(
     makeScriptRunner: makeScriptRunner ?? {
       ScriptRunner(timeout: appState.settings.script.scriptTimeout)
     },
-    makeEngine: makeRecognitionEngine ?? { _, _, _ in makeEngine?() ?? MockVoiceInputEngine() },
+    makeEngine: makeRecognitionEngine ?? { _, _, _, _ in makeEngine?() ?? MockVoiceInputEngine() },
     historyStore: historyStore,
     ducker: d,
     languages: languages ?? testInputPanelLanguages(),

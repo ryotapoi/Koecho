@@ -23,6 +23,13 @@ struct VoiceInputSection: View {
     )
   }
 
+  var japaneseRecognizer: Binding<SpeechRecognizerKind> {
+    Binding(
+      get: { voiceInput.japaneseRecognizer },
+      set: { changeRecognition(.japaneseRecognizer($0)) }
+    )
+  }
+
   var languageSection: SpeechAnalyzerLanguageSection {
     SpeechAnalyzerLanguageSection(
       selection: speechAnalyzerLocale,
@@ -37,6 +44,11 @@ struct VoiceInputSection: View {
       Toggle("Enable voice input", isOn: voiceInputEnabled)
         .disabled(!appState.inputPanel.canChangeRecognition)
       languageSection
+      Picker("Japanese recognition", selection: japaneseRecognizer) {
+        Text(verbatim: "macOS").tag(SpeechRecognizerKind.macOS)
+        Text("Haas (experimental)").tag(SpeechRecognizerKind.haas)
+      }
+      .disabled(!appState.inputPanel.canChangeRecognition)
     }
     Section("Microphone Settings") {
       AudioInputDeviceSection(

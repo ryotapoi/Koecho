@@ -1,0 +1,3 @@
+[submodule "Packages/Haas-ASR"]
+	path = Packages/Haas-ASR
+	url = https://github.com/third-intelligence/Haas-ASR.git

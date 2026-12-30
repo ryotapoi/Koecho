@@ -2,6 +2,11 @@ import Foundation
 import Observation
 import os
 
+public enum SpeechRecognizerKind: String, CaseIterable, Sendable {
+  case macOS
+  case haas
+}
+
 @MainActor @Observable
 public final class VoiceInputSettings {
   private let defaults: UserDefaults
@@ -44,6 +49,23 @@ public final class VoiceInputSettings {
     }
   }
 
+  private var _japaneseRecognizer: SpeechRecognizerKind
+  public var japaneseRecognizer: SpeechRecognizerKind {
+    get { _japaneseRecognizer }
+    set {
+      _japaneseRecognizer = newValue
+      save()
+    }
+  }
+
+  public var recognizesJapanese: Bool {
+    Locale(identifier: speechAnalyzerLocale).language.languageCode == .japanese
+  }
+
+  public var recognizer: SpeechRecognizerKind {
+    recognizesJapanese ? japaneseRecognizer : .macOS
+  }
+
   private var _audioInputDeviceUID: String?
   public var audioInputDeviceUID: String? {
     get { _audioInputDeviceUID }
@@ -77,6 +99,9 @@ public final class VoiceInputSettings {
     } ?? true
     _speechAnalyzerLocale = reader.read(.speechAnalyzerLocale) { $0 as? String }
       ?? Self.systemSpeechAnalyzerLocale()
+    _japaneseRecognizer = reader.read(.japaneseRecognizer) { stored in
+      (stored as? String).flatMap(SpeechRecognizerKind.init(rawValue:))
+    } ?? .macOS
     _audioInputDeviceUID = reader.read(.audioInputDeviceUID) { $0 as? String }
     _audioInputDeviceName = reader.read(.audioInputDeviceName) { $0 as? String }
     loadFailures = reader.failures
@@ -134,6 +159,7 @@ public final class VoiceInputSettings {
     }
     defaults.set(_isVoiceInputEnabled ? "on" : "off", forKey: SettingsKey.voiceInputMode.rawValue)
     defaults.set(_speechAnalyzerLocale, forKey: SettingsKey.speechAnalyzerLocale.rawValue)
+    defaults.set(_japaneseRecognizer.rawValue, forKey: SettingsKey.japaneseRecognizer.rawValue)
     if let uid = _audioInputDeviceUID {
       defaults.set(uid, forKey: SettingsKey.audioInputDeviceUID.rawValue)
     } else {

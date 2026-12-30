@@ -11,9 +11,16 @@ let package = Package(
     .library(name: "KoechoPlatform", targets: ["KoechoPlatform"]),
     .library(name: "KoechoTestSupport", targets: ["KoechoTestSupport"]),
   ],
+  dependencies: [
+    .package(path: "../Haas-ASR/ondevice/coreml/swift")
+  ],
   targets: [
     .target(name: "KoechoCore", swiftSettings: strictWarnings),
-    .target(name: "KoechoPlatform", dependencies: ["KoechoCore"], swiftSettings: strictWarnings),
+    .target(
+      name: "HaasRecognition", dependencies: ["KoechoCore", .product(name: "HaasCoreML", package: "swift")],
+      swiftSettings: strictWarnings + [.swiftLanguageMode(.v5)]),
+    .target(
+      name: "KoechoPlatform", dependencies: ["KoechoCore", "HaasRecognition"], swiftSettings: strictWarnings),
     .target(name: "KoechoTestSupport", path: "Tests/KoechoTestSupport", swiftSettings: strictWarnings),
     .testTarget(
       name: "KoechoCoreTests", dependencies: ["KoechoCore", "KoechoTestSupport"], swiftSettings: strictWarnings),

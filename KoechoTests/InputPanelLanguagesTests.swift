@@ -334,7 +334,7 @@ extension InputPanelLanguagesTests {
     var engineRequests: [String] = []
     let ctx = makeController(
       appState: appState, languages: languages,
-      makeRecognitionEngine: { locale, deviceUID, onModelPrepared in
+      makeRecognitionEngine: { _, locale, deviceUID, onModelPrepared in
         recognizedLocale = locale.identifier
         guard preparesModel else { return MockVoiceInputEngine() }
         var dependencies = SpeechAnalyzerEngine.Dependencies()

@@ -95,6 +95,7 @@ public final class AppState {
     switch change {
     case .enabled(let enabled): settings.voiceInput.isVoiceInputEnabled = enabled
     case .language(let locale): settings.voiceInput.speechAnalyzerLocale = locale
+    case .japaneseRecognizer(let recognizer): settings.voiceInput.japaneseRecognizer = recognizer
     }
     return true
   }

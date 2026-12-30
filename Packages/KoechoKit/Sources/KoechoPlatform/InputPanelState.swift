@@ -40,6 +40,7 @@ public enum InputPanelState {
   public enum RecognitionChange {
     case enabled(Bool)
     case language(String)
+    case japaneseRecognizer(SpeechRecognizerKind)
   }
 
   public struct Auto {
