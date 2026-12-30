@@ -21,8 +21,10 @@ INVARIANTS = """
 TypeOK VoiceStateVisible SpokenOnce SpokenField DeletedStaysOut RoundIsolated MicReleased SpeechKept
 DiscardedStaysOut PreviewReturns
 """.split()
-PROPERTIES = "EditRetries RetryNeedsUser DownloadNeedsFreshStart StopEnds MicEventuallyReleased".split()
-ACTION_RULES = {"EditRetries", "RetryNeedsUser", "DownloadNeedsFreshStart"}
+PROPERTIES = """
+EditRetries RetryNeedsUser DownloadNeedsFreshStart FailedManualKeepsPrompt StopEnds MicEventuallyReleased
+""".split()
+ACTION_RULES = {"EditRetries", "RetryNeedsUser", "DownloadNeedsFreshStart", "FailedManualKeepsPrompt"}
 
 SAFETY_BOUNDS = ((1, 3, 5), (1, 2, 6), (2, 2, 5))
 PROPERTY_BOUNDS = (1, 2, 3)
@@ -49,6 +51,8 @@ FAULTS = (
     ("accept-captured-session", "SpokenOnce"),
     ("prompt-edit-keeps-session", "SpokenOnce"),
     ("auto-final-keeps-shown", "SpokenOnce"),
+    ("manual-appends-final", "SpokenOnce"),
+    ("manual-final-keeps-shown", "SpokenOnce"),
     ("request-releases-capture", "SpokenOnce"),
     ("old-restart-releases", "SpokenOnce"),
     ("old-round-releases", "SpokenOnce", (2, 2, 5)),
@@ -59,7 +63,8 @@ FAULTS = (
     ("late-results", "RoundIsolated", (2, 2, 3)),
     ("empty-final-keeps-shown", "DiscardedStaysOut"),
     ("script-empty-final-keeps-shown", "DiscardedStaysOut"),
-    ("manual-accepts-speech", "DiscardedStaysOut"),
+    ("auto-final-keeps-shown", "DiscardedStaysOut"),
+    ("manual-final-keeps-shown", "DiscardedStaysOut"),
     ("stop-keeps-mic", "MicReleased"),
     ("cancel-keeps-mic", "MicReleased"),
     ("failure-keeps-mic", "MicReleased"),
@@ -81,7 +86,11 @@ FAULTS = (
     ("restart-forgets-shown", "SpeechKept"),
     ("composition-drops-speech", "SpeechKept"),
     ("manual-drops-shown", "SpeechKept"),
+    ("manual-discards-speech", "SpeechKept"),
+    ("manual-forgets-stopped", "SpeechKept"),
     ("manual-failure-drops-body", "SpeechKept"),
+    ("manual-failure-drops-prompt", "SpeechKept"),
+    ("manual-failure-closes-prompt", "FailedManualKeepsPrompt"),
 )
 KNOWN_COUNTEREXAMPLES = (
     ("count-crossed", "SpokenField"),
@@ -92,7 +101,9 @@ KNOWN_COUNTEREXAMPLES = (
 WITNESSES = (
     "SpeechArrivesDuringConfirm", "ConfirmWaitsForSwitch", "SpeechArrivesDuringSwitch",
     "NextSpeechArrivesDuringConfirm", "NextSpeechArrivesDuringSwitch", "SwitchKeepsShownWithoutFinal",
-    "StopTimesOut", "ManualWaitsForStop", "CapturedSpeechStillArriving", "DeletedSpeechStillArriving",
+    "StopTimesOut", "SpeechArrivesDuringManual", "PromptSpeechArrivesDuringManual",
+    "NextSpeechArrivesDuringManual", "ManualFailureKeepsPromptSpeech",
+    "CapturedSpeechStillArriving", "DeletedSpeechStillArriving",
     "SpeechHeldDuringComposition", "SpeechShownAfterRestart", "CancelledRestartOverlapsRequest",
     "RetrySucceeds", "FailureHiddenByOperation", "ModelUnavailable", "SpeechInBothFields",
     "AutoFailureKeepsPromptSpeech", "CancelledWhileSpeaking", "CancelledWhileStopping",

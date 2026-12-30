@@ -7,7 +7,7 @@ VARIABLE s
 Words == 1..MaxWords
 NoWord == 0
 Silent == [field |-> "none", round |-> 0, excused |-> FALSE, deleted |-> FALSE,
-           crossed |-> FALSE, withdrawn |-> FALSE, dropped |-> FALSE, body |-> 0, prompt |-> 0]
+           crossed |-> FALSE, withdrawn |-> FALSE, body |-> 0, prompt |-> 0]
 
 Init == s =
   [round |-> 0, phase |-> "closed", voice |-> TRUE, prompt |-> FALSE, marked |-> FALSE,
@@ -23,6 +23,7 @@ Said(t) == {w \in Words : t.words[w].field # "none"}
 Queued(t) == {t.queue[i] : i \in 1..Len(t.queue)}
 Only(w) == IF w = NoWord THEN {} ELSE {w}
 Editing(t) == t.phase = "editing"
+Stopping(t) == t.phase \in {"stopping", "manual-stopping"}
 Target(t) == IF t.prompt THEN "prompt" ELSE "body"
 
 Put(t, set, field) ==
@@ -150,26 +151,29 @@ OnFinal(t, w, text) ==
                      !.shown = IF t.script \/ Fault = "confirm-appends-final" THEN @ ELSE NoWord]
       withoutKept == [retained EXCEPT !.words =
                         IF t.kept = "retained" /\ Fault # "script-confirm-appends-final"
+                           /\ ~(Fault = "manual-appends-final" /\ t.phase = "manual-stopping")
                            /\ (text \/ Fault # "script-empty-final-keeps-shown")
                         THEN [@ EXCEPT ![t.keptWord].body = 0] ELSE @]
   IN IF t.preview = "captured" /\ Fault # "accept-captured-session"
      THEN IF Fault = "captured-final-releases" THEN Accepted(t)
           ELSE IF Fault = "empty-final-drops-captured" /\ ~text THEN [t EXCEPT !.words[w].body = 0]
           ELSE t
-     ELSE CASE Fault = "manual-accepts-speech" /\ t.phase = "manual-stopping" -> Put(body, new, "body")
+     ELSE CASE Fault = "manual-discards-speech" /\ t.phase = "manual-stopping" -> taken
             [] Editing(t) /\ place = "prompt" ->
                  Put([forgotten EXCEPT !.shownPrompt = NoWord], new, "prompt")
             [] Editing(t) /\ place = "body" /\ t.marked -> [body EXCEPT !.held = @ \cup new]
             [] Editing(t) /\ place = "body" ->
                  Put(IF Fault = "final-keeps-shown" \/ (Fault = "empty-final-keeps-shown" /\ ~text)
                      THEN body ELSE [body EXCEPT !.shown = NoWord], new, "body")
-            [] t.phase = "stopping" /\ place = "prompt" /\ t.script ->
+            [] Stopping(t) /\ place = "prompt" /\ t.script ->
                  [taken EXCEPT !.stopped = @ \cup new,
-                               !.shownPrompt = IF Fault = "auto-final-keeps-shown" THEN @ ELSE NoWord]
-            [] t.phase = "stopping" /\ place = "body" ->
+                    !.shownPrompt = IF \/ Fault = "auto-final-keeps-shown" /\ t.phase = "stopping"
+                                       \/ Fault = "manual-final-keeps-shown" /\ t.phase = "manual-stopping"
+                                    THEN @ ELSE NoWord]
+            [] Stopping(t) /\ place = "body" ->
                  IF t.kept = "local" THEN Forget(retained) ELSE Forget(Put(withoutKept, new, "body"))
-            [] t.phase = "stopping" /\ place = "prompt" -> Excuse(taken, {w})
-            [] Editing(t) \/ t.phase = "stopping" -> taken
+            [] Stopping(t) /\ place = "prompt" -> Excuse(taken, {w})
+            [] Editing(t) \/ Stopping(t) -> taken
             [] OTHER -> t
 
 EndSession(t) == Forget(KeepShownPrompt(KeepShown(t, "local")))
@@ -216,7 +220,7 @@ DeliverFinal(skip, text) ==
          popped == [t EXCEPT !.queue = Tail(@), !.seen = FALSE]
          withdrawn == [Excuse(popped, {w}) EXCEPT !.words[w].withdrawn =
                          (s.words[w].body + s.words[w].prompt = 0 \/ (s.kept = "retained" /\ s.keptWord = w))
-                         /\ (Editing(s) \/ (s.phase = "stopping" /\ (s.script \/ s.shownPrompt # w)))]
+                         /\ (Editing(s) \/ (Stopping(s) /\ (s.script \/ s.shownPrompt # w)))]
      IN s' = OnFinal(IF text \/ s.preview = "captured" THEN popped ELSE withdrawn, w, text)
 
 Released(t, engine) ==
@@ -357,13 +361,9 @@ NoTarget == Editing(s) /\ Act([s EXCEPT !.error = "editing"])
 
 StartManual ==
   /\ Editing(s)
-  /\ LET pending == {w \in Queued(s) \ {s.shown, s.shownPrompt} :
-                      s.words[w].body + s.words[w].prompt = 0}
-         excused == Excuse([s EXCEPT !.words = [w \in Words |->
-           [s.words[w] EXCEPT !.dropped = @ \/ w \in pending]]], pending)
-         taken == IF Fault = "manual-drops-shown" THEN [EndComposition(excused) EXCEPT !.shown = NoWord]
-                  ELSE KeepShown(EndComposition(excused), "local")
-     IN Act(StopForPanel([taken EXCEPT !.phase = "manual-stopping", !.error = "none"]))
+  /\ LET done == [EndComposition(s) EXCEPT !.phase = "manual-stopping", !.script = TRUE, !.error = "none"]
+     IN Act(StopForPanel(IF Fault = "manual-drops-shown" THEN [done EXCEPT !.shown = NoWord]
+                         ELSE KeepShown(done, "retained")))
 
 Confirm(script) ==
   /\ Editing(s)
@@ -371,27 +371,34 @@ Confirm(script) ==
      IN Act(StopForPanel(IF Fault = "confirm-drops-shown" THEN [done EXCEPT !.shown = NoWord]
                          ELSE IF script THEN KeepShown(done, "retained") ELSE done))
 
+KeepStoppedPrompt(t) == KeepShownPrompt([Put(t, t.stopped, "prompt") EXCEPT !.stopped = {}])
+
 FinishPanelStop ==
-  /\ s.phase \in {"manual-stopping", "stopping"}
+  /\ Stopping(s)
   /\ \/ s.engine # "stopping"
      \/ Fault = "confirm-skips-stop" /\ s.phase = "stopping"
      \/ Fault = "manual-skips-stop" /\ s.phase = "manual-stopping"
   /\ LET t == [s EXCEPT !.stop = "none"]
          kept == KeepShown(t, "local")
-     IN s' = CASE s.phase = "manual-stopping" -> [t EXCEPT !.phase = "manual"]
+     IN s' = CASE s.phase = "manual-stopping" ->
+                    KeepStoppedPrompt([IF Fault = "manual-forgets-stopped" THEN [t EXCEPT !.stopped = {}] ELSE t
+                                       EXCEPT !.phase = "manual"])
                [] s.script -> [kept EXCEPT !.phase = "auto"]
                [] OTHER -> ResetVoice(ClearPrompt([kept EXCEPT !.phase = "pasting"]))
 
 FinishManual(ok) ==
   /\ s.phase = "manual"
-  /\ LET back == [ClearPrompt(s) EXCEPT !.phase = "editing", !.error = IF ok THEN @ ELSE "operation"]
-         lost == [back EXCEPT !.words = [w \in Words |-> [back.words[w] EXCEPT !.body = 0]]]
-     IN s' = ResumeAfterScript(IF Fault = "manual-failure-drops-body" /\ ~ok THEN lost ELSE back)
+  /\ LET back == [(IF ok \/ Fault = "manual-failure-closes-prompt" THEN ClearPrompt(s) ELSE s) EXCEPT
+                    !.phase = "editing", !.error = IF ok THEN @ ELSE "operation"]
+         without(field) == [back EXCEPT !.words = [w \in Words |-> [back.words[w] EXCEPT ![field] = 0]]]
+     IN s' = ResumeAfterScript(
+               CASE Fault = "manual-failure-drops-body" /\ ~ok -> without("body")
+                 [] Fault = "manual-failure-drops-prompt" /\ ~ok -> [without("prompt") EXCEPT !.prompt = FALSE]
+                 [] OTHER -> back)
 
 FinishAuto(ok) ==
   /\ s.phase = "auto"
-  /\ LET restored == [Put(Put(s, s.stopped, "prompt"), Only(s.shownPrompt), "prompt")
-                        EXCEPT !.shownPrompt = NoWord, !.phase = "editing", !.error = "operation"]
+  /\ LET restored == [KeepStoppedPrompt(s) EXCEPT !.phase = "editing", !.error = "operation"]
      IN s' = IF ok THEN ResetVoice(ClearPrompt([Excuse(s, s.stopped) EXCEPT !.phase = "pasting"]))
              ELSE ResumeAfterScript(restored)
 
@@ -466,7 +473,7 @@ TypeOK ==
   /\ Len(s.queue) <= 2 /\ Cardinality(Queued(s)) = Len(s.queue)
   /\ \A w \in Words : s.words[w] \in
        [field : {"none", "body", "prompt"}, round : 0..MaxRounds, excused : BOOLEAN, deleted : BOOLEAN,
-        crossed : BOOLEAN, withdrawn : BOOLEAN, dropped : BOOLEAN, body : 0..2, prompt : 0..2]
+        crossed : BOOLEAN, withdrawn : BOOLEAN, body : 0..2, prompt : 0..2]
 
 Copies(w) == s.words[w].body + s.words[w].prompt
              + (IF s.shown = w THEN 1 ELSE 0) + (IF s.shownPrompt = w THEN 1 ELSE 0)
@@ -492,8 +499,7 @@ MicReleased ==
   /\ s.phase \in {"closed", "pasting", "manual", "auto"} \/ (~s.voice /\ s.stop = "none")
      => ~s.mic /\ s.engine \in {"idle", "failed", "no-model", "retryable"}
 
-DiscardedStaysOut == \A w \in Words :
-  s.words[w].dropped \/ s.words[w].withdrawn => Copies(w) = 0
+DiscardedStaysOut == \A w \in Words : s.words[w].withdrawn => Copies(w) = 0
 PreviewReturns ==
   Editing(s) /\ s.engine = "listening" /\ s.restart = "idle" /\ s.job = "none" => s.preview # "passed"
 
@@ -512,6 +518,9 @@ RetryNeedsUser == [][
 DownloadNeedsFreshStart == [][
   Editing(s) /\ s.engine = "no-model" /\ s'.engine = "preparing" /\ s.phase = s'.phase
     => s.stop = "switch" \/ \E change \in {"toggle", "language"} : ChangeRecognition(change)]_s
+FailedManualKeepsPrompt == [][
+  s.phase = "manual" /\ Editing(s') /\ s'.error = "operation"
+    => s'.prompt = s.prompt /\ \A w \in Words : s'.words[w].prompt >= s.words[w].prompt]_s
 
 Final == \E skip \in BOOLEAN : DeliverFinal(skip, TRUE)
 Preview == \E skip \in BOOLEAN : DeliverPreview(skip)
@@ -522,7 +531,16 @@ NextSpeechArrivesDuringConfirm == s.phase = "stopping" /\ ~s.script /\ s.shown #
 NextSpeechArrivesDuringSwitch == Editing(s) /\ s.stop = "switch" /\ s.shown # NoWord /\ DeliverFinal(TRUE, TRUE)
 SwitchKeepsShownWithoutFinal == Editing(s) /\ s.stop = "switch" /\ s.shown # NoWord /\ FinishEngineStop
 StopTimesOut == Queued(s) \ {s.shown, s.shownPrompt} # {} /\ FinishEngineStop
-ManualWaitsForStop == s.phase = "manual-stopping" /\ Final
+SpeechArrivesDuringManual ==
+  s.phase = "manual-stopping" /\ s.queue # <<>> /\ s.words[Head(s.queue)].field = "body"
+  /\ DeliverFinal(FALSE, TRUE)
+PromptSpeechArrivesDuringManual ==
+  s.phase = "manual-stopping" /\ s.shownPrompt = NoWord /\ DeliverFinal(FALSE, TRUE)
+  /\ \E w \in s'.stopped : s.words[w].field = "prompt" /\ ~s.words[w].crossed
+NextSpeechArrivesDuringManual ==
+  s.phase = "manual-stopping" /\ s.kept = "retained" /\ s.queue # <<>> /\ s.keptWord = Head(s.queue)
+  /\ DeliverFinal(TRUE, TRUE)
+ManualFailureKeepsPromptSpeech == FinishManual(FALSE) /\ s'.prompt /\ \E w \in Words : s'.words[w].prompt = 1
 CapturedSpeechStillArriving == s.preview = "captured" /\ s.kept = "local" /\ Final
 DeletedSpeechStillArriving == s.queue # <<>> /\ s.words[Head(s.queue)].deleted /\ DeliverFinal(FALSE, TRUE)
 SpeechHeldDuringComposition == s.held # {} /\ FinishComposition(TRUE)

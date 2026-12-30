@@ -26,9 +26,10 @@ description: Koecho の音声入力（開始・途中表示・確定結果・認
 | 失敗した後は、次の編集かカーソル移動で聞き取りを再開する。操作がなければ再開しない。音声モデルの取得に失敗した後は、編集でも再開しない | 止まったまま戻らない、または操作なしでマイクが開く | `EditRetries`、`RetryNeedsUser`、`DownloadNeedsFreshStart` |
 | 話した言葉は一度だけ入る | 同じ言葉が二重に入る | `SpokenOnce` |
 | 話した言葉は、話し始めたときの欄に入る | 本文とプロンプトの言葉が入れ替わる | `SpokenField` |
-| 消した言葉、前の回の言葉、認識器が取り下げた言葉、手動スクリプトを始めたときに未表示だった言葉は入らない | 消した文字が戻る、前の文章が混ざる | `DeletedStaysOut`、`RoundIsolated`、`DiscardedStaysOut` |
+| 消した言葉、前の回の言葉、認識器が取り下げた言葉は入らない | 消した文字が戻る、前の文章が混ざる | `DeletedStaysOut`、`RoundIsolated`、`DiscardedStaysOut` |
 | 停止・取消・失敗がどの順で重なっても、停止は終わり、マイクは手放される | マイクが開いたままになる | `MicReleased`、`StopEnds`、`MicEventuallyReleased` |
-| 確定・音声オフ・言語切替の直前に話した言葉と、一度表示された言葉は失われない | 文章の一部が消える | `SpeechKept` |
+| 確定・手動スクリプト・音声オフ・言語切替の直前に話した言葉と、一度表示された言葉は失われない | 文章の一部が消える | `SpeechKept` |
+| 手動スクリプトが失敗したら、プロンプト欄は開いたままで、入った言葉も残る | 指示を書き直すことになる | `FailedManualKeepsPrompt` |
 
 貼り付けやスクリプトの失敗、または貼り付け先がないことを表示している間は、音声の理由はその後ろに隠れる。次の編集で消えて音声の理由に戻り、音声の再開が始まる。この間は、理由が見えているものとして扱う。
 
@@ -41,19 +42,18 @@ description: Koecho の音声入力（開始・途中表示・確定結果・認
 - 途中表示を欄に取り込んでから、新しい認識器が聞き取りを始めるまでに話した言葉（失われることを受け入れると決めてある）
 - 停止を待つ時間（認識の確定と結果の受け取りに、それぞれ最大1秒）が切れたとき、または認識が失敗したときに、まだ表示されていない言葉。表示されていた言葉は残る
 - 認識器が空の確定結果で取り下げた言葉、認識器が何も表示せずに飛ばした言葉
-- 手動スクリプトを始めたときに、まだ表示されていない言葉（今の動き。変えるかは [inbox](../../../backlog/inbox.md) にある）
-- 利用者がパネルを取り消した、または貼り付けが済んだ回の言葉、閉じたプロンプト欄の言葉
+- 利用者がパネルを取り消した、または貼り付けが済んだ回の言葉、閉じたプロンプト欄の言葉、成功したスクリプトに渡したプロンプト欄の言葉
 
 ## 既知の反例
 
-次の2つは規則を破るが、直し方が決まっていない。扱いは [inbox](../../../backlog/inbox.md) にある。モデルは当たる発話だけを規則から除き、`verify.py` は毎回、除外を外した検査で反例が今も出ることを確かめる。
+次の2つは規則を破るが、受け入れると決めてある。理由は、[decisions/](../../../decisions/) にある、作り直す前の認識器の結果を捨てる決定の限界に書いてある。モデルは当たる発話だけを規則から除き、`verify.py` は毎回、除外を外した検査で反例が今も出ることを確かめる。
 
 | 反例 | 除外 | 除外を外した検査 | 除外が隠すもの |
 | --- | --- | --- | --- |
 | 話した直後、表示される前にプロンプト欄を開くか閉じると、言葉が別の欄に入るか失われる。欄を、最初の結果が届いた時点で決めているため | `crossed` | `known-count-crossed-SpokenField`、`known-count-crossed-SpeechKept` | 同じ発話が別の原因で欄を間違えること、認識器の作り直しで失われること。元の欄に戻ってからも印は残る |
 | まだ表示されていない言葉は、編集かカーソル移動で認識器を作り直すと失われる。日本語の変換中の打鍵と変換の確定、文字の削除、プロンプト欄の編集も同じ。音声オフか言語切替の停止中に、途中表示がある欄を編集したときも、その続きの言葉が失われる。前の認識器の結果を捨てるため | `CutOff` | `known-count-cut-off-SpeechKept` | 同じ発話が別の原因で失われること |
 
-直したら、除外と `KNOWN_COUNTEREXAMPLES` の行を消し、除外なしで合格させる。
+動きを変えて反例が出なくなったら、除外と `KNOWN_COUNTEREXAMPLES` の行を消し、除外なしで合格させる。
 
 ## 実行と判定
 
@@ -96,6 +96,7 @@ python3 specs/input-panel/verify.py --logs .tmp/verification/formal-input-panel/
 | 貼り付けに失敗したら、加工前の本文をエラー付きで編集画面に戻す | `pasteFailureRestoresScriptInputAndAllowsRetry` |
 | 前の回の貼り付けや古いスクリプトの結果と後片付けは、今の回に影響しない | `stalePasteFailurePreservesTheCurrentEditorAndTarget`、`escapeStopsScriptAndOldCompletionCannotClearNextRun` |
 | 自動スクリプトは確定時の選択で固定する。失敗したら貼り付けず、加工前の本文とプロンプト欄を残す | `confirmationKeepsAcceptedScriptAndFinalizesIMEAndSpeech`、`autoScriptFailureResumesEditingWithTheSelectedVoiceSetting`、`autoScriptFailureKeepsSpeechInOpenPrompt`、`autoScriptFailurePreservesPromptPreview` |
+| 手動スクリプトには、停止の間に届いた言葉も入れた本文、指示、選択範囲を渡す。失敗したら、本文と、開いたままのプロンプト欄と指示を残す | `manualScriptReceivesBodySpeechFinishedWhileStopping`、`manualScriptSelectionMatchesBodyAfterSpeechFinishesWhileStopping`、`failedManualScriptKeepsPromptWithSpeechFinishedWhileStopping`、`failedManualScriptKeepsPromptWithoutVoiceUntilEscape` |
 | 貼り付けやスクリプトの失敗理由を、音声のエラーより先に表示する | `operationFailureTakesPriorityOverVoiceError` |
 | 復元の直前にクリップボードの更新番号が変わっていれば、復元しない | `clipboardPasterRestoresOnlyWithoutAnExternalCopy` |
 
@@ -121,7 +122,7 @@ scripts/verify.py app-tests --run <未使用の名前> --only KoechoTests/VoiceI
 - 操作に数えるのは、編集、カーソル移動、日本語変換、削除、プロンプト欄の開閉と編集、音声のオン・オフ、言語切替、確定、手動スクリプト、取消。認識器の動きと失敗は数えず、いつでも起きるものとする。
 - 認識器の結果は、遅れる、途中表示なしで確定する、空で確定する、確定せずに次へ進む、届かないまま停止が終わる場合を含む。認識器の中で待つ結果は2つまで。
 - 停止、スクリプト、貼り付けは、結果を返すか時間切れになるとする。OS の認識器が同じ音声をもう一度返す場合は扱わない。
-- 停止は、結果が残っていても時間切れで終わりうるものとする。このため、時間内に届いた結果を受け取らない誤りは、特定の操作の停止だけで起きると、モデルでは時間切れと区別できない。停止中に届いた結果が入ることは、確定・オフ・言語切替それぞれのアプリのテストで確かめる。
+- 停止は、結果が残っていても時間切れで終わりうるものとする。このため、停止を待たずに打ち切る誤りは、特定の操作の停止だけで起きると、モデルでは時間切れと区別できない。届いた結果を受け取ってから捨てる誤りは検出する。スクリプトに渡した値もモデルにはないので、残った言葉がスクリプトにも渡ったかは確かめない。停止中に届いた結果が入り、スクリプトにも渡ることは、確定・手動スクリプト・オフ・言語切替それぞれのアプリのテストで確かめる。
 - 前の作り直しが後から終わる動き（`EndOldRestart`）は、どの回のものかを区別しない。前の回の停止やマイクの取得が後から終わる動きは扱わない。実コードは番号で照合する。
 - 空の本文での確定は扱わない。
 - プロンプト欄を開く操作と、音声の宛先がプロンプト欄に変わる時点は、同時に起きるものとする。実際は画面の更新を挟むので、その間に届いた結果の扱いは調べていない。
@@ -130,4 +131,4 @@ scripts/verify.py app-tests --run <未使用の名前> --only KoechoTests/VoiceI
 
 ## 確認した commit
 
-モデルが製品コードを表すと確認した commit は `259b9264b8d290790dac1438a4091b2dbc5a7460`。
+モデルが製品コードを表すと確認した commit は `3ff11ac6783ff64018ca79a3d27bf2f0af07f534`。
