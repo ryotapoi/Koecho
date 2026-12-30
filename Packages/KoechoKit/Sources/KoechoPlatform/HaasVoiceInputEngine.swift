@@ -3,6 +3,20 @@ import HaasRecognition
 import KoechoCore
 import os
 
+public enum HaasModel: CaseIterable, Sendable {
+  case fp16
+  case int8
+
+  var recognizer: HaasRecognizer {
+    switch self {
+    case .fp16: .fp16
+    case .int8: .int8
+    }
+  }
+
+  var isInstalled: Bool { FileManager.default.fileExists(atPath: recognizer.directory.path) }
+}
+
 @MainActor
 public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartable, PreviewCapturing {
   private static let secondsToFinishSpeech = 5.0
@@ -36,13 +50,13 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
       SpeechAnalyzerEngine.configureAudioInput
   }
 
-  public convenience init(deviceUID: String?) {
+  public convenience init(deviceUID: String?, model: HaasModel) {
     self.init(
-      deviceUID: deviceUID, recognizer: .shared, audioInputExclusiveAccess: .shared, dependencies: Dependencies())
+      deviceUID: deviceUID, recognizer: model.recognizer, audioInputExclusiveAccess: .shared, dependencies: Dependencies())
   }
 
   init(
-    deviceUID: String?, recognizer: HaasRecognizer = .shared, audioInputExclusiveAccess: AudioInputExclusiveAccess,
+    deviceUID: String?, recognizer: HaasRecognizer, audioInputExclusiveAccess: AudioInputExclusiveAccess,
     dependencies: Dependencies
   ) {
     self.deviceUID = deviceUID
@@ -210,6 +224,7 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
   private func startTranscription(_ stream: AsyncStream<[Float]>, token: AsyncOperationToken) {
     let recognizer = recognizer
     transcriptionTask = Task { @MainActor [weak self] in
+      await recognizer.releaseOtherModels()
       if await !recognizer.isLoaded { self?.updateStatus(.loadingModel, token) }
       let failure: VoiceInputEngineError
       do {

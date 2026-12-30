@@ -7,18 +7,17 @@ import Testing
 @testable import Koecho
 @testable import KoechoPlatform
 
-private let haasIsInstalled = FileManager.default.fileExists(
-  atPath: URL.applicationSupportDirectory.appending(path: "Koecho-Haas/Haas-ja-v1.5-fp16").path)
+private let installedModels = HaasModel.allCases.filter(\.isInstalled)
 
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct InputPanelHaasFileTests {
-  @Test(.enabled(if: haasIsInstalled))
-  func typingWhileSpeakingKeepsEveryWordOnce() async throws {
+  @Test(arguments: installedModels)
+  func typingWhileSpeakingKeepsEveryWordOnce(model: HaasModel) async throws {
     let fixture = SpeechAudioFixture.sightseeing
     let input = try OfflineSpeechInput(fixture.fileURL())
     let engine = HaasVoiceInputEngine(
-      deviceUID: nil, audioInputExclusiveAccess: AudioInputExclusiveAccess(),
+      deviceUID: nil, recognizer: model.recognizer, audioInputExclusiveAccess: AudioInputExclusiveAccess(),
       dependencies: .init(
         permissionAction: { .proceed },
         audioInput: { engine, _ in .init(format: try input.configure(engine), notice: nil) }))

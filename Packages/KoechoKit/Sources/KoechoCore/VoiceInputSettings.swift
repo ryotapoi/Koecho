@@ -5,6 +5,7 @@ import os
 public enum SpeechRecognizerKind: String, CaseIterable, Sendable {
   case macOS
   case haas
+  case haasInt8
 }
 
 @MainActor @Observable

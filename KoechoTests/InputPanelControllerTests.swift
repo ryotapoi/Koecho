@@ -512,6 +512,8 @@ struct InputPanelControllerTests {
     await ctx.controller.changeRecognition(.japaneseRecognizer(.haas))
     #expect(recognizers.count == initialCount + 1)
     #expect(recognizers.last == .haas)
+    await ctx.controller.changeRecognition(.japaneseRecognizer(.haasInt8))
+    #expect(recognizers.last == .haasInt8)
 
     await ctx.controller.changeRecognition(.language("en-US"))
     #expect(recognizers.last == .macOS)

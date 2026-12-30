@@ -46,7 +46,8 @@ struct VoiceInputSection: View {
       languageSection
       Picker("Japanese recognition", selection: japaneseRecognizer) {
         Text(verbatim: "macOS").tag(SpeechRecognizerKind.macOS)
-        Text("Haas (experimental)").tag(SpeechRecognizerKind.haas)
+        Text("Haas FP16 (experimental)").tag(SpeechRecognizerKind.haas)
+        Text("Haas INT8 (experimental)").tag(SpeechRecognizerKind.haasInt8)
       }
       .disabled(!appState.inputPanel.canChangeRecognition)
     }

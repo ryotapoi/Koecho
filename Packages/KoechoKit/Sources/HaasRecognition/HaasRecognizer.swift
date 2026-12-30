@@ -1,3 +1,4 @@
+import CoreML
 import Foundation
 import HaasCoreML
 import KoechoCore
@@ -13,9 +14,10 @@ public struct HaasUpdate: Equatable, Sendable {
 }
 
 public actor HaasRecognizer {
-  public static let shared = HaasRecognizer(directory: defaultDirectory)
-  public static let defaultDirectory = URL.applicationSupportDirectory
-    .appending(path: "Koecho-Haas/Haas-ja-v1.5-fp16", directoryHint: .isDirectory)
+  public static let fp16 = HaasRecognizer(
+    directory: installed("Haas-ja-v1.5-fp16"), computeUnits: .cpuAndGPU)
+  public static let int8 = HaasRecognizer(
+    directory: installed("Haas-ja-v1.5-int8"), computeUnits: .cpuAndNeuralEngine)
   private static let chunk = 2
   private static let right = 12
 
@@ -23,14 +25,31 @@ public actor HaasRecognizer {
     let transcriber: HaasTranscriber
   }
 
-  private let directory: URL
+  public nonisolated let directory: URL
+  private let computeUnits: MLComputeUnits
   private var loading: Task<Model, any Error>?
   private var loadOwner = AsyncOperationOwner()
   private var lastSession: Task<Void, any Error>?
   public private(set) var isLoaded = false
 
-  public init(directory: URL) {
+  public init(directory: URL, computeUnits: MLComputeUnits) {
     self.directory = directory
+    self.computeUnits = computeUnits
+  }
+
+  private static func installed(_ name: String) -> URL {
+    .applicationSupportDirectory.appending(path: "Koecho-Haas/\(name)", directoryHint: .isDirectory)
+  }
+
+  public func releaseOtherModels() async {
+    for other in [Self.fp16, Self.int8] where other !== self { await other.releaseModel() }
+  }
+
+  private func releaseModel() {
+    loadOwner.invalidate()
+    loading = nil
+    lastSession = nil
+    isLoaded = false
   }
 
   public func load() async throws {
@@ -67,8 +86,8 @@ public actor HaasRecognizer {
 
   private func startLoading() -> Task<Model, any Error> {
     _ = loadOwner.begin()
-    let task = Task { [directory] in
-      let transcriber = try await HaasTranscriber.load(directory: directory, computeUnits: .cpuAndGPU)
+    let task = Task { [directory, computeUnits] in
+      let transcriber = try await HaasTranscriber.load(directory: directory, computeUnits: computeUnits)
       try await transcriber.prepare(streaming: true, chunk: Self.chunk, right: Self.right)
       return Model(transcriber: transcriber)
     }

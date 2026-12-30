@@ -39,7 +39,9 @@ final class InputPanelController {
       case .macOS:
         SpeechAnalyzerEngine(locale: locale, deviceUID: deviceUID, onModelPrepared: onModelPrepared)
       case .haas:
-        HaasVoiceInputEngine(deviceUID: deviceUID)
+        HaasVoiceInputEngine(deviceUID: deviceUID, model: .fp16)
+      case .haasInt8:
+        HaasVoiceInputEngine(deviceUID: deviceUID, model: .int8)
       }
     },
     historyStore: HistoryStore,

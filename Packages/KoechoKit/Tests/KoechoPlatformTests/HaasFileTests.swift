@@ -6,17 +6,17 @@ import Testing
 
 @testable import KoechoPlatform
 
-private let haasIsInstalled = FileManager.default.fileExists(atPath: HaasRecognizer.defaultDirectory.path)
+private let installedModels = HaasModel.allCases.filter(\.isInstalled)
 
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct HaasFileTests {
-  @Test(.enabled(if: haasIsInstalled))
-  func stopDeliversFinalSpeechAndReleasesAudioInput() async throws {
+  @Test(arguments: installedModels)
+  func stopDeliversFinalSpeechAndReleasesAudioInput(model: HaasModel) async throws {
     let fixture = SpeechAudioFixture.sightseeing
     let input = try OfflineSpeechInput(fixture.fileURL())
     let access = AudioInputExclusiveAccess()
-    let engine = makeEngine(input: input, access: access)
+    let engine = makeEngine(input: input, access: access, recognizer: model.recognizer)
     let recorder = SpeechResultRecorder()
     engine.delegate = recorder
     defer { engine.cancel() }
@@ -39,11 +39,20 @@ struct HaasFileTests {
     #expect(!access.isInUse)
   }
 
+  @Test(.enabled(if: installedModels == HaasModel.allCases))
+  func switchingModelsReleasesTheOther() async throws {
+    try await HaasRecognizer.fp16.load()
+    await HaasRecognizer.int8.releaseOtherModels()
+    #expect(await !HaasRecognizer.fp16.isLoaded)
+    try await HaasRecognizer.fp16.load()
+    #expect(await HaasRecognizer.fp16.isLoaded)
+  }
+
   @Test func missingModelIsReportedAndEditingDoesNotRetry() async throws {
     let input = try OfflineSpeechInput(SpeechAudioFixture.sightseeing.fileURL())
     let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let access = AudioInputExclusiveAccess()
-    let engine = makeEngine(input: input, access: access, recognizer: HaasRecognizer(directory: missing))
+    let engine = makeEngine(input: input, access: access, recognizer: HaasRecognizer(directory: missing, computeUnits: .cpuOnly))
     let recorder = SpeechResultRecorder()
     engine.delegate = recorder
     engine.start()
@@ -57,7 +66,7 @@ struct HaasFileTests {
   }
 
   private func makeEngine(
-    input: OfflineSpeechInput, access: AudioInputExclusiveAccess, recognizer: HaasRecognizer = .shared
+    input: OfflineSpeechInput, access: AudioInputExclusiveAccess, recognizer: HaasRecognizer
   ) -> HaasVoiceInputEngine {
     HaasVoiceInputEngine(
       deviceUID: nil, recognizer: recognizer, audioInputExclusiveAccess: access,

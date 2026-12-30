@@ -2184,12 +2184,22 @@
         }
       }
     },
-    "Haas (experimental)" : {
+    "Haas FP16 (experimental)" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Haas（試験版）"
+            "value" : "Haas FP16（試験版）"
+          }
+        }
+      }
+    },
+    "Haas INT8 (experimental)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas INT8（試験版）"
           }
         }
       }
