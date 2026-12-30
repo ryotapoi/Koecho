@@ -51,8 +51,9 @@ struct InputPanelStateTests {
     let stopped = try #require(advance(stopping, .finishConfirmStop(id)))
     let pasting = try #require(advance(stopped, .collect(id, "text")))
     let manualStopping = try #require(advance(
-      editing, .startManual(id: id, script: script, input: "text", context: .init())))
-    let manual = try #require(advance(manualStopping, .finishManualStop(id)))
+      editing, .startManual(id: id, script: script, speechTarget: .textEditor)))
+    let manual = try #require(advance(
+      manualStopping, .finishManualStop(id, input: "text", context: .init())))
     let autoStopping = try #require(advance(
       editing, .confirm(id: id, target: .current, script: script, speechTarget: .textEditor)))
     let autoStopped = try #require(advance(autoStopping, .finishConfirmStop(id)))
@@ -105,7 +106,7 @@ struct InputPanelStateTests {
     let editing = try #require(advance(.closed, .openWithHotkey(UUID())))
     let prompting = try #require(advance(editing, .showPrompt(selected)))
     let running = try #require(advance(prompting, .startManual(
-      id: UUID(), script: selected, input: "text", context: .init())))
+      id: UUID(), script: selected, speechTarget: .prompt)))
 
     let actions = prompting.availableActions()
     #expect(actions.undoScriptDisabled)
@@ -137,6 +138,13 @@ extension InputPanelStateTests {
     var round: UUID
     var prompt: Script?
     var restoredInput: String?
+  }
+
+  private struct ManualStartSnapshot: Equatable {
+    var id: UUID
+    var editor: EditorSnapshot
+    var script: Script
+    var speechTarget: InputPanelState.SpeechTarget
   }
 
   private struct ManualSnapshot: Equatable {
@@ -181,7 +189,7 @@ extension InputPanelStateTests {
     case closed
     case deferredOpen
     case editing(EditorSnapshot)
-    case manualStopping(ManualSnapshot)
+    case manualStopping(ManualStartSnapshot)
     case manual(ManualSnapshot)
     case stopping(ConfirmationSnapshot)
     case stopped(ConfirmationSnapshot)
@@ -201,7 +209,8 @@ extension InputPanelStateTests {
     case selectScript, changeRecognition, noTarget, speak, deliverSpeech
     case showPrompt, showPromptForPlainScript, closePrompt
     case startPlain, startPrompted, startOtherPrompt, startBuiltin
-    case finishManualStop, staleManualStop, finishManualUnchanged, finishManualChanged, staleManual
+    case finishManualStop, staleManualStop, finishManualUnchanged, finishManualChanged, failManual
+    case staleManual, staleManualFailure
     case confirmPlain, confirmScripted, finishConfirmStop, staleConfirmStop
     case collect, collectEmpty, staleCollect, finishAuto, failAuto, staleAuto, staleAutoFailure
     case finishPaste, failPaste, stalePaste, stalePasteFailure, escape
@@ -235,8 +244,9 @@ extension InputPanelStateTests {
         .discardRestoredInput(ifChangedTo: output), .selectScript, .changeRecognition, .noTarget,
         .speak, .deliverSpeech, .showPrompt(prompted), .showPrompt(plain), .closePrompt,
         manualAction(plain), manualAction(prompted), manualAction(otherPrompt), manualAction(builtin),
-        .finishManualStop(id), .finishManualStop(oldID),
-        .finishManual(id, body: input), .finishManual(id, body: output), .finishManual(oldID, body: output),
+        .finishManualStop(id, input: input, context: context), .finishManualStop(oldID, input: input, context: context),
+        .finishManual(id, output: input), .finishManual(id, output: output), .finishManual(id, output: nil),
+        .finishManual(oldID, output: output), .finishManual(oldID, output: nil),
         confirmAction(nil, .textEditor), confirmAction(plain, .prompt),
         .finishConfirmStop(id), .finishConfirmStop(oldID),
         .collect(id, input), .collect(id, ""), .collect(oldID, input),
@@ -248,7 +258,7 @@ extension InputPanelStateTests {
     }
 
     func manualAction(_ script: Script) -> InputPanelState.Action {
-      .startManual(id: id, script: script, input: input, context: context)
+      .startManual(id: id, script: script, speechTarget: .prompt)
     }
 
     func confirmAction(_ script: Script?, _ speechTarget: InputPanelState.SpeechTarget) -> InputPanelState.Action {
@@ -271,11 +281,17 @@ extension InputPanelStateTests {
           rows.append(Scenario(state: .editing(editor), path: path))
 
           let script = prompt ?? plain
-          let manual = ManualSnapshot(
-            id: id, editor: editor, script: script, input: input, context: InputPanelStateTests.contextFields(context))
           let manualPath = path + [manualAction(script)]
-          rows.append(Scenario(state: .manualStopping(manual), path: manualPath))
-          rows.append(Scenario(state: .manual(manual), path: manualPath + [.finishManualStop(id)]))
+          rows.append(Scenario(
+            state: .manualStopping(ManualStartSnapshot(id: id, editor: editor, script: script, speechTarget: .prompt)),
+            path: manualPath))
+          for collected in [input, "changed while stopping"] {
+            let manual = ManualSnapshot(id: id, editor: editor, script: script, input: collected,
+              context: InputPanelStateTests.contextFields(context))
+            rows.append(Scenario(
+              state: .manual(manual),
+              path: manualPath + [.finishManualStop(id, input: collected, context: context)]))
+          }
 
           for autoScript in [nil, plain] {
             let speechTarget: InputPanelState.SpeechTarget = prompt == nil ? .textEditor : .prompt
@@ -328,14 +344,16 @@ extension InputPanelStateTests {
       case .showPrompt(prompted): .showPrompt
       case .showPrompt: .showPromptForPlainScript
       case .closePrompt: .closePrompt
-      case .startManual(_, plain, _, _): .startPlain
-      case .startManual(_, prompted, _, _): .startPrompted
-      case .startManual(_, builtin, _, _): .startBuiltin
+      case .startManual(_, plain, _): .startPlain
+      case .startManual(_, prompted, _): .startPrompted
+      case .startManual(_, builtin, _): .startBuiltin
       case .startManual: .startOtherPrompt
-      case .finishManualStop(id): .finishManualStop
+      case .finishManualStop(id, _, _): .finishManualStop
       case .finishManualStop: .staleManualStop
       case .finishManual(id, input): .finishManualUnchanged
+      case .finishManual(id, nil): .failManual
       case .finishManual(id, _): .finishManualChanged
+      case .finishManual(_, nil): .staleManualFailure
       case .finishManual: .staleManual
       case .confirm(_, _, nil, _): .confirmPlain
       case .confirm: .confirmScripted
@@ -370,14 +388,22 @@ extension InputPanelStateTests {
         ]
       case .editing(let editor):
         return editingReception(editor)
-      case .manualStopping(let job):
-        return [.finishManualStop: .advanced(.manual(job)), .escape: .advanced(.closed)]
+      case .manualStopping(let start):
+        return [
+          .finishManualStop: .advanced(.manual(ManualSnapshot(
+            id: id, editor: start.editor, script: start.script, input: input,
+            context: InputPanelStateTests.contextFields(context)))),
+          .deliverSpeech: .accepted, .escape: .advanced(.closed),
+        ]
       case .manual(let job):
         let cleared = EditorSnapshot(round: job.editor.round)
+        var failed = job.editor
+        if job.input != input { failed.restoredInput = nil }
         return [
           .finishManualUnchanged: .advanced(.editing(EditorSnapshot(
             round: cleared.round, restoredInput: job.editor.restoredInput))),
           .finishManualChanged: .advanced(.editing(cleared)),
+          .failManual: .advanced(.editing(failed)),
           .escape: .advanced(.closed),
         ]
       case .stopping(let attempt):
@@ -422,8 +448,7 @@ extension InputPanelStateTests {
       let withoutRestoredInput = EditorSnapshot(round: editor.round, prompt: editor.prompt)
       let discard: Reception = editor.restoredInput == nil ? .accepted : .advanced(.editing(withoutRestoredInput))
       func manual(_ script: Script) -> Reception {
-        .advanced(.manualStopping(ManualSnapshot(id: id, editor: editor, script: script, input: input,
-          context: InputPanelStateTests.contextFields(context))))
+        .advanced(.manualStopping(ManualStartSnapshot(id: id, editor: editor, script: script, speechTarget: .prompt)))
       }
       var accepted: [Probe: Reception] = [
         .edit: .accepted, .markJapanese: .accepted, .deleteSpeech: .accepted,
@@ -469,7 +494,9 @@ extension InputPanelStateTests {
     case .closed: return .closed
     case .deferredOpen: return .deferredOpen
     case .editing(let value): return .editing(editor(value))
-    case .manualStopping(let job): return .manualStopping(manual(job))
+    case .manualStopping(let start):
+      return .manualStopping(ManualStartSnapshot(
+        id: start.id, editor: editor(start.editor), script: start.script, speechTarget: start.speechTarget))
     case .manual(let job): return .manual(manual(job))
     case .stopping(let attempt): return .stopping(confirmation(attempt))
     case .stopped(let attempt): return .stopped(confirmation(attempt))

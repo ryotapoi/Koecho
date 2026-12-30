@@ -48,18 +48,14 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     restartTranscriberIfNeeded()
   }
 
-  func prepareForConfirmation(retainPreview: Bool) {
-    prepareForManualStop()
+  func prepareForPanelStop(retainPreview: Bool) {
+    appState.voiceInputNotice = nil
+    recognition.transition(.abandonRestart)
+    restartTranscriberTask?.cancel()
     if retainPreview, let textView, let insertionPoint = textView.retainVolatileTextForConfirmation() {
       voiceInsertionPoint = insertionPoint
       appState.setInputText(textView.finalizedString)
     }
-  }
-
-  func prepareForManualStop() {
-    appState.voiceInputNotice = nil
-    recognition.transition(.abandonRestart)
-    restartTranscriberTask?.cancel()
   }
 
   func finishScriptSpeech() {
@@ -294,23 +290,9 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInput(didFinalize text: String) {
     switch appState.advanceInputPanel(.deliverSpeech) {
     case .stopping(let attempt):
-      guard !recognition.isCapturedSession(sessionID) else { return }
-      switch consumeSpeechDestination(defaultingTo: attempt.speechTarget) {
-      case .field(.prompt) where attempt.script != nil:
-        stoppedPromptSpeech = (stoppedPromptSpeech ?? "") + text
-      case .field(.textEditor):
-        recognition.transition(.receiveFinal(sessionID))
-        let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
-        if attempt.script == nil { textView?.clearVolatileText() }
-        if let textView,
-          let insertionPoint = textView.finalizeSpeechForConfirmation(text, at: speechPosition)
-        {
-          voiceInsertionPoint = insertionPoint
-          appState.setInputText(textView.finalizedString)
-        }
-      case .field(.prompt), .closedPrompt:
-        break
-      }
+      receiveFinalWhileStopping(text, for: attempt.speechTarget, runsScript: attempt.script != nil)
+    case .manualStopping(let start):
+      receiveFinalWhileStopping(text, for: start.speechTarget, runsScript: true)
     case .editing:
       guard !recognition.isCapturedSession(sessionID) else {
         logger.notice(
@@ -342,6 +324,36 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       }
     default:
       break
+    }
+  }
+
+  private func receiveFinalWhileStopping(
+    _ text: String, for target: InputPanelState.SpeechTarget, runsScript: Bool
+  ) {
+    guard !recognition.isCapturedSession(sessionID) else { return }
+    switch consumeSpeechDestination(defaultingTo: target) {
+    case .field(.prompt) where runsScript:
+      stoppedPromptSpeech = (stoppedPromptSpeech ?? "") + text
+    case .field(.textEditor):
+      recognition.transition(.receiveFinal(sessionID))
+      let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
+      if !runsScript { textView?.clearVolatileText() }
+      if let textView,
+        let insertionPoint = textView.finalizeSpeechForConfirmation(text, at: speechPosition)
+      {
+        voiceInsertionPoint = insertionPoint
+        appState.setInputText(textView.finalizedString)
+      }
+    case .field(.prompt), .closedPrompt:
+      break
+    }
+  }
+
+  private var isStoppingToRunScript: Bool {
+    switch appState.inputPanel {
+    case .manualStopping: true
+    case .stopping(let attempt): attempt.script != nil
+    default: false
     }
   }
 
@@ -382,7 +394,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func voiceInputDidAdvancePastPreview() {
     guard !recognition.isCapturedSession(sessionID) else { return }
-    if case .stopping(let attempt) = appState.inputPanel, attempt.script != nil {
+    if isStoppingToRunScript {
       keepBodyPreview()
       if !appState.volatilePromptText.isEmpty {
         stoppedPromptSpeech = stoppedPromptSpeech ?? appState.volatilePromptText

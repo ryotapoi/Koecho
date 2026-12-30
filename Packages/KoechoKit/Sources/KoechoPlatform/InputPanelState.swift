@@ -21,6 +21,13 @@ public enum InputPanelState {
     public fileprivate(set) var restoredScriptInput: String?
   }
 
+  public struct ManualStart {
+    public let id: UUID
+    public let editor: Editor
+    public let script: Script
+    public let speechTarget: SpeechTarget
+  }
+
   public struct Manual {
     public let id: UUID
     public let editor: Editor
@@ -72,7 +79,7 @@ public enum InputPanelState {
   case closed
   case deferredOpen
   case editing(Editor)
-  case manualStopping(Manual)
+  case manualStopping(ManualStart)
   case manual(Manual)
   case stopping(Confirmation)
   case stopped(Confirmation)
@@ -94,9 +101,9 @@ public enum InputPanelState {
     case deliverSpeech
     case showPrompt(Script)
     case closePrompt
-    case startManual(id: UUID, script: Script, input: String, context: ScriptRunnerContext)
-    case finishManualStop(UUID)
-    case finishManual(UUID, body: String)
+    case startManual(id: UUID, script: Script, speechTarget: SpeechTarget)
+    case finishManualStop(UUID, input: String, context: ScriptRunnerContext)
+    case finishManual(UUID, output: String?)
     case confirm(id: UUID, target: NSRunningApplication, script: Script?, speechTarget: SpeechTarget)
     case finishConfirmStop(UUID)
     case collect(UUID, String)
@@ -119,7 +126,7 @@ public enum InputPanelState {
       return .advanced(.pasting(paste))
     case (.edit, .editing), (.markJapanese, .editing), (.deleteSpeech, .editing),
       (.noTarget, .editing), (.speak, .editing), (.deliverSpeech, .editing),
-      (.deliverSpeech, .stopping):
+      (.deliverSpeech, .manualStopping), (.deliverSpeech, .stopping):
       return .accepted
     case (.changeRecognition, .closed), (.changeRecognition, .deferredOpen), (.changeRecognition, .editing),
       (.selectScript, .closed), (.selectScript, .deferredOpen), (.selectScript, .editing):
@@ -141,16 +148,17 @@ public enum InputPanelState {
     case (.closePrompt, .editing(var editor)) where editor.round.prompt != nil:
       editor.round.prompt = nil
       return .advanced(.editing(editor))
-    case (.startManual(let id, let script, let input, let context), .editing(let editor))
+    case (.startManual(let id, let script, let speechTarget), .editing(let editor))
       where acceptsManual(script) && script.kind != .builtin:
-      return .advanced(.manualStopping(Manual(
-        id: id, editor: editor, script: script, input: input, context: context)))
-    case (.finishManualStop(let id), .manualStopping(let job)) where job.id == id:
-      return .advanced(.manual(job))
-    case (.finishManual(let id, let body), .manual(let job)) where job.id == id:
+      return .advanced(.manualStopping(ManualStart(
+        id: id, editor: editor, script: script, speechTarget: speechTarget)))
+    case (.finishManualStop(let id, let input, let context), .manualStopping(let start)) where start.id == id:
+      return .advanced(.manual(Manual(
+        id: id, editor: start.editor, script: start.script, input: input, context: context)))
+    case (.finishManual(let id, let output), .manual(let job)) where job.id == id:
       var editor = job.editor
-      editor.round.prompt = nil
-      if editor.restoredScriptInput?.utf8.elementsEqual(body.utf8) != true {
+      if output != nil { editor.round.prompt = nil }
+      if editor.restoredScriptInput?.utf8.elementsEqual((output ?? job.input).utf8) != true {
         editor.restoredScriptInput = nil
       }
       return .advanced(.editing(editor))
@@ -193,7 +201,8 @@ public enum InputPanelState {
     switch self {
     case .closed, .deferredOpen, .pasting: nil
     case .editing(let editor): editor.round
-    case .manualStopping(let job), .manual(let job): job.editor.round
+    case .manualStopping(let start): start.editor.round
+    case .manual(let job): job.editor.round
     case .stopping(let attempt), .stopped(let attempt): attempt.editor.round
     case .auto(let job): job.round
     }

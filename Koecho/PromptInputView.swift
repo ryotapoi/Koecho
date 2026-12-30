@@ -138,7 +138,7 @@ struct PromptInputView: View {
   return VStack(spacing: 8) {
     Wrapper(panelActions: InputPanelState.closed.availableActions())
     Wrapper(panelActions: panelActions(
-      after: .startManual(id: id, script: script, input: "", context: .init())))
+      after: .startManual(id: id, script: script, speechTarget: .prompt)))
     Wrapper(panelActions: panelActions(
       after: .confirm(id: id, target: .current, script: nil, speechTarget: .prompt)))
     Wrapper(panelActions: panelActions(

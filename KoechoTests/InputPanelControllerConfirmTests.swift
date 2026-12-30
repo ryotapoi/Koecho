@@ -2370,3 +2370,151 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "before|after body")
   }
 }
+
+extension InputPanelControllerTests {
+  struct SpeechDuringManualStop: CustomTestStringConvertible {
+    var final: String?
+    var movesOn: Bool
+    var kept: String { (final ?? " draft") + (movesOn ? " next" : "") }
+    var testDescription: String { "final \(final ?? "none"), moves on \(movesOn)" }
+
+    @MainActor
+    func deliver(to engine: MockRestartableVoiceInputEngine?) {
+      if let final { engine?.delegate?.voiceInput(didFinalize: final) }
+      guard movesOn else { return }
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: " next")
+    }
+
+    static let all = [nil, " corrected", ""].flatMap { final in
+      [false, true].map { SpeechDuringManualStop(final: final, movesOn: $0) }
+    }
+  }
+
+  @Test(arguments: SpeechDuringManualStop.all, [true, false])
+  func manualScriptReceivesBodySpeechFinishedWhileStopping(
+    speech: SpeechDuringManualStop, succeeds: Bool
+  ) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(name: "Manual", scriptPath: succeeds ? "tr a-z A-Z" : "exit 7", shortcutKey: shortcut)
+    ]
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    engine.onStop = { [weak engine] in speech.deliver(to: engine) }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    let input = "before|" + speech.kept + "after"
+    #expect(view.string == (succeeds ? input.uppercased() : input))
+    #expect(ctx.appState.inputText == view.string)
+    #expect(ctx.appState.scriptUndoText == (succeeds ? input : nil))
+    #expect(engine.state == .listening)
+  }
+
+  @Test(arguments: SpeechDuringManualStop.all)
+  func failedManualScriptKeepsPromptWithSpeechFinishedWhileStopping(speech: SpeechDuringManualStop) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(
+        name: "Prompt",
+        scriptPath: "case \"$KOECHO_PROMPT\" in *retry) printf '%s' \"$KOECHO_PROMPT\";; *) printf '<%s>' \"$KOECHO_PROMPT\" >&2; exit 7;; esac",
+        shortcutKey: shortcut, requiresPrompt: true)
+    ]
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    let prompt = try #require(ctx.appState.promptScript)
+    let panel = ctx.controller.panel
+    func promptFieldText() -> String? {
+      panel.contentView?.layoutSubtreeIfNeeded()
+      guard let editor = panel.firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
+      return editor.string
+    }
+    try #require(try await waitForCondition(timeout: .seconds(2)) { promptFieldText() != nil })
+    ctx.appState.promptText = "typed"
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    engine.onStop = { [weak engine] in speech.deliver(to: engine) }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    let kept = "typed" + speech.kept
+    #expect(ctx.appState.promptScript == prompt)
+    #expect(ctx.appState.promptText == kept)
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+    #expect(ctx.appState.errorMessage?.contains("<\(kept)>") == true)
+    #expect(view.string == "before|after")
+    #expect(try await waitForCondition(timeout: .seconds(2)) { promptFieldText() == kept })
+
+    engine.onStop = nil
+    engine.delegate?.voiceInput(didFinalize: " retry")
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    #expect(view.string == kept + " retry")
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(ctx.appState.errorMessage == nil)
+  }
+
+  @Test func failedManualScriptKeepsPromptWithoutVoiceUntilEscape() async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext(voiceOn: false)
+    ctx.appState.settings.script.scripts = [
+      Script(name: "Prompt", scriptPath: "exit 7", shortcutKey: shortcut, requiresPrompt: true)
+    ]
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    ctx.appState.promptText = "typed"
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    #expect(ctx.appState.promptScript != nil)
+    #expect(ctx.appState.promptText == "typed")
+    #expect(engine.state != .listening)
+
+    ctx.controller.panel.onEscape?()
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(view.string == "before|after")
+  }
+
+  @Test func manualScriptSelectionMatchesBodyAfterSpeechFinishesWhileStopping() async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(
+        name: "Selection",
+        scriptPath: "cat; printf '[%s:%s-%s]' \"$KOECHO_SELECTION\" \"$KOECHO_SELECTION_START\" \"$KOECHO_SELECTION_END\"",
+        shortcutKey: shortcut)
+    ]
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: "after".utf16.count))
+    engine.onStop = { [weak engine] in engine?.delegate?.voiceInput(didFinalize: "late ") }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    #expect(view.string == "before|late after[after:12-17]")
+  }
+
+  @Test func cancellingManualStopDropsItsSpeechFromTheNextPanel() async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: " spoken")
+      for await _ in release.stream { break }
+    }
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    let manual = try #require(ctx.controller.shortcutScriptTask)
+    try #require(try await waitForCondition(timeout: .seconds(2)) { engine.state == .stopping })
+
+    ctx.controller.panel.onEscape?()
+    ctx.controller.showPanel()
+    release.continuation.finish()
+    await manual.value
+
+    #expect(ctx.appState.inputPanel.isEditing)
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(view.string.isEmpty)
+  }
+}
