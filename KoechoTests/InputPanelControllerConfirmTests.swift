@@ -1239,6 +1239,57 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedTexts == [expected])
   }
 
+  enum NextSectionMoment: CaseIterable {
+    case editing, confirming, turningVoiceOff, changingLanguage
+  }
+
+  @Test(arguments: NextSectionMoment.allCases, [true, false])
+  func shownSpeechSurvivesWhenRecognitionMovesToNextSection(moment: NextSectionMoment, nextIsEmpty: Bool) async throws {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "first")
+    try #require(view.string == "before|firstafter")
+
+    let moveToNextSection = { [weak engine] in
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: nextIsEmpty ? "" : " second")
+    }
+    engine.onStop = { moveToNextSection() }
+    switch moment {
+    case .editing:
+      moveToNextSection()
+      engine.onStop = nil
+    case .confirming:
+      break
+    case .turningVoiceOff:
+      await ctx.controller.toggleVoiceInput()
+    case .changingLanguage:
+      await ctx.controller.selectLanguage("en-US")
+    }
+    await ctx.controller.confirm()?.value
+
+    #expect(ctx.paster.pastedTexts == [nextIsEmpty ? "before|firstafter" : "before|first secondafter"])
+  }
+
+  @Test func shownPromptSpeechSurvivesWhenRecognitionMovesToNextSection() async throws {
+    let (ctx, engine, _, shortcut) = try await makePromptRestartContext()
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    engine.delegate?.voiceInput(didUpdateVolatile: "first")
+
+    engine.delegate?.voiceInputDidAdvancePastPreview()
+    engine.delegate?.voiceInput(didFinalize: " second")
+
+    #expect(ctx.appState.promptText == "first second")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+  }
+
   @Test func recognitionSwitchAppliesAutomaticReplacementToFinalSpeech() async throws {
     let ctx = makeController()
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
@@ -2229,6 +2280,27 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.promptText == expectedPrompt + " next")
     #expect(ctx.appState.volatilePromptText.isEmpty)
     #expect(view.string == "before|after")
+  }
+
+  @Test(arguments: [nil, " corrected", ""] as [String?])
+  func autoScriptFailureKeepsPromptSpeechOnceWhenRecognitionMovesOn(finalOfPreview: String?) async throws {
+    let (ctx, engine, _, shortcut) = try await makePromptRestartContext()
+    let failure = Script(name: "Failing script", scriptPath: "exit 7")
+    ctx.appState.settings.script.scripts.append(failure)
+    ctx.appState.settings.script.autoRunScriptId = failure.id
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    ctx.appState.promptText = "typed"
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    engine.onStop = { [weak engine] in
+      if let finalOfPreview { engine?.delegate?.voiceInput(didFinalize: finalOfPreview) }
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: " next")
+    }
+
+    await (try #require(ctx.controller.confirm())).value
+
+    #expect(ctx.appState.promptText == "typed" + (finalOfPreview ?? " draft") + " next")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
   }
 
   @Test(arguments: [true, false])

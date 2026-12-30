@@ -117,7 +117,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     engine.delegate = nil
     guard appState.inputPanel.isEditing else { return }
 
-    keepPreviewsOfEndedSession()
+    keepShownPreviews()
     if let textView, !textView.hasMarkedText() { appState.setInputText(textView.finalizedString) }
     if appState.settings.voiceInput.isVoiceInputEnabled {
       regenerateEngine()
@@ -185,7 +185,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     moveVoiceInsertionPoint(to: NSMaxRange(preview), in: body)
   }
 
-  private func keepPreviewsOfEndedSession() {
+  private func keepShownPreviews() {
     keepBodyPreview()
     if !appState.volatilePromptText.isEmpty {
       appState.promptText += appState.volatilePromptText
@@ -382,18 +382,26 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func voiceInputDidAdvancePastPreview() {
     guard !recognition.isCapturedSession(sessionID) else { return }
-    discardPendingSpeech()
+    if case .stopping(let attempt) = appState.inputPanel, attempt.script != nil {
+      keepBodyPreview()
+      if !appState.volatilePromptText.isEmpty {
+        stoppedPromptSpeech = stoppedPromptSpeech ?? appState.volatilePromptText
+      }
+      discardPendingSpeech()
+    } else {
+      keepShownPreviews()
+    }
   }
 
   func voiceInputDidActivateRestart(_ session: UUID) {
     guard recognition.transition(.activateRestart(session)) else { return }
-    keepPreviewsOfEndedSession()
+    keepShownPreviews()
   }
 
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
     guard appState.isInputPanelVisible else { return }
     recognition.transition(.abandonRestart)
-    if appState.inputPanel.isEditing { keepPreviewsOfEndedSession() }
+    if appState.inputPanel.isEditing { keepShownPreviews() }
     appState.reportVoiceError(displayMessage(for: error))
   }
 
