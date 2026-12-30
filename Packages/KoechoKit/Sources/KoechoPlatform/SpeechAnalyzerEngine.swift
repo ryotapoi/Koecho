@@ -535,18 +535,23 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   @discardableResult
   public func restartTranscriber() async -> Bool {
     guard !Task.isCancelled, !isRestarting, startTask == nil else { return false }
-    let existingOwner: AsyncOperationToken?
+    enum RestartPath {
+      case startFromError
+      case rebuildTranscriber(AsyncOperationToken)
+    }
+
+    let path: RestartPath
     switch state {
     case .listening:
-      guard let currentOwner = recognitionOwner.current else { return false }
-      existingOwner = currentOwner
+      guard let owner = recognitionOwner.current else { return false }
+      path = .rebuildTranscriber(owner)
     case .restartPreparationFailed:
-      existingOwner = recognitionOwner.begin()
+      path = .rebuildTranscriber(recognitionOwner.begin())
       state = .listening
     case .error(.modelDownloadFailed):
       return false
     case .error:
-      existingOwner = nil
+      path = .startFromError
     case .idle, .stopping:
       return false
     }
@@ -561,7 +566,8 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
     logger.notice("Transcriber restart started")
 
-    guard let owner = existingOwner else {
+    switch path {
+    case .startFromError:
       start(activatingRestart: true)
       guard let retryOwner = recognitionOwner.current else { return false }
       await startTask?.value
@@ -578,53 +584,53 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
         }
       }
       return false
-    }
+    case .rebuildTranscriber(let owner):
+      isRestarting = true
+      defer { recognitionOwner.applyIfCurrent(owner) { isRestarting = false } }
 
-    isRestarting = true
-    defer { recognitionOwner.applyIfCurrent(owner) { isRestarting = false } }
-
-    if let audioEngine {
-      removeAudioTap(from: audioEngine)
-      audioEngine.stop()
-      inputContinuation?.finish()
-      let cleanupTimeout = 1.0
-      let oldResultTask = resultTask
-      resultOwner.invalidate()
-      if let retiringAnalyzer = analyzer {
-        analyzer = nil
-        let cancelForRestart = dependencies.cancelForRestart
-        let cancellation = Task { await cancelForRestart(retiringAnalyzer) }
-        if case .timedOut = await TaskTimeout.wait(cancellation, seconds: cleanupTimeout) {
-          cancellation.cancel()
-          guard recognitionOwner.owns(owner), state == .listening else { return false }
-          outcome = "analyzer cancellation timed out"
-          reportError(.recognitionRestartTimedOut, canRetryPreparation: true)
-          return false
+      if let audioEngine {
+        removeAudioTap(from: audioEngine)
+        audioEngine.stop()
+        inputContinuation?.finish()
+        let cleanupTimeout = 1.0
+        let oldResultTask = resultTask
+        resultOwner.invalidate()
+        if let retiringAnalyzer = analyzer {
+          analyzer = nil
+          let cancelForRestart = dependencies.cancelForRestart
+          let cancellation = Task { await cancelForRestart(retiringAnalyzer) }
+          if case .timedOut = await TaskTimeout.wait(cancellation, seconds: cleanupTimeout) {
+            cancellation.cancel()
+            guard recognitionOwner.owns(owner), state == .listening else { return false }
+            outcome = "analyzer cancellation timed out"
+            reportError(.recognitionRestartTimedOut, canRetryPreparation: true)
+            return false
+          }
+        }
+        oldResultTask?.cancel()
+        let remaining = cleanupTimeout - (ContinuousClock.now - startedAt) / .seconds(1)
+        if let oldResultTask,
+          case .timedOut = await TaskTimeout.wait(oldResultTask, seconds: max(0, remaining))
+        {
+          logger.warning("Result task timed out during restart, cancelling")
+          oldResultTask.cancel()
         }
       }
-      oldResultTask?.cancel()
-      let remaining = cleanupTimeout - (ContinuousClock.now - startedAt) / .seconds(1)
-      if let oldResultTask,
-        case .timedOut = await TaskTimeout.wait(oldResultTask, seconds: max(0, remaining))
-      {
-        logger.warning("Result task timed out during restart, cancelling")
-        oldResultTask.cancel()
-      }
-    }
 
-    guard canStart(owner: owner) else { return false }
-    guard
-      await startCapture(
-        transcriber: makeTranscriber(preset: Self.defaultPreset),
-        owner: owner
-      )
-    else {
-      if case .restartPreparationFailed = state { outcome = "capture failed" }
-      return false
+      guard canStart(owner: owner) else { return false }
+      guard
+        await startCapture(
+          transcriber: makeTranscriber(preset: Self.defaultPreset),
+          owner: owner
+        )
+      else {
+        if case .restartPreparationFailed = state { outcome = "capture failed" }
+        return false
+      }
+      guard canStart(owner: owner) else { return false }
+      outcome = "restarted"
+      return true
     }
-    guard canStart(owner: owner) else { return false }
-    outcome = "restarted"
-    return true
   }
 
   private func reportCaptureError(_ error: Error) {

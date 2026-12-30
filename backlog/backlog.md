@@ -47,7 +47,7 @@
 
   既存の文を今の動きに直したら完了とする。新しい ADR は作らず、動きは変えない。
 
-- [ ] 認識器の作り直しで、「所有者がない」を2つの意味に使わない
+- [x] 認識器の作り直しで、「所有者がない」を2つの意味に使わない
 
   `restartTranscriber` では、`existingOwner` が空のときに「エラーから最初から始める」を表すが、同じ関数の別の場所では、所有者がないと中止する。中止と読み違えて直すと、エラーからの再開やそのログが壊れる。[認識器の作り直し](../Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift)の `restartTranscriber`
 
