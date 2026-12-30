@@ -481,6 +481,26 @@
         }
       }
     },
+    "Don't lower on headphones" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘッドホンやイヤホンでは下げない"
+          }
+        }
+      }
+    },
+    "Don't lower while another app uses a microphone" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのアプリがマイクを使っているときは下げない"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "ja" : {

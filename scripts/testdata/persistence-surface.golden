@@ -10,6 +10,8 @@ UserDefaults hotkeyConfig = JSON Data {modifierKey: string, side: string, tapMod
 UserDefaults isAutoReplacementEnabled = boolean
 UserDefaults isHistoryEnabled = boolean
 UserDefaults isVolumeDuckingEnabled = boolean
+UserDefaults keepsHeadphoneVolume = boolean
+UserDefaults keepsVolumeWhileMicrophoneInUse = boolean
 UserDefaults nextLanguageShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
 UserDefaults nextReplacementCandidateShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
 UserDefaults pasteDelay = real

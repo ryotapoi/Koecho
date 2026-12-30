@@ -59,6 +59,10 @@ final class SpeechResultRecorder: VoiceInputDelegate {
   func voiceInput(didUpdateVolatile text: String) { volatileTexts.append(text) }
   func voiceInputDidAdvancePastPreview() {}
   func voiceInputDidActivateRestart(_ session: UUID) { activatedRestarts.append(session) }
+  var captureStarts = 0
+  func voiceInputDidStartCapture() { captureStarts += 1 }
+  var onCaptureWillStop: (() -> Void)?
+  func voiceInputWillStopCapture() { onCaptureWillStop?() }
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
     errors.append(error)
     onError?(error)
@@ -515,7 +519,11 @@ extension SpeechAnalyzerEngineTests {
       createdAudio?.inputNode.outputFormat(forBus: 0)
         == (failureStage == .changedFormat ? changedFormat : format))
     #expect(access.isInUse)
+    #expect(delegate.captureStarts == 2)
+    var wasRunningBeforeStop: [Bool] = []
+    delegate.onCaptureWillStop = { wasRunningBeforeStop.append(createdAudio?.isRunning == true) }
     await engine.stop()
+    #expect(wasRunningBeforeStop.first == true)
     #expect(engine.state == .idle)
     #expect(createdAudio == nil)
     #expect(!access.isInUse)

@@ -26,6 +26,8 @@ struct SettingsTests {
       "hotkeyConfig": Data([0xff]),
       "isVolumeDuckingEnabled": 1,
       "volumeDuckingLevel": Double.infinity,
+      "keepsHeadphoneVolume": 0,
+      "keepsVolumeWhileMicrophoneInUse": 0,
       "scriptTimeout": Double.nan,
       "isAutoReplacementEnabled": 1,
       "voiceInputMode": "unknown",
@@ -38,7 +40,9 @@ struct SettingsTests {
 
     #expect(settings.loadFailures.map(\.rawValue).sorted() == [
       "audioInputDeviceName", "audioInputDeviceUID", "hotkeyConfig", "isAutoReplacementEnabled",
-      "isHistoryEnabled", "isVolumeDuckingEnabled", "pasteDelay", "pinsApplicationAtInputStart",
+      "isHistoryEnabled", "isVolumeDuckingEnabled", "keepsHeadphoneVolume",
+      "keepsVolumeWhileMicrophoneInUse", "pasteDelay",
+      "pinsApplicationAtInputStart",
       "scriptTimeout", "speechAnalyzerLocale", "voiceInputMode", "volumeDuckingLevel",
     ])
 
@@ -50,6 +54,8 @@ struct SettingsTests {
     #expect(reloaded.hotkey.hotkeyConfig == .default)
     #expect(!reloaded.volumeDucking.isVolumeDuckingEnabled)
     #expect(reloaded.volumeDucking.volumeDuckingLevel == 0.05)
+    #expect(reloaded.volumeDucking.keepsHeadphoneVolume)
+    #expect(reloaded.volumeDucking.keepsVolumeWhileMicrophoneInUse)
     #expect(reloaded.script.scriptTimeout == 30)
     #expect(!reloaded.replacement.isAutoReplacementEnabled)
     #expect(reloaded.voiceInput.isVoiceInputEnabled)
@@ -196,6 +202,12 @@ struct SettingsTests {
     case .volumeDuckingLevel:
       #expect(settings.volumeDucking.volumeDuckingLevel == 0.05)
       try expectStored(NSNumber(value: Float(0.05)))
+    case .keepsHeadphoneVolume:
+      #expect(settings.volumeDucking.keepsHeadphoneVolume)
+      try expectStored(NSNumber(value: true))
+    case .keepsVolumeWhileMicrophoneInUse:
+      #expect(settings.volumeDucking.keepsVolumeWhileMicrophoneInUse)
+      try expectStored(NSNumber(value: true))
     case .voiceInputMode:
       #expect(settings.voiceInput.isVoiceInputEnabled)
       try expectStored("on" as NSString)

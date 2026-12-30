@@ -29,6 +29,10 @@ struct VolumeDuckingSection: View {
         )
         .font(.caption)
         .foregroundStyle(.secondary)
+        Toggle("Don't lower on headphones", isOn: $volumeDucking.keepsHeadphoneVolume)
+        Toggle(
+          "Don't lower while another app uses a microphone",
+          isOn: $volumeDucking.keepsVolumeWhileMicrophoneInUse)
       }
     }
   }
@@ -42,7 +46,7 @@ struct VolumeDuckingSection: View {
     VolumeDuckingSection(volumeDucking: settings)
   }
   .formStyle(.grouped)
-  .frame(width: 450, height: 200)
+  .frame(width: 450, height: 280)
 }
 
 #Preview("Disabled") {

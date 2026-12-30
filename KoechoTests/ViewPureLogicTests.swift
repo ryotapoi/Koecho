@@ -137,6 +137,8 @@ struct ViewPureLogicTests {
     (.hotkeyConfig, "Modifier Key"),
     (.isVolumeDuckingEnabled, "Lower system volume while input panel is open"),
     (.volumeDuckingLevel, "Target volume"),
+    (.keepsHeadphoneVolume, "Don't lower on headphones"),
+    (.keepsVolumeWhileMicrophoneInUse, "Don't lower while another app uses a microphone"),
     (.voiceInputMode, "Enable voice input"),
     (.speechAnalyzerLocale, "Language"),
     (.audioInputDeviceUID, "Microphone was reset to System Default"),

@@ -14,6 +14,8 @@ struct VolumeDuckingSettingsTests {
     let settings = VolumeDuckingSettings(defaults: makeDefaults())
     #expect(settings.isVolumeDuckingEnabled == false)
     #expect(settings.volumeDuckingLevel == 0.05)
+    #expect(settings.keepsHeadphoneVolume)
+    #expect(settings.keepsVolumeWhileMicrophoneInUse)
   }
 
   @Test func persistsVolumeDuckingSettings() {
@@ -22,10 +24,14 @@ struct VolumeDuckingSettingsTests {
     let settings = VolumeDuckingSettings(defaults: defaults)
     settings.isVolumeDuckingEnabled = true
     settings.volumeDuckingLevel = 0.5
+    settings.keepsHeadphoneVolume = false
+    settings.keepsVolumeWhileMicrophoneInUse = false
 
     let reloaded = VolumeDuckingSettings(defaults: defaults)
     #expect(reloaded.isVolumeDuckingEnabled == true)
     #expect(reloaded.volumeDuckingLevel == 0.5)
+    #expect(!reloaded.keepsHeadphoneVolume)
+    #expect(!reloaded.keepsVolumeWhileMicrophoneInUse)
   }
 
   @Test func clampsVolumeDuckingLevel() {

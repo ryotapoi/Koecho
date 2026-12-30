@@ -53,6 +53,8 @@ public protocol VoiceInputDelegate: AnyObject {
   func voiceInput(didUpdateVolatile text: String)
   func voiceInputDidAdvancePastPreview()
   func voiceInputDidActivateRestart(_ session: UUID)
+  func voiceInputDidStartCapture()
+  func voiceInputWillStopCapture()
   func voiceInput(didEncounterError error: VoiceInputEngineError)
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?)
   func voiceInput(didUpdateNotice notice: VoiceInputEngineNotice?)

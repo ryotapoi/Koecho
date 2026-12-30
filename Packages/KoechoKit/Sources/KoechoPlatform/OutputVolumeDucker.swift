@@ -8,6 +8,8 @@ import os
 public protocol VolumeDucking {
   func duck()
   func restore()
+  func captureDidStart()
+  func captureWillStop()
 }
 
 @MainActor
@@ -39,6 +41,9 @@ struct OutputVolumeDuckerCoreAudio {
   let setOutputVolume: @MainActor (Float, AudioDeviceID, AudioObjectPropertyElement) -> OSStatus
   let addPropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
   let removePropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
+  let isHeadphones: @MainActor (AudioDeviceID) -> Bool
+  let usesBluetoothMicrophone: @MainActor (_ selectedMicrophoneUID: String?) -> Bool
+  let isMicrophoneActiveInAnotherProcess: @MainActor () -> Bool
 }
 
 @MainActor @Observable
@@ -51,21 +56,30 @@ public final class OutputVolumeDucker: VolumeDucking {
 
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "OutputVolumeDucker")
   private let settings: VolumeDuckingSettings
+  private let voiceInput: VoiceInputSettings
   @ObservationIgnored private let coreAudio: OutputVolumeDuckerCoreAudio?
 
   public private(set) var isDucked = false
 
+  @ObservationIgnored private var lowersOnlyDuringCapture = false
+  @ObservationIgnored private var isCapturing = false
+  @ObservationIgnored private var outputsToHeadphones = false
   @ObservationIgnored private var savedVolumes: [SavedOutputVolume] = []
   @ObservationIgnored private var defaultOutputDeviceListener:
     OutputVolumeDuckerListenerRegistration?
 
-  public init(settings: VolumeDuckingSettings) {
+  public init(settings: VolumeDuckingSettings, voiceInput: VoiceInputSettings) {
     self.settings = settings
+    self.voiceInput = voiceInput
     self.coreAudio = nil
   }
 
-  init(settings: VolumeDuckingSettings, coreAudio: OutputVolumeDuckerCoreAudio) {
+  init(
+    settings: VolumeDuckingSettings, voiceInput: VoiceInputSettings,
+    coreAudio: OutputVolumeDuckerCoreAudio
+  ) {
     self.settings = settings
+    self.voiceInput = voiceInput
     self.coreAudio = coreAudio
   }
 
@@ -78,6 +92,7 @@ public final class OutputVolumeDucker: VolumeDucking {
 
     installOutputDeviceListener()
     isDucked = true
+    lowersOnlyDuringCapture = usesBluetoothMicrophone()
     handleOutputDeviceChanged()
   }
 
@@ -87,12 +102,36 @@ public final class OutputVolumeDucker: VolumeDucking {
     restoreSavedVolumes()
     removeOutputDeviceListener()
     isDucked = false
+    isCapturing = false
+  }
+
+  public func captureDidStart() {
+    isCapturing = true
+    guard isDucked, lowersOnlyDuringCapture, savedVolumes.isEmpty else { return }
+    lowerOutputVolume()
+  }
+
+  public func captureWillStop() {
+    isCapturing = false
+    guard lowersOnlyDuringCapture else { return }
+    restoreSavedVolumes()
   }
 
   func handleOutputDeviceChanged() {
     guard isDucked else { return }
 
     restoreSavedVolumes()
+    outputsToHeadphones = defaultOutputDeviceID().map(isHeadphones) ?? false
+    guard isCapturing || !lowersOnlyDuringCapture else { return }
+    lowerOutputVolume()
+  }
+
+  private func lowerOutputVolume() {
+    if settings.keepsHeadphoneVolume, outputsToHeadphones { return }
+    if settings.keepsVolumeWhileMicrophoneInUse, isMicrophoneActiveInAnotherProcess() {
+      logger.info("Kept output volume because another process is using a microphone")
+      return
+    }
 
     guard let deviceID = defaultOutputDeviceID() else {
       logger.info("No default output device")
@@ -142,6 +181,31 @@ public final class OutputVolumeDucker: VolumeDucking {
       )
     }
     savedVolumes.removeAll()
+  }
+
+  private func isHeadphones(_ deviceID: AudioDeviceID) -> Bool {
+    if let coreAudio {
+      return coreAudio.isHeadphones(deviceID)
+    }
+    return AudioDeviceListing.isHeadphones(deviceID)
+  }
+
+  private func usesBluetoothMicrophone() -> Bool {
+    let uid = voiceInput.audioInputDeviceUID
+    if let coreAudio {
+      return coreAudio.usesBluetoothMicrophone(uid)
+    }
+    let microphone =
+      uid.flatMap(AudioDeviceListing.resolveDeviceID(forUID:))
+      ?? AudioDeviceListing.defaultInputDeviceID()
+    return microphone.map(AudioDeviceListing.isBluetooth) ?? false
+  }
+
+  private func isMicrophoneActiveInAnotherProcess() -> Bool {
+    if let coreAudio {
+      return coreAudio.isMicrophoneActiveInAnotherProcess()
+    }
+    return MicrophoneUsage.isActiveInAnotherProcess()
   }
 
   private func defaultOutputDeviceID() -> AudioDeviceID? {

@@ -163,10 +163,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
     logger.debug("Stopping SpeechAnalyzer")
 
-    if let audioEngine {
-      removeAudioTap(from: audioEngine)
-      audioEngine.stop()
-    }
+    if let audioEngine { stopCapture(on: audioEngine) }
     inputContinuation?.finish()
 
     if let analyzer {
@@ -208,10 +205,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     startTask?.cancel()
     inputContinuation?.finish()
     resultTask?.cancel()
-    if let audioEngine {
-      removeAudioTap(from: audioEngine)
-      audioEngine.stop()
-    }
+    if let audioEngine { stopCapture(on: audioEngine) }
     finish(.idle) { delegate?.voiceInput(didUpdateStatus: nil) }
   }
 
@@ -379,6 +373,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       try installAudioTap(format: inputFormat)
       guard canStart(owner: owner) else { return false }
       try audioEngine.start()
+      delegate?.voiceInputDidStartCapture()
       if isRestarting { delegate?.voiceInputDidActivateRestart(recognitionSessionID) }
       logger.info("Audio engine started, listening...")
       return true
@@ -476,6 +471,12 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     preset: DictationTranscriber.Preset
   ) -> DictationTranscriber {
     DictationTranscriber(locale: locale, preset: preset)
+  }
+
+  private func stopCapture(on audioEngine: AVAudioEngine) {
+    removeAudioTap(from: audioEngine)
+    delegate?.voiceInputWillStopCapture()
+    audioEngine.stop()
   }
 
   private func removeAudioTap(from audioEngine: AVAudioEngine) {
@@ -670,10 +671,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       Task { await analyzer.cancelAndFinishNow() }
     }
     isRestarting = false
-    if let audioEngine {
-      removeAudioTap(from: audioEngine)
-      audioEngine.stop()
-    }
+    if let audioEngine { stopCapture(on: audioEngine) }
     audioEngine = nil
     analyzer = nil
     transcriber = nil

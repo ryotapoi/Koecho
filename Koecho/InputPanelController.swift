@@ -84,6 +84,8 @@ final class InputPanelController {
     voiceCoordinator.onReplacementInput = { [weak self] in
       self?.replacementService.handleInput()
     }
+    voiceCoordinator.onCaptureStarted = { ducker.captureDidStart() }
+    voiceCoordinator.onCaptureWillStop = { ducker.captureWillStop() }
     voiceCoordinator.onCursorAutoReplacement = { [weak self] in
       guard let self, self.appState.settings.replacement.isAutoReplacementEnabled else { return }
       self.replacementService.applyOrPreview()
@@ -108,7 +110,8 @@ final class InputPanelController {
       paster: paster,
       makeScriptRunner: { ScriptRunner(timeout: appState.settings.script.scriptTimeout) },
       historyStore: historyStore,
-      ducker: OutputVolumeDucker(settings: appState.settings.volumeDucking),
+      ducker: OutputVolumeDucker(
+        settings: appState.settings.volumeDucking, voiceInput: appState.settings.voiceInput),
       languages: languages,
       configureInitialFrame: configureInitialFrame
     )

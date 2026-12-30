@@ -34,6 +34,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   var onReplacementInput: (() -> Void)?
   var onCursorAutoReplacement: (() -> Void)?
+  var onCaptureStarted: (() -> Void)?
+  var onCaptureWillStop: (() -> Void)?
 
   func didClosePrompt() {
     if pendingSpeechDestination == .field(.prompt) { pendingSpeechDestination = .closedPrompt }
@@ -133,6 +135,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func cancelEngine() {
     appState.voiceInputNotice = nil
     engine.delegate = nil
+    onCaptureWillStop?()
     engine.cancel()
   }
 
@@ -388,6 +391,14 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInputDidActivateRestart(_ session: UUID) {
     guard recognition.transition(.activateRestart(session)) else { return }
     keepPreviewsOfEndedSession()
+  }
+
+  func voiceInputDidStartCapture() {
+    onCaptureStarted?()
+  }
+
+  func voiceInputWillStopCapture() {
+    onCaptureWillStop?()
   }
 
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
