@@ -13,7 +13,7 @@
 
 ### v2.2.9 不具合修正
 
-- [ ] OS の側が認識を取り消したときも、「音声認識が止まりました」の案内を出す
+- [x] OS の側が認識を取り消したときも、「音声認識が止まりました」の案内を出す
 
   聞き取り中に、アプリが止めていないのに OS が取り消しとして認識を終わらせると、`Swift.CancellationError error 1` を含む技術的なエラー文が出る。編集すれば再開を試すが、その案内がない。OS が実際にこの終わり方をするかは確かめていない。[認識結果を受け取る処理](../Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerEngine.swift)の `startResultTask`
 

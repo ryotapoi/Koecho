@@ -595,8 +595,16 @@ extension SpeechAnalyzerEngineTests {
 }
 
 extension SpeechAnalyzerEngineTests {
-  @Test(arguments: [false, true])
-  func unexpectedResultTerminationReleasesCaptureAndCanRestart(throwsError: Bool) async throws {
+  enum ResultTermination: CaseIterable {
+    case endOfResults
+    case cancellation
+    case failure
+  }
+
+  @Test(arguments: ResultTermination.allCases)
+  func unexpectedResultTerminationReleasesCaptureAndCanRestart(
+    termination: ResultTermination
+  ) async throws {
     let (endFirstStream, firstStream) = AsyncStream<Void>.makeStream()
     let (endSecondStream, secondStream) = AsyncStream<Void>.makeStream()
     let (reportedErrors, reportError) = AsyncStream<VoiceInputEngineError>.makeStream()
@@ -607,9 +615,14 @@ extension SpeechAnalyzerEngineTests {
       sessions += 1
       if sessions == 1 {
         for await _ in endFirstStream {}
-        if throwsError { throw streamError }
+        switch termination {
+        case .endOfResults: break
+        case .cancellation: throw CancellationError()
+        case .failure: throw streamError
+        }
       } else {
         for await _ in endSecondStream {}
+        throw CancellationError()
       }
     }
     dependencies.finalize = { _ in secondStream.finish() }
@@ -633,8 +646,10 @@ extension SpeechAnalyzerEngineTests {
     firstStream.finish()
     var errors = reportedErrors.makeAsyncIterator()
     let expectedError: VoiceInputEngineError =
-      throwsError
-      ? .recognitionError(description: streamError.localizedDescription) : .recognitionEnded
+      switch termination {
+      case .endOfResults, .cancellation: .recognitionEnded
+      case .failure: .recognitionError(description: streamError.localizedDescription)
+      }
     #expect(await errors.next() == expectedError)
     #expect(engine.state == .error(expectedError))
     #expect(!engine.hasActiveRecognitionSession)

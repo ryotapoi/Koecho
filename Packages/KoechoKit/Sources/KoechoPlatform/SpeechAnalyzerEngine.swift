@@ -414,6 +414,8 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
           } ?? false
         }
         failure = .recognitionEnded
+      } catch is CancellationError {
+        failure = .recognitionEnded
       } catch {
         failure = .recognitionError(description: error.localizedDescription)
       }
