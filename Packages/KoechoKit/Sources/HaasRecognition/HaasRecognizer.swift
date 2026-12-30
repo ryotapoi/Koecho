@@ -8,8 +8,12 @@ public struct HaasUpdate: Equatable, Sendable {
   public let open: String
 
   public init(committed: [String], open: String) {
-    self.committed = committed
-    self.open = open
+    self.committed = committed.map(Self.withFullwidthMarks)
+    self.open = Self.withFullwidthMarks(open)
+  }
+
+  private static func withFullwidthMarks(_ text: String) -> String {
+    text.replacing("?", with: "？").replacing("!", with: "！")
   }
 }
 

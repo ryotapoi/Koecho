@@ -37,6 +37,14 @@ struct HaasSpeechProgressTests {
     #expect(progress.receive(.init(committed: [], open: "京都")).preview == "京都")
   }
 
+  @Test func questionAndExclamationMarksAreFullwidth() {
+    var progress = HaasSpeechProgress()
+    #expect(progress.receive(.init(committed: [], open: "分かりますか?")).preview == "分かりますか？")
+    progress.capturePreview()
+    #expect(
+      progress.receive(.init(committed: ["分かりますか?はい!"], open: "")) == .init(finals: ["はい！"]))
+  }
+
   @Test func severalCommittedPhrasesArriveInOrder() {
     var progress = HaasSpeechProgress()
     _ = progress.receive(.init(committed: [], open: "京"))
