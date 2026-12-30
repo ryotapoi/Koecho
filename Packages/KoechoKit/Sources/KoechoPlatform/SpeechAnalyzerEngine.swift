@@ -535,26 +535,22 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   @discardableResult
   public func restartTranscriber() async -> Bool {
     guard !Task.isCancelled, !isRestarting, startTask == nil else { return false }
-    let owner: AsyncOperationToken
+    let existingOwner: AsyncOperationToken?
     switch state {
     case .listening:
       guard let currentOwner = recognitionOwner.current else { return false }
-      owner = currentOwner
+      existingOwner = currentOwner
     case .restartPreparationFailed:
-      owner = recognitionOwner.begin()
+      existingOwner = recognitionOwner.begin()
       state = .listening
     case .error(.modelDownloadFailed):
       return false
     case .error:
-      start(activatingRestart: true)
-      guard let retryOwner = recognitionOwner.current else { return false }
-      await startTask?.value
-      return canStart(owner: retryOwner) && hasActiveRecognitionSession
+      existingOwner = nil
     case .idle, .stopping:
       return false
     }
-    isRestarting = true
-    defer { recognitionOwner.applyIfCurrent(owner) { isRestarting = false } }
+
     let startedAt = ContinuousClock.now
     var outcome = "interrupted"
     defer {
@@ -564,6 +560,28 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       )
     }
     logger.notice("Transcriber restart started")
+
+    guard let owner = existingOwner else {
+      start(activatingRestart: true)
+      guard let retryOwner = recognitionOwner.current else { return false }
+      await startTask?.value
+      if canStart(owner: retryOwner) && hasActiveRecognitionSession {
+        outcome = "restarted"
+        return true
+      }
+      if !Task.isCancelled {
+        switch state {
+        case .error, .restartPreparationFailed:
+          outcome = "startup failed"
+        case .idle, .listening, .stopping:
+          break
+        }
+      }
+      return false
+    }
+
+    isRestarting = true
+    defer { recognitionOwner.applyIfCurrent(owner) { isRestarting = false } }
 
     if let audioEngine {
       removeAudioTap(from: audioEngine)
