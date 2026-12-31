@@ -109,7 +109,21 @@ public enum AudioDeviceListing {
     uid[..<(uid.lastIndex(of: ":") ?? uid.endIndex)]
   }
 
-  private static func isBluetooth(_ deviceID: AudioDeviceID) -> Bool {
+  static func nominalSampleRate(of deviceID: AudioDeviceID) -> Double? {
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioDevicePropertyNominalSampleRate,
+      mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    var sampleRate = 0.0
+    var size = UInt32(MemoryLayout<Double>.size)
+    guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &sampleRate) == noErr,
+      sampleRate > 0
+    else { return nil }
+    return sampleRate
+  }
+
+  static func isBluetooth(_ deviceID: AudioDeviceID) -> Bool {
     var address = AudioObjectPropertyAddress(
       mSelector: kAudioDevicePropertyTransportType,
       mScope: kAudioObjectPropertyScopeGlobal,

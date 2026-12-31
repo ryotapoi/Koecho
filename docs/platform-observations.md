@@ -35,6 +35,8 @@ macOS 27.3（26C62）と Xcode 27.3 で `scripts/verify.py history-ui-tests --ru
 - `AssetInventory.assetInstallationRequest(supporting:)` は内部で reservation を作ったため、別途 `reserve()` を呼ぶ必要はなかった。モデルが利用可能なら request は `nil` だった。モデルの状態を調べるときは、`installedLocales` の列挙だけで判断せず、status / installation request の結果を確認する。
 - `release(reservedLocale:)` は予約解除であり、即時のファイル削除ではなかった。解除後も `DictationTranscriber.installedLocales` に残ることがあり、予約・利用可能性とディスク上の存在を同一視できなかった。再起動やディスク逼迫でモデルファイルが削除される場合もあった。現在の cache / release 実装にもこの理由をコメントしている。
 - `AVAudioEngine.inputNode` へアクセスした後で `kAudioOutputUnitProperty_CurrentDevice` を設定すると、非既定デバイスの tap callback が呼ばれないケースを観測した。当時は内部routingが更新されないと解釈し、レベルメーターで AUHAL を採用した。現在の音声認識には `withAudioUnit` を使う選択device経路があり、非既定deviceでは常に AVAudioEngine が使えないという一般的制約にはしない。
+- 既定の入力が Bluetooth ヘッドセットのとき、`AVAudioEngine.inputNode` へアクセスするだけでヘッドセットが通話用に切り替わる。続けて別のマイクを `kAudioOutputUnitProperty_CurrentDevice` に設定しても、約 0.5 秒後に既定の入力へ戻された（macOS 27.3.1、MM-BTSH73BK、9 回中 9 回）。開始は `-10868` で失敗するか、ヘッドセットのマイクで録音する。`AudioQueue` に `kAudioQueueProperty_CurrentDevice` を設定すると、ヘッドセットは再生用のまま、選んだマイクだけを録音できた。
+- `AudioQueue` でヘッドセットのマイクを録音すると、止めてから再生用に戻るまで約 2.6 秒かかった。`AVAudioEngine` では 0.53〜0.79 秒だった。
 - 当時のAUHALの手順は、Enable IO（element 1 input）→ Disable IO（element 0 output）→ device設定 → output format設定（element 1 output scope）→ AudioBufferList確保 → input callback設定 → initialize → start。変更時は現行 `AudioInputLevelMonitor` と対象SDKを照合する。
 
 この節の観測日は旧記録にない。macOS 27の再検証結果ではなく、過去の切り分けの入口である。APIの現在の型・シグネチャ・列挙値はSDKとコードで確認する。

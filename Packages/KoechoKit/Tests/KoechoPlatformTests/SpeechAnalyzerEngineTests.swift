@@ -771,3 +771,92 @@ extension SpeechAnalyzerEngineTests {
       audioInputExclusiveAccess: audioInputExclusiveAccess, dependencies: dependencies)
   }
 }
+
+@MainActor
+private final class MicrophoneCaptureSpy: SpeechMicrophoneCapturing {
+  private(set) var isRunning = false
+  private(set) var starts = 0
+  var startError: (any Error)?
+
+  func start(deliver: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
+    if let startError { throw startError }
+    starts += 1
+    isRunning = true
+  }
+
+  func stop() {
+    isRunning = false
+  }
+}
+
+extension SpeechAnalyzerEngineTests {
+  @Test(arguments: [false, true])
+  func selectedMicrophoneRecordsWithoutTheAudioEngine(cancel: Bool) async throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+    let analyzerFormat = try #require(
+      AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    var captures: [MicrophoneCaptureSpy] = []
+    weak var audioEngine: AVAudioEngine?
+    var dependencies = SpeechAnalyzerEngine.Dependencies()
+    dependencies.permissionAction = { .proceed }
+    dependencies.installationRequest = { _ in nil }
+    dependencies.audioInput = { audio, _ in
+      audioEngine = audio
+      let capture = MicrophoneCaptureSpy()
+      captures.append(capture)
+      return .init(format: format, notice: nil, microphoneCapture: capture)
+    }
+    dependencies.bestFormat = { _, _ in analyzerFormat }
+    let access = AudioInputExclusiveAccess()
+    let delegate = SpeechResultRecorder()
+    let engine = SpeechAnalyzerEngine(
+      locale: Locale(identifier: "ja-JP"), deviceUID: "built-in",
+      verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
+      dependencies: dependencies)
+    engine.delegate = delegate
+    engine.start()
+    await (try #require(engine.startTask)).value
+    #expect(captures.map(\.isRunning) == [true])
+    #expect(audioEngine?.isRunning == false)
+    #expect(delegate.captureStarts == 1)
+
+    #expect(await engine.restartTranscriber())
+    #expect(captures.map(\.isRunning) == [false, true])
+    #expect(delegate.captureStarts == 2)
+
+    var wasRunningBeforeStop: [Bool] = []
+    delegate.onCaptureWillStop = { wasRunningBeforeStop.append(captures[1].isRunning) }
+    if cancel { engine.cancel() } else { await engine.stop() }
+    #expect(wasRunningBeforeStop.first == true)
+    #expect(captures.map(\.isRunning) == [false, false])
+    #expect(captures.map(\.starts) == [1, 1])
+    #expect(delegate.errors.isEmpty)
+    #expect(!access.isInUse)
+  }
+
+  @Test func selectedMicrophoneFailureIsReported() async throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    let capture = MicrophoneCaptureSpy()
+    let failure = VoiceInputEngineError.noAudioInputDevice
+    capture.startError = failure
+    var dependencies = SpeechAnalyzerEngine.Dependencies()
+    dependencies.permissionAction = { .proceed }
+    dependencies.installationRequest = { _ in nil }
+    dependencies.audioInput = { _, _ in
+      .init(format: format, notice: nil, microphoneCapture: capture)
+    }
+    dependencies.bestFormat = { _, _ in format }
+    let access = AudioInputExclusiveAccess()
+    let delegate = SpeechResultRecorder()
+    let engine = SpeechAnalyzerEngine(
+      locale: Locale(identifier: "ja-JP"), deviceUID: "built-in",
+      verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
+      dependencies: dependencies)
+    engine.delegate = delegate
+    engine.start()
+    await (try #require(engine.startTask)).value
+    #expect(delegate.errors == [failure])
+    #expect(delegate.captureStarts == 0)
+    #expect(!access.isInUse)
+  }
+}
