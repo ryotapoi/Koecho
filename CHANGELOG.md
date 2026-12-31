@@ -4,6 +4,25 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.12 — 2027-01-01
+
+### New Features
+
+- The empty text area and the voice button now show when voice input is getting ready. When speech can be entered, "Preparing…" changes to "Listening…". A Bluetooth headset microphone takes about a second to switch to its call mode, and speech during that time was lost without any sign.
+
+### Improvements
+
+- Voice input with a Bluetooth headset microphone now starts sooner. When it ends, the headset also returns to playback quality sooner.
+
+### Bug Fixes
+
+- If you change the output volume while the input panel has it lowered, closing the panel now keeps your volume. Previously it went back to the volume from before the panel opened.
+- When you choose to lower the volume of a Bluetooth headset, it no longer goes silent during voice input at low levels such as the default 5%. Setting the level to 0% still silences it.
+- Lowering now also works on Bluetooth headsets that take more than two seconds to switch to call mode.
+- When you choose to mute a Bluetooth headset, unmuting it yourself during voice input now lasts until you open the panel again. Previously the next edit muted it again.
+- If you had muted a Bluetooth headset yourself, choosing its microphone while the input panel was open no longer removes that mute when the panel closes.
+- Fixed an issue where the volume could stay low if pasting failed while Koecho was quitting.
+
 ## 2.2.11 — 2026-12-31
 
 ### New Features
