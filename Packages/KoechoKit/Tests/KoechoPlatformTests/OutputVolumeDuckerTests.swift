@@ -198,6 +198,68 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[1] == [Self.main: 0.5])
   }
 
+  @Test func volumeChangedByTheUserWhileLoweredStays() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes[1] = [1: 0.8, 2: 0.7]
+    let ducker = makeDucker(makeSettings(), coreAudio)
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    coreAudio.volumes[1]?[1] = 0.4
+    ducker.captureDidStart()
+    ducker.captureWillStop()
+    ducker.restore()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == [1: 0.4, 2: 0.7])
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [1: 0.05, 2: 0.05])
+    ducker.restore()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [1: 0.4, 2: 0.7])
+  }
+
+  @Test func volumeRoundedByTheDeviceIsRestored() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes[1] = [Self.main: 0.8]
+    let ducker = makeDucker(makeSettings(level: 0.13), coreAudio)
+    coreAudio.onSleep = { duration in
+      if duration == .milliseconds(100) { coreAudio.volumes[1] = [Self.main: 0.07] }
+    }
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    ducker.restore()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == [Self.main: 0.8])
+  }
+
+  @Test func headsetVolumeChangedByTheUserDuringCaptureStays() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .lower), coreAudio)
+    await startCapture(ducker, coreAudio)
+    coreAudio.volumes[1] = [Self.main: 0.3]
+
+    ducker.captureWillStop()
+    #expect(coreAudio.volumes[1] == [Self.main: 0.3])
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.3])
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+
+    ducker.captureWillStop()
+    ducker.restore()
+    coreAudio.switchHeadsetModeLater()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+    coreAudio.switchHeadsetMode()
+    #expect(coreAudio.volumes[1] == [Self.main: 0.3])
+  }
+
   @Test(arguments: [0.4, 0.9] as [Float])
   func reopeningWhileRestoringUsesTheNewLevel(level: Float) async {
     let coreAudio = CoreAudioSpy()
