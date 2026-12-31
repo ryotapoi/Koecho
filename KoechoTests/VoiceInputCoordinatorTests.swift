@@ -119,6 +119,41 @@ struct VoiceInputCoordinatorTests {
     #expect(appState.voiceReadiness == .off)
   }
 
+  @Test(arguments: [("", VoiceReadiness.preparing), ("typed", .ready)])
+  func reopeningTheMicrophoneShowsPreparationOnlyInTheEmptyTextArea(
+    text: String, readiness: VoiceReadiness
+  ) async {
+    let (coordinator, appState, _, engine) = makeRestartableCoordinator(inputText: text)
+    coordinator.startEngine()
+    coordinator.voiceInputDidReceiveFirstSound()
+    engine.onRestart = { #expect(appState.voiceReadiness == readiness) }
+
+    coordinator.handleTextChanged()
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == 1)
+
+    coordinator.voiceInputDidReceiveFirstSound()
+    #expect(appState.voiceReadiness == .ready)
+  }
+
+  @Test(arguments: [(true, VoiceReadiness.preparing), (false, .off)])
+  func editingAfterAnErrorShowsPreparationWhileVoiceInputReturns(
+    succeeds: Bool, readiness: VoiceReadiness
+  ) async {
+    let (coordinator, appState, _, engine) = makeRestartableCoordinator(
+      inputText: "typed", restartResult: succeeds)
+    coordinator.startEngine()
+    engine.emitError(.recognitionEnded)
+    #expect(appState.voiceReadiness == .off)
+    engine.onRestart = { #expect(appState.voiceReadiness == .preparing) }
+
+    coordinator.handleTextChanged()
+    await coordinator.restartTranscriberTask?.value
+
+    #expect(engine.restartTranscriberCallCount == 1)
+    #expect(appState.voiceReadiness == readiness)
+  }
+
   @Test func preparationEndsWhenVoiceInputStopsBeforeAnySound() async {
     let (coordinator, appState, _, engine) = makeCoordinator()
     appState.settings.voiceInput.isVoiceInputEnabled = true
