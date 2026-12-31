@@ -102,7 +102,7 @@ extension InputPanelControllerTests {
       #expect(!view.hasMarkedText())
       view.insertText("追加", replacementRange: NSRange(location: NSNotFound, length: 0))
       #expect(view.string == "draftかな｜後")
-      try #require(ctx.appState.advanceInputPanel(.finishManual(manual, body: view.string)) != nil)
+      try #require(ctx.appState.advanceInputPanel(.finishManual(manual, output: view.string)) != nil)
       view.isEditable = true
       view.insertText("追記", replacementRange: NSRange(location: 9, length: 0))
       #expect(view.string == "draftかな｜後追記")

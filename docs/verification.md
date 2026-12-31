@@ -35,7 +35,7 @@ High-risk にはディクテーション制御、テキスト編集・確定の 
 
 コミット済みの入力で「通した記録が無い」と出た場合は、`scripts/verify.py formal --run <未使用のrun名>` で全件を検査して記録を更新する。その後に `check` を再実行する。全件検査の上限は既定で 40 分。失敗、時間切れ、実行中の入力変更があった場合は、原因を解消してから再実行する。
 
-`source-rules` 段は毎回、[対応表](../specs/input-panel/links.tsv) を TLA+ の `Next` と Swift の宣言・遷移イベントに照合する。
+`source-rules` 段は毎回、[対応表](../specs/input-panel/links.tsv) を TLA+ の `PanelStep`・`RecognizerStep` と Swift の宣言・遷移イベントに照合する。
 
 ## コメント行数の上限を更新する
 

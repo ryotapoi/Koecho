@@ -35,23 +35,27 @@ final class ScriptExecutionService {
       return
     }
 
-    voiceCoordinator.finalizeRemainingVolatile()
+    let action = InputPanelState.Action.startManual(
+      id: UUID(), script: script, speechTarget: voiceCoordinator.currentVoiceTarget)
+    guard case .manualStopping(let start) = appState.advanceInputPanel(action) else { return }
     if let textView, !textView.finalizedString.isEmpty {
       appState.setInputText(textView.finalizedString)
     }
-    let action = InputPanelState.Action.startManual(
-      id: UUID(), script: script, input: appState.inputText,
-      context: makeScriptContext(prompt: appState.promptText + appState.volatilePromptText))
-    guard case .manualStopping(let waiting) = appState.advanceInputPanel(action) else { return }
     textView?.isEditable = false
-    voiceCoordinator.prepareForManualStop()
+    voiceCoordinator.prepareForPanelStop(retainPreview: true)
     appState.errorMessage = nil
 
     await voiceCoordinator.stopEngine()
-    guard case .manual(let job) = appState.advanceInputPanel(.finishManualStop(waiting.id)) else { return }
+    guard case .manualStopping(let stopped) = appState.inputPanel, stopped.id == start.id else { return }
+    appState.promptText += voiceCoordinator.takeStoppedPromptSpeech() ?? appState.volatilePromptText
+    appState.volatilePromptText = ""
+    guard case .manual(let job) = appState.advanceInputPanel(.finishManualStop(
+      start.id, input: appState.inputText, context: makeScriptContext(prompt: appState.promptText)))
+    else { return }
     let result = await startExecution(job.script, input: job.input, context: job.context).result
-    let body = (try? result.get().output) ?? job.input
-    guard appState.advanceInputPanel(.finishManual(job.id, body: body)) != nil else { return }
+    let output = try? result.get().output
+    guard appState.advanceInputPanel(.finishManual(job.id, output: output)) != nil else { return }
+    let body = output ?? job.input
     runningTask = nil
     textView?.isEditable = true
     appState.setInputText(body)
@@ -59,10 +63,10 @@ final class ScriptExecutionService {
     switch result {
     case .success:
       appState.offerScriptUndo(restoring: job.input)
+      clearPromptText()
     case .failure(let error):
       appState.reportOperationFailure(scriptErrorMessage(for: error, script: job.script))
     }
-    clearPromptText()
     voiceCoordinator.resumeAfterScript()
   }
 

@@ -173,7 +173,7 @@ final class InputPanelController {
     }
     textView?.isEditable = false
     replacementService.clearPreviews()
-    voiceCoordinator.prepareForConfirmation(retainPreview: attempt.script != nil)
+    voiceCoordinator.prepareForPanelStop(retainPreview: attempt.script != nil)
 
     return Task.immediate { @MainActor in
       await completeConfirmation(attempt)

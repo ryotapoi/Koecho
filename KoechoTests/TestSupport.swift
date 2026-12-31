@@ -41,8 +41,9 @@ func beginTestManualScript(
 ) -> UUID {
   let id = UUID()
   state.advanceInputPanel(.startManual(
-    id: id, script: script, input: state.inputText, context: ScriptRunnerContext(prompt: "")))
-  state.advanceInputPanel(.finishManualStop(id))
+    id: id, script: script, speechTarget: .textEditor))
+  state.advanceInputPanel(.finishManualStop(
+    id, input: state.inputText, context: ScriptRunnerContext(prompt: "")))
   return id
 }
 

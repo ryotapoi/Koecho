@@ -80,7 +80,7 @@ struct ScriptExecutionServiceTests {
   }
 
   @Test(arguments: [false, true])
-  func customFreezesVolatileAndPromptBeforeStopAndResumesAfterResult(fails: Bool) async {
+  func customIncludesSpeechFinalizedDuringStopAndKeepsPromptOnlyOnFailure(fails: Bool) async {
     let engine = MockVoiceInputEngine()
     let (service, state, view, voice) = makeService(inputText: "old", makeEngine: { engine })
     view.string = "old draft"
@@ -102,21 +102,23 @@ struct ScriptExecutionServiceTests {
     for await _ in entered.stream { break }
     #expect(state.inputPanel.isRunningScript)
     voice.voiceInput(didUpdateVolatile: "ignored")
-    voice.voiceInput(didFinalize: "ignored")
-    #expect(state.promptText == "make ")
-    #expect(state.volatilePromptText == "short")
-    voice.currentVoiceTarget = .textEditor
-    voice.voiceInput(didFinalize: "ignored")
+    voice.voiceInput(didFinalize: "shorter")
+    #expect(state.promptText + state.volatilePromptText == "make short")
+    voice.voiceInput(didFinalize: " text")
     #expect(state.inputText == "old draft")
     release.continuation.yield(())
     await task.value
-    let expected = fails ? "old draft" : "old draft|make short"
+    let expected = fails ? "old draft" : "old draft|make shorter text"
     #expect(state.inputText == expected)
     #expect(view.string == expected)
     #expect(state.scriptUndoText == (fails ? nil : "old draft"))
+    #expect(state.promptScript == (fails ? script : nil))
+    #expect(state.promptText == (fails ? "make shorter text" : ""))
+    #expect(state.volatilePromptText.isEmpty)
     #expect(engine.state == .listening)
     voice.voiceInput(didFinalize: " new")
-    #expect(state.inputText == expected + " new")
+    #expect(state.inputText == expected + (fails ? "" : " new"))
+    #expect(state.promptText == (fails ? "make shorter text new" : ""))
   }
 
   @Test func disablingVoiceDuringStopKeepsScriptResultWithoutRestart() async {

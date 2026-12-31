@@ -328,7 +328,7 @@ extension HotkeyConfig {
   }
   let states = [
     panelState(after: []),
-    panelState(after: [.startManual(id: id, script: script, input: "Example", context: .init())]),
+    panelState(after: [.startManual(id: id, script: script, speechTarget: .textEditor)]),
     panelState(after: [.confirm(id: id, target: target, script: nil, speechTarget: .textEditor)]),
     panelState(after: [
       .confirm(id: id, target: target, script: script, speechTarget: .textEditor),

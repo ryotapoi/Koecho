@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import argparse
-from collections import Counter
 import hashlib
 import os
 from pathlib import Path
@@ -14,182 +13,103 @@ import time
 ROOT = Path(__file__).resolve().parent
 VERSION = "1.7.4"
 JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
-PANEL_TWO_ROUND_TIMEOUT = 1800
+MODULE = "VoiceInput"
+BOUND_NAMES = ("MaxRounds", "MaxWords", "MaxOps")
+CASE_TIMEOUT = 900
 
 INVARIANTS = """
-TypeOK SpeechPreserved PreviousRoundIsolated PasteTargetAtConfirm CancellationHonored
-ManualExcluded OneSend ScriptFixedAtConfirm
-EditingLocked RecognitionLocked ScriptSelectionLocked NoOpenDuringPaste SinglePendingOpen ConfirmStopWaitsForSwitch
-EmptyPinCanBeCleared
+TypeOK VoiceStateVisible SpokenOnce SpokenField DeletedStaysOut RoundIsolated MicReleased SpeechKept
+DiscardedStaysOut PreviewReturns
 """.split()
 PROPERTIES = """
-ReturnsToInput PendingOpenCompletes RetryRestoresBeforeScript AutoFailureSafe DeferredOpenRecorded
-ScriptOwnedByRound SpeechOwnedByRound PreviousRoundTargetUnchanged PreviewReplacedInPlace
-EmptyFinalRespectsEdits SwitchStopKeepsShownPreview TypingKeepsShownPreview CapturedPreviewIgnoresFinal
-ManualCapturesInput ManualStartsAfterStop ManualFailureKeepsInput
-DestinationChosenAtConfirm PinFollowsFirstActivation NoTargetPreservesBody
+EditRetries RetryNeedsUser DownloadNeedsFreshStart FailedManualKeepsPrompt StopEnds MicEventuallyReleased
 """.split()
+ACTION_RULES = {"EditRetries", "RetryNeedsUser", "DownloadNeedsFreshStart", "FailedManualKeepsPrompt"}
+
+SAFETY_BOUNDS = ((1, 3, 5), (1, 2, 6), (2, 2, 5))
+PROPERTY_BOUNDS = (1, 2, 3)
+SMALL_BOUNDS = (1, 2, 3)
 
 FAULTS = (
-    ("lose-speech", "SpeechPreserved"),
-    ("skip-switch-stop", "SpeechPreserved"),
-    ("skip-switch-stop", "ConfirmStopWaitsForSwitch"),
-    ("stop-leaves-result-pending", "SpeechPreserved"),
-    ("append-final-after-preview", "SpeechPreserved"),
-    ("keep-committed-preview", "SpeechPreserved"),
-    ("truncate-final", "SpeechPreserved"),
-    ("move-final-from-preview", "PreviewReplacedInPlace"),
-    ("discard-stop-preview", "SpeechPreserved"),
-    ("lose-ime", "SpeechPreserved"),
-    ("restore-deleted-speech", "SpeechPreserved"),
-    ("keep-empty-final-preview", "EmptyFinalRespectsEdits"),
-    ("discard-empty-final-user-text", "EmptyFinalRespectsEdits"),
-    ("drop-switch-preview-without-final", "SwitchStopKeepsShownPreview"),
-    ("keep-switch-preview-after-empty", "EmptyFinalRespectsEdits"),
-    ("edit-leaves-preview-unowned", "TypingKeepsShownPreview"),
-    ("replace-user-text-on-editing-final", "CapturedPreviewIgnoresFinal"),
-    ("append-final-after-capture", "CapturedPreviewIgnoresFinal"),
-    ("stale-paste-restore", "PreviousRoundIsolated"),
-    ("stale-paste-target", "PreviousRoundTargetUnchanged"),
-    ("late-script-writes", "PreviousRoundIsolated"),
-    ("late-speech-writes", "PreviousRoundIsolated"),
-    ("stuck-after-result", "ReturnsToInput"),
-    ("use-opening-app", "PasteTargetAtConfirm"),
-    ("ignore-pinned-target", "DestinationChosenAtConfirm"),
-    ("ignore-first-pin-activation", "PinFollowsFirstActivation"),
-    ("block-empty-unpin", "EmptyPinCanBeCleared"),
-    ("resample-target", "PasteTargetAtConfirm"),
-    ("activate-new-foreground", "PasteTargetAtConfirm"),
-    ("send-without-front-check", "PasteTargetAtConfirm"),
-    ("drop-edit-on-no-target", "NoTargetPreservesBody"),
-    ("esc-only-prompt", "CancellationHonored"),
-    ("cancel-after-close", "CancellationHonored"),
-    ("manual-during-confirm", "ManualExcluded"),
-    ("manual-skips-preview-capture", "ManualCapturesInput"),
-    ("manual-starts-before-stop", "ManualStartsAfterStop"),
-    ("manual-skips-switch-stop", "ManualStartsAfterStop"),
-    ("manual-drops-input-on-failure", "ManualFailureKeepsInput"),
-    ("manual-accepts-old-speech", "SpeechOwnedByRound"),
-    ("restore-processed-body", "RetryRestoresBeforeScript"),
-    ("empty-on-target-exit", "RetryRestoresBeforeScript"),
-    ("skip-restore-on-timeout", "RetryRestoresBeforeScript"),
-    ("double-send", "OneSend"),
-    ("late-script-writes", "ScriptOwnedByRound"),
-    ("late-script-retagged", "ScriptOwnedByRound"),
-    ("late-script-cleans-new-job", "ScriptOwnedByRound"),
-    ("resample-script", "ScriptFixedAtConfirm"),
-    ("paste-after-script-error", "AutoFailureSafe"),
-    ("edit-while-confirming", "EditingLocked"),
-    ("recognition-while-confirming", "RecognitionLocked"),
-    ("select-while-confirming", "ScriptSelectionLocked"),
-    ("early-open", "NoOpenDuringPaste"),
-    ("queue-each-hotkey", "SinglePendingOpen"),
-    ("forget-open-request", "DeferredOpenRecorded"),
-    ("drop-deferred-open", "PendingOpenCompletes"),
-    ("open-after-failure", "RetryRestoresBeforeScript"),
+    ("hide-failure", "VoiceStateVisible"),
+    ("switch-skips-start", "VoiceStateVisible"),
+    ("activation-keeps-capture", "VoiceStateVisible"),
+    ("restart-captures-again", "VoiceStateVisible"),
+    ("capture-keeps-restart", "VoiceStateVisible"),
+    ("restart-keeps-preview-hidden", "PreviewReturns"),
+    ("key-skips-retry", "EditRetries"),
+    ("cursor-skips-retry", "EditRetries"),
+    ("prompt-skips-retry", "EditRetries"),
+    ("composition-skips-retry", "EditRetries"),
+    ("retry-by-itself", "RetryNeedsUser"),
+    ("retry-while-failed", "RetryNeedsUser"),
+    ("retry-while-retryable", "RetryNeedsUser"),
+    ("edit-retries-download", "DownloadNeedsFreshStart"),
+    ("final-keeps-shown", "SpokenOnce"),
+    ("confirm-appends-final", "SpokenOnce"),
+    ("script-confirm-appends-final", "SpokenOnce"),
+    ("accept-captured-session", "SpokenOnce"),
+    ("prompt-edit-keeps-session", "SpokenOnce"),
+    ("auto-final-keeps-shown", "SpokenOnce"),
+    ("manual-appends-final", "SpokenOnce"),
+    ("manual-final-keeps-shown", "SpokenOnce"),
+    ("request-releases-capture", "SpokenOnce"),
+    ("old-restart-releases", "SpokenOnce"),
+    ("old-round-releases", "SpokenOnce", (2, 2, 5)),
+    ("show-captured-preview", "SpokenField"),
+    ("captured-final-releases", "SpokenField"),
+    ("failure-keeps-destination", "SpokenField", (1, 2, 5)),
+    ("accept-captured-session", "DeletedStaysOut"),
+    ("late-results", "RoundIsolated", (2, 2, 3)),
+    ("empty-final-keeps-shown", "DiscardedStaysOut"),
+    ("script-empty-final-keeps-shown", "DiscardedStaysOut"),
+    ("auto-final-keeps-shown", "DiscardedStaysOut"),
+    ("manual-final-keeps-shown", "DiscardedStaysOut"),
+    ("stop-keeps-mic", "MicReleased"),
+    ("cancel-keeps-mic", "MicReleased"),
+    ("failure-keeps-mic", "MicReleased"),
+    ("switch-leaves-engine", "MicReleased"),
+    ("confirm-skips-stop", "MicReleased"),
+    ("manual-skips-stop", "MicReleased"),
+    ("stop-waits-forever", "StopEnds"),
+    ("stop-waits-forever", "MicEventuallyReleased"),
+    ("stop-discards-results", "SpeechKept"),
+    ("stop-finishes-early", "SpeechKept"),
+    ("timeout-drops-kept", "SpeechKept"),
+    ("advance-forgets-shown", "SpeechKept"),
+    ("confirm-drops-shown", "SpeechKept"),
+    ("switch-drops-shown", "SpeechKept"),
+    ("switch-forgets-shown-prompt", "SpeechKept"),
+    ("switch-skips-previous-stop", "SpeechKept"),
+    ("edit-drops-shown", "SpeechKept"),
+    ("empty-final-drops-captured", "SpeechKept"),
+    ("restart-forgets-shown", "SpeechKept"),
+    ("composition-drops-speech", "SpeechKept"),
+    ("manual-drops-shown", "SpeechKept"),
+    ("manual-discards-speech", "SpeechKept"),
+    ("manual-forgets-stopped", "SpeechKept"),
+    ("manual-failure-drops-body", "SpeechKept"),
+    ("manual-failure-drops-prompt", "SpeechKept"),
+    ("manual-failure-closes-prompt", "FailedManualKeepsPrompt"),
+)
+KNOWN_COUNTEREXAMPLES = (
+    ("count-crossed", "SpokenField"),
+    ("count-crossed", "SpeechKept"),
+    ("count-cut-off", "SpeechKept"),
 )
 
 WITNESSES = (
-    ("LateSpeechDuringStop", 1, 1),
-    ("SwitchOverlapsConfirm", 1, 1),
-    ("CancelWithPrompt", 1, 1),
-    ("AutoRunning", 1, 1),
-    ("AutoTimeout", 1, 1),
-    ("OldScriptCanReturn", 2, 1),
-    ("OldSpeechCanReturn", 2, 1),
-    ("SpeechCanReturnAfterCancel", 1, 1),
-    ("QueuedDuringPaste", 2, 1),
-    ("DeferredAfterSend", 2, 1),
-    ("PasteFailureWithRequest", 2, 1),
-    ("TerminatedRecovery", 1, 1),
-    ("RetrySameRound", 1, 2),
-    ("ChangedTargetSent", 1, 1),
-    ("PinnedTargetWithDifferentForeground", 1, 1),
-    ("DeletedSpeechConfirmed", 1, 1),
-    ("SpeechUnavailable", 1, 1),
-    ("ConfirmWaitsForSwitchResult", 1, 1),
-    ("SwitchStopLosesResult", 1, 1),
-    ("ConfirmationOwnsPreviewAfterSwitch", 1, 1),
-    ("VoiceOffKeepsPreviewWithoutFinal", 1, 1),
-    ("LanguageSwitchKeepsPreviewWithoutFinal", 1, 1),
-    ("SwitchReceivesEmptyWhileWaiting", 1, 1),
-    ("SwitchFinishesWithEmpty", 1, 1),
-    ("SwitchFinishesWithFinalText", 1, 1),
-    ("ManualPreviewCapturedBeforeStop", 1, 1),
-    ("ManualIgnoresSpeechWhileStopping", 1, 1),
-    ("ManualScriptStartsWithCapturedPreview", 1, 1),
-    ("ManualFailureRestoresPreview", 1, 1),
-    ("ManualTimeoutRestoresPreview", 1, 1),
-    ("DeletedPreviewThenFinal", 1, 1),
-    ("PreviewThenFinal", 1, 1),
-    ("PreviewKeptWithoutFinal", 1, 1),
-    ("PreviewKeptWithoutFinalWithScript", 1, 1),
-    ("EmptyFinalClearsPreviewWithoutScript", 1, 1),
-    ("EmptyFinalClearsPreviewWithScript", 1, 1),
-    ("EmptyFinalKeepsLocalPreview", 1, 1),
-    ("EmptyFinalKeepsEditedPreview", 1, 1),
-    ("EmptyFinalKeepsPreviewDeleted", 1, 1),
-    ("EmptyFinalKeepsTypedAndLocalText", 1, 1),
-    ("EditingFinalIgnoredAfterLocal", 1, 1),
-    ("EditingFinalIgnoredAfterEdit", 1, 1),
-    ("LateFinalIgnoredAfterLocal", 1, 1),
-    ("NoTargetKeepsEditor", 1, 1),
-    ("PreviousAppPinnedAtConfirm", 1, 1),
-    ("UnpinnedRoundIgnoresEarlierApps", 2, 1),
-    ("EmptyPinKeepsEditor", 1, 1),
-    ("EmptyPinCapturedAfterNoTarget", 1, 1),
-    ("KoechoUsesLatestExternal", 1, 1),
+    "SpeechArrivesDuringConfirm", "ConfirmWaitsForSwitch", "SpeechArrivesDuringSwitch",
+    "NextSpeechArrivesDuringConfirm", "NextSpeechArrivesDuringSwitch", "SwitchKeepsShownWithoutFinal",
+    "StopTimesOut", "SpeechArrivesDuringManual", "PromptSpeechArrivesDuringManual",
+    "NextSpeechArrivesDuringManual", "ManualFailureKeepsPromptSpeech",
+    "CapturedSpeechStillArriving", "DeletedSpeechStillArriving",
+    "SpeechHeldDuringComposition", "SpeechShownAfterRestart", "CancelledRestartOverlapsRequest",
+    "RetrySucceeds", "FailureHiddenByOperation", "ModelUnavailable", "SpeechInBothFields",
+    "AutoFailureKeepsPromptSpeech", "CancelledWhileSpeaking", "CancelledWhileStopping",
+    "FieldChangedBeforePreview",
 )
-CLIPBOARD_WITNESSES = (
-    "CopyWhileWaitingToSend", "CopyWhileRestoreDue",
-    "ExternalCopyAvailableForPaste", "CopyAfterPasteClearSurvivesRestore",
-    "CopyLostAfterSave", "CopyLostAfterCheck", "ConsecutiveOwnedWrites", "OriginalRestored",
-)
-CLIPBOARD_RULE = "RestoreSkipsChangedClipboard"
-VOICE_BOUNDS = (2, 3, 2)
-VOICE_RULES = ("TypeOK", "BodyFollowsEdits", "WaitFollowsEvents", "PreviewSuppressed", "PreviewResumes",
-               "StaleSpeechHidden", "ResumeNeedsNewSession")
-VOICE_RECOVERY_PROPERTY = "RecoveryFollowsEvents"
-VOICE_RECOVERY_FAULTS = ("auto-retry-failure", "skip-key-retry", "skip-cursor-retry",
-                         "restart-while-voice-off", "skip-voice-start")
-VOICE_FAULTS = (
-    ("omit-key", "BodyFollowsEdits"),
-    ("double-key", "BodyFollowsEdits"),
-    ("omit-local", "BodyFollowsEdits"),
-    ("double-local", "BodyFollowsEdits"),
-    ("omit-final", "BodyFollowsEdits"),
-    ("double-final", "BodyFollowsEdits"),
-    ("revert-edit", "BodyFollowsEdits"),
-    ("restore-deletion", "BodyFollowsEdits"),
-    ("drop-repeated-final", "BodyFollowsEdits"),
-    ("drop-repeated-preview", "PreviewResumes"),
-    ("show-while-waiting", "PreviewSuppressed"),
-    ("ignore-started-after-local", "WaitFollowsEvents"),
-    ("ignore-nonempty-final", "WaitFollowsEvents"),
-    ("ignore-empty-final", "WaitFollowsEvents"),
-    ("release-on-start", "WaitFollowsEvents"),
-    ("release-on-failure", "WaitFollowsEvents"),
-    ("release-on-old-success", "WaitFollowsEvents"),
-    ("wait-again-after-final", "WaitFollowsEvents"),
-    ("accept-stale-final", "BodyFollowsEdits"),
-    ("release-on-stale-final", "WaitFollowsEvents"),
-    ("show-stale-preview", "StaleSpeechHidden"),
-    ("keep-restart-on-capture", "ResumeNeedsNewSession"),
-)
-VOICE_WITNESSES = (
-    "KeyFinalizesPreview", "CursorFinalizesAtFront", "PendingKeepsWaiting",
-    "FailedRestartKeepsWaiting", "RetryRestartsWaiting", "OldCompletionKeepsWaiting",
-    "CaptureAbortsRestart", "RestartStartedAfterLocal", "FinalArrivesFirst",
-    "EmptyFinalArrivesFirst", "RestartAfterFinalStaysOpen", "AnotherLocalWaits", "RepeatedSpeech",
-    "EditSurvivesFinal", "DeletionSurvivesFinal", "StaleFinalDiscarded", "FreshFinalAfterCapture",
-    "RepeatedFailureKeepsWaiting", "KeyRetryAcceptsFinal", "CursorRetryAcceptsFinal",
-    "VoiceToggleAcceptsFinal",
-)
-BOUND_NAMES = {
-    "InputPanel": ("MaxRounds", "MaxAttempts", "MaxInputActions"),
-    "Pasteboard": ("MaxPastes", "MaxCopies"),
-    "VoiceLocalFinalization": ("MaxRounds", "MaxEdits", "MaxRestarts"),
-}
+TWO_ROUND_WITNESSES = ("SpeechInSecondRound", "OldRestartEndsInSecondRound")
 
 
 def verified_jar():
@@ -202,44 +122,41 @@ def verified_jar():
     return path
 
 
-def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
-          properties=(), witness=None, specification="Spec", expected=None, timeout=180):
+def check(work, jar, label, bounds, *, fault="none", invariants=(), properties=(), witness=None, expected=None):
     case = work / label
     case.mkdir()
-    source = ROOT / f"{module}.tla"
+    source = ROOT / f"{MODULE}.tla"
     model = case / source.name
     shutil.copyfile(source, model)
     if witness:
         text = model.read_text(encoding="utf-8").rstrip()
         module_body = text.rsplit("\n", 1)[0]
-        model.write_text(f"{module_body}\nUnreachable == ~{witness}\n====\n", encoding="utf-8")
-        invariants = ("Unreachable",)
-        expected = ("invariant", "Unreachable")
+        model.write_text(f"{module_body}\nUnreachable == [][~({witness})]_s\n====\n", encoding="utf-8")
+        properties = ("Unreachable",)
+        expected = ("action", "Unreachable")
 
-    constants = BOUND_NAMES[module]
-    if module == "InputPanel" and len(bounds) == 2:
-        bounds = (*bounds, 2)
+    specification = "FairSpec" if properties and not witness else "Spec"
     config = [f"SPECIFICATION {specification}", "CHECK_DEADLOCK FALSE", "CONSTANTS", f'  Fault = "{fault}"']
-    config.extend(f"  {key} = {value}" for key, value in zip(constants, bounds))
+    config.extend(f"  {key} = {value}" for key, value in zip(BOUND_NAMES, bounds))
     if invariants:
         config.append("INVARIANTS " + " ".join(invariants))
     if properties:
         config.append("PROPERTIES " + " ".join(properties))
     (case / "Check.cfg").write_text("\n".join(config) + "\n", encoding="utf-8")
 
-    command = ["java", "-Djava.rmi.server.hostname=127.0.0.1", "-XX:+UseParallelGC",
-               "-Xmx3g", "-cp", str(jar), "tlc2.TLC", "-workers", "2",
-               "-fp", "0", "-seed", "1", "-lncheck", "final"]
     start = time.monotonic()
     log_path = case / "tlc.log"
     with tempfile.TemporaryDirectory(prefix="koecho-tlc-states-") as states:
-        invocation = [*command, "-metadir", states, "-config", "Check.cfg", module]
+        command = ["java", "-Djava.rmi.server.hostname=127.0.0.1", f"-Djava.io.tmpdir={states}",
+                   "-XX:+UseParallelGC", "-Xmx3g", "-cp", str(jar), "tlc2.TLC", "-workers", "2",
+                   "-fp", "0", "-seed", "1", "-lncheck", "final",
+                   "-metadir", states, "-config", "Check.cfg", MODULE]
         with log_path.open("w", encoding="utf-8") as output:
             try:
-                run = subprocess.run(invocation, cwd=case, stdout=output, stderr=subprocess.STDOUT,
-                                     timeout=timeout)
+                run = subprocess.run(command, cwd=case, stdout=output, stderr=subprocess.STDOUT,
+                                     timeout=CASE_TIMEOUT)
             except subprocess.TimeoutExpired:
-                raise SystemExit(f"{label}: TLC timed out after {timeout}s\n{log_path.read_text()[-7000:]}")
+                raise SystemExit(f"{label}: TLC timed out after {CASE_TIMEOUT}s\n{log_path.read_text()[-7000:]}")
     log = log_path.read_text(encoding="utf-8")
     duration = time.monotonic() - start
     trace_headers = {"The behavior up to this point is:",
@@ -261,84 +178,38 @@ def check(work, jar, label, module, bounds, *, fault="none", invariants=(),
         ok = run.returncode == expected_violation_exit_code and len(errors) == 1 and re.search(pattern, errors[0])
         result = "REACHED" if witness else f"DETECTED {rule}"
     if not ok or warnings:
-        raise SystemExit(f"{label}: unexpected result ({run.returncode})\n{log[-7000:]}")
+        errors = "\n".join(line for line in log.splitlines() if line.startswith("Error: "))
+        raise SystemExit(f"{label}: unexpected result ({run.returncode})\n{log[-7000:]}\n{errors}")
     counts = re.findall(r"([\d,]+) states generated, ([\d,]+) distinct states found", log)
     summary = f", {counts[-1][1]} distinct states" if counts else ""
     print(f"{label}: {result} (exit {run.returncode}, {duration:.2f}s{summary})", flush=True)
 
 
+def expect_violation(work, jar, prefix, fault, rule, bounds=SMALL_BOUNDS):
+    if rule in INVARIANTS:
+        options = dict(invariants=(rule,), expected=("invariant", rule))
+    else:
+        options = dict(properties=(rule,), expected=("action" if rule in ACTION_RULES else "temporal", rule))
+    check(work, jar, f"{prefix}-{fault}-{rule}", bounds, fault=fault, **options)
+
+
 def run_suite(work, jar):
-    check(work, jar, "panel-two-rounds", "InputPanel", (2, 1, 2),
-          invariants=INVARIANTS, properties=PROPERTIES, timeout=PANEL_TWO_ROUND_TIMEOUT)
-    check(work, jar, "panel-retry", "InputPanel", (1, 2, 2),
-          invariants=INVARIANTS, properties=PROPERTIES)
-    check(work, jar, "panel-combined-input", "InputPanel", (1, 1, 3),
-          invariants=INVARIANTS, properties=PROPERTIES, timeout=300)
-    check(work, jar, "clipboard", "Pasteboard", (2, 2),
-          invariants=("TypeOK",), properties=(CLIPBOARD_RULE,))
-
-    action_rules = {"RetryRestoresBeforeScript", "AutoFailureSafe", "DeferredOpenRecorded",
-                    "ScriptOwnedByRound", "SpeechOwnedByRound", "PreviousRoundTargetUnchanged", "PreviewReplacedInPlace",
-                    "EmptyFinalRespectsEdits", "SwitchStopKeepsShownPreview",
-                    "TypingKeepsShownPreview", "CapturedPreviewIgnoresFinal",
-                    "ManualCapturesInput", "ManualStartsAfterStop", "ManualFailureKeepsInput",
-                    "DestinationChosenAtConfirm", "PinFollowsFirstActivation", "NoTargetPreservesBody"}
-    two_round_faults = {"stale-paste-restore", "stale-paste-target", "late-speech-writes", "late-script-writes",
-                        "late-script-retagged", "late-script-cleans-new-job", "early-open", "forget-open-request",
-                        "drop-deferred-open", "open-after-failure", "queue-each-hotkey"}
-    fault_counts = Counter(fault for fault, _ in FAULTS)
-    for fault, rule in FAULTS:
-        if rule in INVARIANTS:
-            options = dict(invariants=(rule,), expected=("invariant", rule))
-        else:
-            kind = "action" if rule in action_rules else "temporal"
-            options = dict(properties=(rule,), expected=(kind, rule))
-        label = f"fault-{fault}-{rule}" if fault_counts[fault] > 1 else f"fault-{fault}"
-        bounds = (1, 1, 3) if fault == "manual-skips-switch-stop" else (2 if fault in two_round_faults else 1, 1)
-        if fault == "drop-deferred-open":
-            options["timeout"] = 900
-        check(work, jar, label, "InputPanel", bounds,
-              fault=fault, **options)
-    for rounds in (1, 2):
-        check(work, jar, f"fault-late-speech-retagged-{rounds}-rounds", "InputPanel", (rounds, 1),
-              fault="late-speech-retagged", properties=("SpeechOwnedByRound",),
-              expected=("action", "SpeechOwnedByRound"))
-    check(work, jar, "fault-overwrite-new-copy", "Pasteboard", (1, 1),
-          fault="overwrite-new-copy", properties=(CLIPBOARD_RULE,),
-          expected=("action", CLIPBOARD_RULE))
-
-    for witness, rounds, attempts in WITNESSES:
-        check(work, jar, f"reach-{witness}", "InputPanel", (rounds, attempts), witness=witness)
-    for label, specification in (("RefusedActivationRestores", "RefusedActivationSpec"),
-                                 ("FocusChangeBeforeSendRestores", "FocusChangeBeforeSendSpec")):
-        check(work, jar, f"reach-{label}", "InputPanel", (1, 1),
-              witness="NotFrontmostRestores", specification=specification)
-    check(work, jar, "reach-SpeechAndImeWithAuto", "InputPanel", (1, 1, 3),
-          witness="SpeechAndImeWithAuto")
-    check(work, jar, "reach-ManualWaitsDuringRecognitionSwitch", "InputPanel", (1, 1, 3),
-          witness="ManualWaitsDuringRecognitionSwitch")
-    check(work, jar, "reach-ManualStartsAfterVoiceOffStop", "InputPanel", (1, 1, 3),
-          witness="ManualStartsAfterVoiceOffStop")
-    for witness in CLIPBOARD_WITNESSES:
-        check(work, jar, f"reach-{witness}", "Pasteboard", (2, 2), witness=witness)
-
-    module = "VoiceLocalFinalization"
-    check(work, jar, "voice-local-finalization", module, VOICE_BOUNDS, invariants=VOICE_RULES,
-          properties=(VOICE_RECOVERY_PROPERTY,))
-    for fault, rule in VOICE_FAULTS:
-        check(work, jar, f"fault-voice-{fault}", module, VOICE_BOUNDS,
-              fault=fault, invariants=(rule,), expected=("invariant", rule))
-    for fault in VOICE_RECOVERY_FAULTS:
-        check(work, jar, f"fault-voice-{fault}", module, VOICE_BOUNDS,
-              fault=fault, properties=(VOICE_RECOVERY_PROPERTY,),
-              expected=("action", VOICE_RECOVERY_PROPERTY))
-    for witness in VOICE_WITNESSES:
-        check(work, jar, f"reach-voice-{witness}", module, VOICE_BOUNDS, witness=witness)
+    for bounds in SAFETY_BOUNDS:
+        check(work, jar, "rules-" + "-".join(map(str, bounds)), bounds, invariants=INVARIANTS)
+    check(work, jar, "rules-over-time", PROPERTY_BOUNDS, properties=PROPERTIES)
+    for case in FAULTS:
+        expect_violation(work, jar, "fault", *case)
+    for case in KNOWN_COUNTEREXAMPLES:
+        expect_violation(work, jar, "known", *case)
+    for witness in WITNESSES:
+        check(work, jar, f"reach-{witness}", SMALL_BOUNDS, witness=witness)
+    for witness in TWO_ROUND_WITNESSES:
+        check(work, jar, f"reach-{witness}", (2, 2, 3), witness=witness)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Check the input panel specification, reachability witnesses, and deliberate faults.")
+        description="Check the voice input specification, reachability witnesses, and deliberate faults.")
     parser.add_argument("--logs", type=Path, help="keep configurations and TLC output in a new directory")
     args = parser.parse_args()
     jar = verified_jar()
@@ -347,7 +218,7 @@ def main():
         work.mkdir(parents=True)
         run_suite(work, jar)
     else:
-        with tempfile.TemporaryDirectory(prefix="koecho-input-panel-") as directory:
+        with tempfile.TemporaryDirectory(prefix="koecho-voice-input-") as directory:
             run_suite(Path(directory), jar)
 
 

@@ -550,15 +550,15 @@ extension InputPanelControllerTests {
     try #require(ctx.appState.inputPanel.isRunningScript)
     #expect(!view.isEditable)
     #expect(engine.stopCallCount == 1)
-    engine.delegate?.voiceInput(didFinalize: "stale")
-    #expect(ctx.appState.inputText == "body draft")
+    engine.delegate?.voiceInput(didFinalize: " words")
+    #expect(ctx.appState.inputText == "body words")
 
     release.continuation.finish()
     await disable.value
     await manual.value
 
-    #expect(ctx.appState.inputText == "BODY DRAFT")
-    #expect(view.finalizedString == "BODY DRAFT")
+    #expect(ctx.appState.inputText == "BODY WORDS")
+    #expect(view.finalizedString == "BODY WORDS")
     #expect(view.isEditable)
     #expect(!ctx.appState.inputPanel.isRunningScript)
   }

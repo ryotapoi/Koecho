@@ -1239,6 +1239,57 @@ extension InputPanelControllerTests {
     #expect(ctx.paster.pastedTexts == [expected])
   }
 
+  enum NextSectionMoment: CaseIterable {
+    case editing, confirming, turningVoiceOff, changingLanguage
+  }
+
+  @Test(arguments: NextSectionMoment.allCases, [true, false])
+  func shownSpeechSurvivesWhenRecognitionMovesToNextSection(moment: NextSectionMoment, nextIsEmpty: Bool) async throws {
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.speechAnalyzerLocale = "ja-JP"
+    ctx.appState.settings.script.autoRunScriptId = nil
+    ctx.controller.showPanel()
+    await Task.yield()
+    let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("before|after", replacementRange: NSRange(location: 0, length: 0))
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: 0))
+    engine.delegate?.voiceInput(didUpdateVolatile: "first")
+    try #require(view.string == "before|firstafter")
+
+    let moveToNextSection = { [weak engine] in
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: nextIsEmpty ? "" : " second")
+    }
+    engine.onStop = { moveToNextSection() }
+    switch moment {
+    case .editing:
+      moveToNextSection()
+      engine.onStop = nil
+    case .confirming:
+      break
+    case .turningVoiceOff:
+      await ctx.controller.toggleVoiceInput()
+    case .changingLanguage:
+      await ctx.controller.selectLanguage("en-US")
+    }
+    await ctx.controller.confirm()?.value
+
+    #expect(ctx.paster.pastedTexts == [nextIsEmpty ? "before|firstafter" : "before|first secondafter"])
+  }
+
+  @Test func shownPromptSpeechSurvivesWhenRecognitionMovesToNextSection() async throws {
+    let (ctx, engine, _, shortcut) = try await makePromptRestartContext()
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    engine.delegate?.voiceInput(didUpdateVolatile: "first")
+
+    engine.delegate?.voiceInputDidAdvancePastPreview()
+    engine.delegate?.voiceInput(didFinalize: " second")
+
+    #expect(ctx.appState.promptText == "first second")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+  }
+
   @Test func recognitionSwitchAppliesAutomaticReplacementToFinalSpeech() async throws {
     let ctx = makeController()
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
@@ -1603,11 +1654,45 @@ extension InputPanelControllerTests {
     }
   }
 
+  @Test func stalePasteFailurePreservesTheCurrentEditorAndTarget() async throws {
+    let ctx = makeController()
+    let paster = ctx.paster
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("previous draft")
+    paster.suspendsPaste = true
+    paster.errorToThrow = ClipboardPasterError.targetAppTerminated
+    let previousConfirmation = try #require(ctx.controller.confirm())
+    await paster.waitForPasteStart()
+    defer { paster.finishPaste() }
+
+    guard case .pasting(let previous) = ctx.appState.inputPanel else {
+      Issue.record("Expected the previous paste to be suspended")
+      return
+    }
+    try #require(ctx.appState.advanceInputPanel(.finishPaste(previous.id, succeeded: true)) != nil)
+    ctx.foreground.activate(ctx.foreground.applicationB)
+    ctx.controller.showPanel()
+    let currentRound = try #require(ctx.appState.inputPanel.visibleRound?.id)
+    ctx.appState.setInputText("current draft")
+
+    paster.finishPaste()
+    await previousConfirmation.value
+
+    #expect(ctx.appState.inputPanel.visibleRound?.id == currentRound)
+    #expect(ctx.appState.inputText == "current draft")
+    #expect(ctx.appState.errorMessage == nil)
+    #expect(ctx.foreground.monitor.displayedPasteTarget === ctx.foreground.applicationB)
+    #expect(paster.restoreClipboardCallCount == 0)
+    #expect(ctx.historyStore.entries.isEmpty)
+  }
+
   @Test(arguments: [
-    ClipboardPasterError.accessibilityNotTrusted, .failedToCreateCGEvent, .targetAppTerminated,
-    .targetAppNotFrontmost, .failedToWriteClipboard,
-  ])
-  func pasteFailureRestoresScriptInputAndAllowsRetry(error: ClipboardPasterError) async throws {
+    ClipboardPasterError.accessibilityNotTrusted, ClipboardPasterError.failedToCreateCGEvent,
+    ClipboardPasterError.targetAppTerminated, ClipboardPasterError.targetAppNotFrontmost,
+    ClipboardPasterError.failedToWriteClipboard, URLError(.timedOut),
+  ] as [any Error])
+  func pasteFailureRestoresScriptInputAndAllowsRetry(error: any Error) async throws {
     let inputs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: inputs) }
     let script = Script(name: "Prefix", scriptPath: """
@@ -1662,16 +1747,18 @@ extension InputPanelControllerTests {
     #expect(reader.readPIDs == [firstPID])
 
     let errorMessage = switch error {
-    case .accessibilityNotTrusted:
+    case ClipboardPasterError.accessibilityNotTrusted:
       InputPanelController.pastePermissionMessage(for: ProcessInfo.processInfo.operatingSystemVersion)
-    case .failedToCreateCGEvent:
+    case ClipboardPasterError.failedToCreateCGEvent:
       String(localized: "Failed to simulate paste keystroke.")
-    case .targetAppTerminated:
+    case ClipboardPasterError.targetAppTerminated:
       String(localized: "Paste target application has been terminated.")
-    case .targetAppNotFrontmost:
+    case ClipboardPasterError.targetAppNotFrontmost:
       String(localized: "Could not confirm that the paste target application is in front.")
-    case .failedToWriteClipboard:
+    case ClipboardPasterError.failedToWriteClipboard:
       String(localized: "Could not write the text to the clipboard.")
+    default:
+      String(describing: error)
     }
     #expect(ctx.appState.errorMessage == errorMessage)
 
@@ -1683,7 +1770,7 @@ extension InputPanelControllerTests {
     #expect(try String(contentsOf: inputs, encoding: .utf8) == "draft!\n")
     #expect(paster.pastedApplications.map(\.processIdentifier) == [firstPID])
 
-    let changesScript = error == .targetAppTerminated
+    let changesScript = (error as? ClipboardPasterError) == .targetAppTerminated
     if changesScript {
       ctx.appState.settings.script.autoRunScriptId = otherScript.id
     }
@@ -2231,6 +2318,27 @@ extension InputPanelControllerTests {
     #expect(view.string == "before|after")
   }
 
+  @Test(arguments: [nil, " corrected", ""] as [String?])
+  func autoScriptFailureKeepsPromptSpeechOnceWhenRecognitionMovesOn(finalOfPreview: String?) async throws {
+    let (ctx, engine, _, shortcut) = try await makePromptRestartContext()
+    let failure = Script(name: "Failing script", scriptPath: "exit 7")
+    ctx.appState.settings.script.scripts.append(failure)
+    ctx.appState.settings.script.autoRunScriptId = failure.id
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    ctx.appState.promptText = "typed"
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    engine.onStop = { [weak engine] in
+      if let finalOfPreview { engine?.delegate?.voiceInput(didFinalize: finalOfPreview) }
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: " next")
+    }
+
+    await (try #require(ctx.controller.confirm())).value
+
+    #expect(ctx.appState.promptText == "typed" + (finalOfPreview ?? " draft") + " next")
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+  }
+
   @Test(arguments: [true, false])
   func autoScriptFailureKeepsSpeechInOpenPrompt(voiceOn: Bool) async throws {
     let (ctx, engine, view, shortcut) = try await makePromptRestartContext(voiceOn: voiceOn)
@@ -2260,5 +2368,153 @@ extension InputPanelControllerTests {
     engine.delegate?.voiceInput(didFinalize: " body")
     #expect(ctx.appState.promptScript == nil)
     #expect(ctx.appState.inputText == "before|after body")
+  }
+}
+
+extension InputPanelControllerTests {
+  struct SpeechDuringManualStop: CustomTestStringConvertible {
+    var final: String?
+    var movesOn: Bool
+    var kept: String { (final ?? " draft") + (movesOn ? " next" : "") }
+    var testDescription: String { "final \(final ?? "none"), moves on \(movesOn)" }
+
+    @MainActor
+    func deliver(to engine: MockRestartableVoiceInputEngine?) {
+      if let final { engine?.delegate?.voiceInput(didFinalize: final) }
+      guard movesOn else { return }
+      engine?.delegate?.voiceInputDidAdvancePastPreview()
+      engine?.delegate?.voiceInput(didFinalize: " next")
+    }
+
+    static let all = [nil, " corrected", ""].flatMap { final in
+      [false, true].map { SpeechDuringManualStop(final: final, movesOn: $0) }
+    }
+  }
+
+  @Test(arguments: SpeechDuringManualStop.all, [true, false])
+  func manualScriptReceivesBodySpeechFinishedWhileStopping(
+    speech: SpeechDuringManualStop, succeeds: Bool
+  ) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(name: "Manual", scriptPath: succeeds ? "tr a-z A-Z" : "exit 7", shortcutKey: shortcut)
+    ]
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    engine.onStop = { [weak engine] in speech.deliver(to: engine) }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    let input = "before|" + speech.kept + "after"
+    #expect(view.string == (succeeds ? input.uppercased() : input))
+    #expect(ctx.appState.inputText == view.string)
+    #expect(ctx.appState.scriptUndoText == (succeeds ? input : nil))
+    #expect(engine.state == .listening)
+  }
+
+  @Test(arguments: SpeechDuringManualStop.all)
+  func failedManualScriptKeepsPromptWithSpeechFinishedWhileStopping(speech: SpeechDuringManualStop) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(
+        name: "Prompt",
+        scriptPath: "case \"$KOECHO_PROMPT\" in *retry) printf '%s' \"$KOECHO_PROMPT\";; *) printf '<%s>' \"$KOECHO_PROMPT\" >&2; exit 7;; esac",
+        shortcutKey: shortcut, requiresPrompt: true)
+    ]
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    let prompt = try #require(ctx.appState.promptScript)
+    let panel = ctx.controller.panel
+    func promptFieldText() -> String? {
+      panel.contentView?.layoutSubtreeIfNeeded()
+      guard let editor = panel.firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
+      return editor.string
+    }
+    try #require(try await waitForCondition(timeout: .seconds(2)) { promptFieldText() != nil })
+    ctx.appState.promptText = "typed"
+    engine.delegate?.voiceInput(didUpdateVolatile: " draft")
+    engine.onStop = { [weak engine] in speech.deliver(to: engine) }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    let kept = "typed" + speech.kept
+    #expect(ctx.appState.promptScript == prompt)
+    #expect(ctx.appState.promptText == kept)
+    #expect(ctx.appState.volatilePromptText.isEmpty)
+    #expect(ctx.appState.errorMessage?.contains("<\(kept)>") == true)
+    #expect(view.string == "before|after")
+    #expect(try await waitForCondition(timeout: .seconds(2)) { promptFieldText() == kept })
+
+    engine.onStop = nil
+    engine.delegate?.voiceInput(didFinalize: " retry")
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    #expect(view.string == kept + " retry")
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(ctx.appState.errorMessage == nil)
+  }
+
+  @Test func failedManualScriptKeepsPromptWithoutVoiceUntilEscape() async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext(voiceOn: false)
+    ctx.appState.settings.script.scripts = [
+      Script(name: "Prompt", scriptPath: "exit 7", shortcutKey: shortcut, requiresPrompt: true)
+    ]
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    ctx.appState.promptText = "typed"
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    #expect(ctx.appState.promptScript != nil)
+    #expect(ctx.appState.promptText == "typed")
+    #expect(engine.state != .listening)
+
+    ctx.controller.panel.onEscape?()
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(ctx.appState.isInputPanelVisible)
+    #expect(view.string == "before|after")
+  }
+
+  @Test func manualScriptSelectionMatchesBodyAfterSpeechFinishesWhileStopping() async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(
+        name: "Selection",
+        scriptPath: "cat; printf '[%s:%s-%s]' \"$KOECHO_SELECTION\" \"$KOECHO_SELECTION_START\" \"$KOECHO_SELECTION_END\"",
+        shortcutKey: shortcut)
+    ]
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: "after".utf16.count))
+    engine.onStop = { [weak engine] in engine?.delegate?.voiceInput(didFinalize: "late ") }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    #expect(view.string == "before|late after[after:12-17]")
+  }
+
+  @Test func cancellingManualStopDropsItsSpeechFromTheNextPanel() async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    let release = AsyncStream<Void>.makeStream()
+    defer { release.continuation.finish() }
+    engine.onStop = { [weak engine] in
+      engine?.delegate?.voiceInput(didFinalize: " spoken")
+      for await _ in release.stream { break }
+    }
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    let manual = try #require(ctx.controller.shortcutScriptTask)
+    try #require(try await waitForCondition(timeout: .seconds(2)) { engine.state == .stopping })
+
+    ctx.controller.panel.onEscape?()
+    ctx.controller.showPanel()
+    release.continuation.finish()
+    await manual.value
+
+    #expect(ctx.appState.inputPanel.isEditing)
+    #expect(ctx.appState.promptScript == nil)
+    #expect(ctx.appState.promptText.isEmpty)
+    #expect(view.string.isEmpty)
   }
 }

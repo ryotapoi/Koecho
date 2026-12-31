@@ -433,7 +433,7 @@ struct ReplacementServiceTests {
     view.volatileRange = nil
     let manual = beginTestManualScript(in: state)
     action?([match])
-    state.advanceInputPanel(.finishManual(manual, body: state.inputText))
+    state.advanceInputPanel(.finishManual(manual, output: state.inputText))
     state.settings.replacement.isAutoReplacementEnabled = true
     action?([match])
     #expect(state.inputText == "a")
