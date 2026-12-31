@@ -27,6 +27,7 @@ final class OutputVolumeLowering {
   private var isLowered = false
   private var isCapturing = false
   private var isMuted = false
+  private var userMutedStartingMode = false
   private var leavesCallMuted = false
   private var originalCallVolumes: Volumes = [:]
   private var settledVolumes: Volumes = [:]
@@ -61,6 +62,7 @@ final class OutputVolumeLowering {
   func change(to effect: Effect) {
     guard isLowered, effect != self.effect else { return }
     keepVolumesChosenByUser()
+    if isInStartingMode, !isMuted { userMutedStartingMode = coreAudio.isMuted(deviceID) }
     apply(effect)
   }
 
@@ -131,6 +133,9 @@ final class OutputVolumeLowering {
   private var callLevel: Float { level > 0 ? max(level, Self.lowestAudibleCallVolume) : 0 }
   private var loweredVolumes: Volumes { originalVolumes.mapValues { min($0, floor) } }
   private var isInCallMode: Bool { coreAudio.isHeadsetInCallMode(deviceID) }
+
+  private var isInStartingMode: Bool { isInCallMode != startedInPlaybackMode }
+  private var keepsUserMute: Bool { userMutedStartingMode && isInStartingMode }
 
   private func recordSettledVolumes(_ token: AsyncOperationToken) async throws {
     try await pause(.milliseconds(100), token)
@@ -305,6 +310,7 @@ final class OutputVolumeLowering {
       leavesCallMuted = true
     }
     isMuted = true
+    if keepsUserMute { return }
     let status = coreAudio.setMute(true, deviceID)
     if status != noErr {
       logger.warning("Failed to mute device \(self.deviceID) (status \(status))")
@@ -315,6 +321,7 @@ final class OutputVolumeLowering {
     guard isMuted || (leavesCallMuted && isInCallMode) else { return }
     isMuted = false
     if isInCallMode { leavesCallMuted = false }
+    if keepsUserMute { return }
     let status = coreAudio.setMute(false, deviceID)
     if status != noErr {
       logger.warning("Failed to unmute device \(self.deviceID) (status \(status))")
