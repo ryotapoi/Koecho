@@ -126,14 +126,11 @@ public final class OutputVolumeDucker: VolumeDucking {
       logger.info("Kept output volume because another process is using a microphone")
       return
     }
-    if let lowering = lowerings[deviceID] {
-      lowering.lower()
-      return
-    }
 
+    let existing = lowerings[deviceID]
     let effect: OutputVolumeLowering.Effect
     if coreAudio.isHeadsetWithMicrophone(deviceID, voiceInput.audioInputDeviceUID) {
-      guard !isCapturing, !coreAudio.isMuted(deviceID) else { return }
+      guard existing != nil || !isCapturing && !coreAudio.isMuted(deviceID) else { return }
       effect =
         isHeadphones && settings.headphoneDucking == .mute
         ? .muteThroughHeadsetSwitch : .lowerThroughHeadsetSwitch
@@ -141,15 +138,14 @@ public final class OutputVolumeDucker: VolumeDucking {
       effect = .lower
     }
     guard
-      let lowering = OutputVolumeLowering(
-        deviceID: deviceID, level: settings.volumeDuckingLevel, effect: effect,
-        coreAudio: coreAudio)
+      let lowering = existing ?? OutputVolumeLowering(deviceID: deviceID, coreAudio: coreAudio)
     else {
       logger.info("Output device does not support volume control")
       return
     }
     lowerings[deviceID] = lowering
-    lowering.lower()
+    lowering.lower(to: settings.volumeDuckingLevel, effect: effect)
+    if isCapturing { lowering.captureDidStart() }
   }
 
   private func installOutputDeviceListener() {

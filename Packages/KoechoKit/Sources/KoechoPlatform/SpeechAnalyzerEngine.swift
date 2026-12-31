@@ -311,7 +311,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     await delegate?.voiceInputWillStartCapture()
     guard canStart(owner: owner) else { return false }
     let audioEngine = self.audioEngine ?? AVAudioEngine()
-    self.audioEngine = audioEngine
+    recognitionOwner.applyIfCurrent(owner) { self.audioEngine = audioEngine }
 
     let audioInput: AudioInputConfiguration
     do {

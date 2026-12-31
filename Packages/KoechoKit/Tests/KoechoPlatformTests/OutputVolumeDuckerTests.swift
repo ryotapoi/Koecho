@@ -155,6 +155,40 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.writes.isEmpty)
   }
 
+  @Test func volumeRaisedByTheUserStaysWhenItWasNotLowered() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes[1] = [Self.main: 0.03]
+    let ducker = makeDucker(makeSettings(), coreAudio)
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    coreAudio.volumes[1] = [Self.main: 0.5]
+    ducker.restore()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == [Self.main: 0.5])
+  }
+
+  @Test(arguments: [0.4, 0.9] as [Float])
+  func reopeningWhileRestoringUsesTheNewLevel(level: Float) async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes[1] = [Self.main: 0.8]
+    let settings = makeSettings()
+    let ducker = makeDucker(settings, coreAudio)
+    ducker.duck()
+    await waitForVolume(ducker)
+
+    ducker.restore()
+    settings.volumeDuckingLevel = level
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: min(level, 0.8)])
+
+    ducker.restore()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.8])
+  }
+
   @Test func volumeChangesGraduallyInBothDirections() async {
     let coreAudio = CoreAudioSpy()
     coreAudio.volumes[1] = [Self.main: 0.8]
@@ -432,6 +466,69 @@ struct OutputVolumeDuckerTests {
       #expect(coreAudio.volumes[1] == Self.playback)
       #expect(coreAudio.mutedDeviceIDs.isEmpty)
     }
+  }
+
+  @Test func headsetIsLoweredWhenItSwitchesAfterCaptureStarts() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headphones: .lower), coreAudio)
+    ducker.duck()
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+
+    coreAudio.onSleep = { _ in
+      coreAudio.switchHeadsetMode()
+      coreAudio.onSleep = nil
+    }
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.05])
+
+    ducker.captureWillStop()
+    ducker.restore()
+    #expect(coreAudio.volumes[1] == Self.call)
+    coreAudio.switchHeadsetMode()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+  }
+
+  @Test(arguments: [HeadphoneDucking.mute, .lower])
+  func returningToTheHeadsetDuringCaptureLowersItAgain(headphones: HeadphoneDucking) async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headphones: headphones), coreAudio)
+    await startCapture(ducker, coreAudio)
+
+    coreAudio.defaultOutputDeviceID = 2
+    ducker.handleOutputDeviceChanged()
+    coreAudio.defaultOutputDeviceID = 1
+    ducker.handleOutputDeviceChanged()
+    await waitForVolume(ducker)
+    #expect(coreAudio.mutedDeviceIDs == (headphones == .mute ? [1] : []))
+    if headphones == .lower { #expect(coreAudio.volumes[1] == [Self.main: 0.05]) }
+
+    ducker.captureWillStop()
+    ducker.restore()
+    coreAudio.switchHeadsetMode()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+  }
+
+  @Test func headsetVolumeReturnsAfterItsMicrophoneWasChosenWithThePanelOpen() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(), coreAudio, microphoneUID: "built-in")
+    await startCapture(ducker, coreAudio)
+    ducker.captureWillStop()
+    ducker.restore()
+
+    coreAudio.onSleep = { _ in
+      coreAudio.switchHeadsetMode()
+      coreAudio.onSleep = nil
+    }
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
   }
 
   @Test(arguments: [HeadphoneDucking.mute, .lower])
