@@ -87,6 +87,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func startEngine() {
     guard appState.inputPanel.isEditing, appState.settings.voiceInput.isVoiceInputEnabled else { return }
+    appState.isAwaitingFirstSound = true
     engine.start()
   }
 
@@ -99,6 +100,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   private func beginStop(_ stop: VoiceSessionState.Stop) -> Task<Void, Never> {
+    appState.isAwaitingFirstSound = false
     recognition.transition(.stop(stop))
     restartTranscriberTask?.cancel()
     let stoppingEngine = engine
@@ -132,6 +134,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func cancelEngine() {
     appState.voiceInputNotice = nil
+    appState.isAwaitingFirstSound = false
     engine.delegate = nil
     onCaptureWillStop?()
     engine.cancel()
@@ -423,12 +426,17 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     onCaptureStarted?()
   }
 
+  func voiceInputDidReceiveFirstSound() {
+    appState.isAwaitingFirstSound = false
+  }
+
   func voiceInputWillStopCapture() {
     onCaptureWillStop?()
   }
 
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
     guard appState.isInputPanelVisible else { return }
+    appState.isAwaitingFirstSound = false
     recognition.transition(.abandonRestart)
     if appState.inputPanel.isEditing { keepShownPreviews() }
     appState.reportVoiceError(displayMessage(for: error))

@@ -55,3 +55,12 @@ final class SpeechAudioConverter: Sendable {
     return Result(output: output, status: status, error: error)
   }
 }
+
+extension AVAudioPCMBuffer {
+  var containsSound: Bool {
+    guard let channels = floatChannelData else { return false }
+    return (0..<Int(format.channelCount)).contains { channel in
+      UnsafeBufferPointer(start: channels[channel], count: Int(frameLength)).contains { $0 != 0 }
+    }
+  }
+}

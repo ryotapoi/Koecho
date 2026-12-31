@@ -6,6 +6,7 @@ import SwiftUI
 struct InputPanelToolbar: View {
   let availableWidth: CGFloat
   let isVoiceInputEnabled: Bool
+  var isAwaitingFirstSound = false
   let panelActions: InputPanelState.AvailableActions
   var languages = InputPanelLanguages()
   var selectedLanguage = "ja-JP"
@@ -115,12 +116,18 @@ struct InputPanelToolbar: View {
           .resizable()
           .scaledToFit()
           .frame(width: 12, height: 12)
+          .toolbarProgress(isShowing: isAwaitingFirstSound)
       }
     }
     .accessibilityLabel(Text("Voice"))
-    .accessibilityValue(isVoiceEnabled ? Text("On") : Text("Off"))
+    .accessibilityValue(voiceState)
     .buttonStyle(.koechoToolbar(isEmphasized: isVoiceEnabled))
     .help(!isVoiceEnabled ? String(localized: "Voice input is off") : String(localized: "Voice"))
+  }
+
+  private var voiceState: Text {
+    if !isVoiceEnabled { return Text("Off") }
+    return isAwaitingFirstSound ? Text("Preparing") : Text("On")
   }
 
   var recognitionLanguageMenu: RecognitionLanguageMenu<Text> {

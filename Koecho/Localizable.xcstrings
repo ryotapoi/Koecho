@@ -1254,6 +1254,16 @@
         }
       }
     },
+    "Preparing" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備中"
+          }
+        }
+      }
+    },
     "Press shortcut..." : {
       "extractionState" : "manual",
       "localizations" : {

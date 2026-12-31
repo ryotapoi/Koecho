@@ -38,6 +38,7 @@ struct InputPanelContent: View {
     InputPanelToolbar(
       availableWidth: availableWidth,
       isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
+      isAwaitingFirstSound: appState.isAwaitingFirstSound,
       panelActions: appState.panelActions,
       languages: languages,
       selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
@@ -233,6 +234,20 @@ struct InputPanelContent: View {
     onConfirm: {},
     onSwitchEngine: {},
     onCancelPrompt: {}
+  )
+  .frame(width: 320, height: 240)
+}
+
+#Preview("Awaiting First Sound") {
+  let defaults = UserDefaults(suiteName: "preview-panel-awaiting-first-sound")!
+  let settings = KoechoCore.Settings(defaults: defaults)
+  settings.voiceInput.isVoiceInputEnabled = true
+  let appState = AppState(settings: settings)
+  appState.advanceInputPanel(.openWithHotkey(UUID()))
+  appState.isAwaitingFirstSound = true
+  return InputPanelContent(
+    appState: appState, onExecuteScript: { _ in }, onConfirm: {},
+    onSwitchEngine: {}, onCancelPrompt: {}
   )
   .frame(width: 320, height: 240)
 }

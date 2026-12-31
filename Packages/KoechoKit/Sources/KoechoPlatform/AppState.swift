@@ -42,6 +42,7 @@ public final class AppState {
   public var promptText: String = ""
   public var volatilePromptText: String = ""
   public var pendingReplacementPattern: String?
+  public var isAwaitingFirstSound = false
   public var voiceEngineStatus: String?
   public var voiceInputNotice: String?
 

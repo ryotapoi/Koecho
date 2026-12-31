@@ -63,6 +63,12 @@ final class SpeechResultRecorder: VoiceInputDelegate {
   func voiceInputWillStartCapture() async { await onCaptureWillStart?() }
   var captureStarts = 0
   func voiceInputDidStartCapture() { captureStarts += 1 }
+  let firstSounds = AsyncStream.makeStream(of: Void.self)
+  var firstSoundCount = 0
+  func voiceInputDidReceiveFirstSound() {
+    firstSoundCount += 1
+    firstSounds.continuation.yield()
+  }
   var onCaptureWillStop: (() -> Void)?
   func voiceInputWillStopCapture() { onCaptureWillStop?() }
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
@@ -831,6 +837,48 @@ extension SpeechAnalyzerEngineTests {
     #expect(captures.map(\.wasRunningWhenHeadsetReturned) == [[], [false]])
     #expect(delegate.errors.isEmpty)
     #expect(!access.isInUse)
+  }
+
+  @Test func firstSoundIsReportedOnceAfterTheMicrophoneStopsSendingSilence() async throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    let analyzerFormat = try #require(
+      AVAudioFormat(
+        commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true))
+    let capture = MicrophoneCaptureSpy(format: format)
+    var dependencies = SpeechAnalyzerEngine.Dependencies()
+    dependencies.permissionAction = { .proceed }
+    dependencies.installationRequest = { _ in nil }
+    dependencies.audioInput = { _ in .init(microphone: capture, notice: nil) }
+    dependencies.bestFormat = { _, _ in analyzerFormat }
+    let delegate = SpeechResultRecorder()
+    let engine = SpeechAnalyzerEngine(
+      locale: Locale(identifier: "ja-JP"), deviceUID: "built-in",
+      verificationCache: SpeechModelVerificationCache(),
+      audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: dependencies)
+    engine.delegate = delegate
+    defer { engine.cancel() }
+    engine.start()
+    await (try #require(engine.startTask)).value
+    let deliver = try #require(capture.deliver)
+    func send(_ sample: Float) throws {
+      let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
+      buffer.frameLength = 160
+      let samples = try #require(buffer.floatChannelData?[0])
+      samples.update(repeating: 0, count: 160)
+      samples[159] = sample
+      deliver(buffer)
+    }
+
+    try send(0)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(delegate.firstSoundCount == 0)
+
+    try send(0.001)
+    var firstSounds = delegate.firstSounds.stream.makeAsyncIterator()
+    await firstSounds.next()
+    try send(0.001)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(delegate.firstSoundCount == 1)
   }
 
   @Test func microphoneStartFailureIsReported() async throws {
