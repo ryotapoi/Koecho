@@ -3,7 +3,7 @@ import KoechoCore
 import Observation
 import os
 
-public enum VoiceReadiness {
+public enum VoiceReadiness: Sendable {
   case off
   case preparing
   case ready
