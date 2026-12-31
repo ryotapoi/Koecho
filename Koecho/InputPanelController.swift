@@ -277,6 +277,7 @@ final class InputPanelController {
         .finishPaste(paste.id, succeeded: false)
       ) else { return }
       paster.restoreClipboard()
+      guard !isQuitting else { return }
       let input = editor.restoredScriptInput ?? paste.output
       appState.setInputText(input)
       appState.reportOperationFailure(errorMessage(for: error))

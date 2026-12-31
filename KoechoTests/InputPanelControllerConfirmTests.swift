@@ -1654,6 +1654,25 @@ extension InputPanelControllerTests {
     }
   }
 
+  @Test func pasteFailureWhileQuittingLeavesTheVolumeRestored() async throws {
+    let ducker = MockVolumeDucker()
+    let ctx = makeController(ducker: ducker)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    ctx.appState.setInputText("draft")
+    ctx.paster.suspendsPaste = true
+    ctx.paster.errorToThrow = ClipboardPasterError.targetAppTerminated
+    let confirmation = try #require(ctx.controller.confirm())
+    await ctx.paster.waitForPasteStart()
+
+    await ctx.controller.finishBeforeQuit()
+    ctx.paster.finishPaste()
+    await confirmation.value
+
+    #expect(ctx.paster.restoreClipboardCallCount == 1)
+    #expect(ducker.duckCallCount == 1)
+  }
+
   @Test func stalePasteFailurePreservesTheCurrentEditorAndTarget() async throws {
     let ctx = makeController()
     let paster = ctx.paster
