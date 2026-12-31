@@ -67,10 +67,11 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     moveVoiceInsertionPoint(toEndOf: appState.inputText)
   }
 
-  func resumeAfterScript() {
+  func resumeAfterScript(insertingAt insertionPoint: Int? = nil) {
     resetState()
     regenerateEngine()
     finishScriptSpeech()
+    if let insertionPoint { moveVoiceInsertionPoint(to: insertionPoint, in: appState.inputText) }
     startEngine()
   }
 

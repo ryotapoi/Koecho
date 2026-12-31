@@ -96,7 +96,7 @@ python3 specs/input-panel/verify.py --logs .tmp/verification/formal-input-panel/
 | 貼り付けに失敗したら、加工前の本文をエラー付きで編集画面に戻す | `pasteFailureRestoresScriptInputAndAllowsRetry` |
 | 前の回の貼り付けや古いスクリプトの結果と後片付けは、今の回に影響しない | `stalePasteFailurePreservesTheCurrentEditorAndTarget`、`escapeStopsScriptAndOldCompletionCannotClearNextRun` |
 | 自動スクリプトは確定時の選択で固定する。失敗したら貼り付けず、加工前の本文とプロンプト欄を残す | `confirmationKeepsAcceptedScriptAndFinalizesIMEAndSpeech`、`autoScriptFailureResumesEditingWithTheSelectedVoiceSetting`、`autoScriptFailureKeepsSpeechInOpenPrompt`、`autoScriptFailurePreservesPromptPreview` |
-| 手動スクリプトには、停止の間に届いた言葉も入れた本文、指示、選択範囲を渡す。失敗したら、本文と、開いたままのプロンプト欄と指示を残す | `manualScriptReceivesBodySpeechFinishedWhileStopping`、`manualScriptSelectionMatchesBodyAfterSpeechFinishesWhileStopping`、`failedManualScriptKeepsPromptWithSpeechFinishedWhileStopping`、`failedManualScriptKeepsPromptWithoutVoiceUntilEscape` |
+| 手動スクリプトには、停止の間に届いた言葉も入れた本文、指示、選択範囲を渡す。指示の変換中の文字も確定して渡す。失敗したら、本文と選択範囲、音声が入る位置、開いたままのプロンプト欄と指示を残す | `manualScriptReceivesPromptTextBeingComposed`、`failedManualScriptRestoresSelectionAndSpeechPosition`、`manualScriptReceivesBodySpeechFinishedWhileStopping`、`manualScriptSelectionMatchesBodyAfterSpeechFinishesWhileStopping`、`failedManualScriptKeepsPromptWithSpeechFinishedWhileStopping`、`failedManualScriptKeepsPromptWithoutVoiceUntilEscape` |
 | 貼り付けやスクリプトの失敗理由を、音声のエラーより先に表示する | `operationFailureTakesPriorityOverVoiceError` |
 | 復元の直前にクリップボードの更新番号が変わっていれば、復元しない | `clipboardPasterRestoresOnlyWithoutAnExternalCopy` |
 

@@ -5,6 +5,7 @@ import KoechoPlatform
 @MainActor
 final class ScriptExecutionService {
   var textView: (any TextViewOperating)?
+  var commitPromptComposition: (() -> Void)?
 
   private var runningTask: Task<ScriptRunnerResult, any Error>?
 
@@ -30,6 +31,7 @@ final class ScriptExecutionService {
     }
 
     textView?.commitMarkedTextIfNeeded()
+    commitPromptComposition?()
     if script.kind == .builtin {
       executeBuiltin(script)
       return
@@ -52,22 +54,26 @@ final class ScriptExecutionService {
     guard case .manual(let job) = appState.advanceInputPanel(.finishManualStop(
       start.id, input: appState.inputText, context: makeScriptContext(prompt: appState.promptText)))
     else { return }
+    let selection = textView?.selectedRange()
+    let voiceInsertionPoint = voiceCoordinator.voiceInsertionPoint
     let result = await startExecution(job.script, input: job.input, context: job.context).result
     let output = try? result.get().output
     guard appState.advanceInputPanel(.finishManual(job.id, output: output)) != nil else { return }
-    let body = output ?? job.input
     runningTask = nil
     textView?.isEditable = true
-    appState.setInputText(body)
-    textView?.replaceText(body)
     switch result {
-    case .success:
+    case .success(let success):
+      appState.setInputText(success.output)
+      textView?.replaceText(success.output)
       appState.offerScriptUndo(restoring: job.input)
       clearPromptText()
+      voiceCoordinator.resumeAfterScript()
     case .failure(let error):
+      appState.setInputText(job.input)
+      if let selection { textView?.replaceText(job.input, selecting: selection) }
       appState.reportOperationFailure(scriptErrorMessage(for: error, script: job.script))
+      voiceCoordinator.resumeAfterScript(insertingAt: voiceInsertionPoint)
     }
-    voiceCoordinator.resumeAfterScript()
   }
 
   @discardableResult

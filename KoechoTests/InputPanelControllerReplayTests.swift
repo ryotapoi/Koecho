@@ -710,6 +710,43 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.promptText == "spoken! next")
   }
 
+  @Test(arguments: [false, true])
+  func manualScriptReceivesPromptTextBeingComposed(showsSpeech: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "p"))
+    ctx.appState.settings.script.scripts = [
+      Script(
+        name: "Prompt", scriptPath: "printf '%s' \"$KOECHO_PROMPT\"", shortcutKey: shortcut,
+        requiresPrompt: true)
+    ]
+    ctx.controller.showPanel()
+    await Task.yield()
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    let fieldEditor = try await promptFieldEditor(in: ctx.controller.panel)
+    if showsSpeech {
+      engine.delegate?.voiceInput(didUpdateVolatile: "短く")
+    } else {
+      fieldEditor.insertText("短く", replacementRange: fieldEditor.selectedRange())
+    }
+    try #require(
+      try await waitForCondition(timeout: .seconds(2)) {
+        fieldEditor.string == "短く"
+          && ctx.appState.promptText + ctx.appState.volatilePromptText == "短く"
+      })
+    fieldEditor.setMarkedText(
+      "して", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: fieldEditor.string.utf16.count, length: 0))
+    try #require(fieldEditor.hasMarkedText())
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    #expect(ctx.appState.inputText == "短くして")
+    #expect(ctx.appState.promptScript == nil)
+  }
+
   private func promptFieldEditor(in panel: InputPanel) async throws -> NSTextView {
     let focused = try await waitForCondition(timeout: .seconds(2)) {
       panel.contentView?.layoutSubtreeIfNeeded()

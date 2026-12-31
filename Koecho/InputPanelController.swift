@@ -82,6 +82,10 @@ final class InputPanelController {
       voiceCoordinator: voiceCoordinator
     )
 
+    scriptService.commitPromptComposition = { [weak self] in
+      guard let self, let text = self.panel.commitFieldComposition() else { return }
+      self.handlePromptEdited(text)
+    }
     voiceCoordinator.onReplacementInput = { [weak self] in
       self?.replacementService.handleInput()
     }
@@ -377,6 +381,11 @@ final class InputPanelController {
     voiceCoordinator.handleTextChanged()
   }
 
+  private func handlePromptEdited(_ text: String) {
+    guard appState.inputPanel.isEditing, appState.promptScript != nil else { return }
+    voiceCoordinator.handlePromptEdit(text)
+  }
+
   func cancelPrompt() {
     if scriptService.cancelPrompt() {
       voiceCoordinator.didClosePrompt()
@@ -419,10 +428,7 @@ final class InputPanelController {
           self.voiceCoordinator.currentVoiceTarget = .prompt
         },
         onPromptEdited: { [weak self] text in
-          guard let self, self.appState.inputPanel.isEditing,
-            self.appState.promptScript != nil
-          else { return }
-          self.voiceCoordinator.handlePromptEdit(text)
+          self?.handlePromptEdited(text)
         },
         onAddReplacementRule: { [weak self] rule in
           self?.replacementService.addRule(rule)

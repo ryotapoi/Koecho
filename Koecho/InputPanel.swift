@@ -36,6 +36,14 @@ class InputPanel: NSPanel {
     onEscape?()
   }
 
+  func commitFieldComposition() -> String? {
+    guard let editor = firstResponder as? NSTextView, editor.isFieldEditor, editor.hasMarkedText()
+    else { return nil }
+    editor.unmarkText()
+    editor.inputContext?.discardMarkedText()
+    return editor.string
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard let characters = event.charactersIgnoringModifiers,
       let shortcut = ShortcutKey(

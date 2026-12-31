@@ -2494,6 +2494,27 @@ extension InputPanelControllerTests {
     #expect(view.string == "before|late after[after:12-17]")
   }
 
+  @Test(arguments: [0, 3])
+  func failedManualScriptRestoresSelectionAndSpeechPosition(selectionLength: Int) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(name: "Failing", scriptPath: "exit 7", shortcutKey: shortcut)
+    ]
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: selectionLength))
+    engine.onStop = { [weak engine] in engine?.delegate?.voiceInput(didFinalize: "late ") }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    #expect(view.string == "before|late after")
+    #expect(
+      view.selectedRange()
+        == NSRange(location: "before|late ".utf16.count, length: selectionLength))
+    engine.onStop = nil
+    engine.delegate?.voiceInput(didFinalize: "again ")
+    #expect(ctx.appState.inputText == "before|late again after")
+  }
+
   @Test func cancellingManualStopDropsItsSpeechFromTheNextPanel() async throws {
     let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
     let release = AsyncStream<Void>.makeStream()
