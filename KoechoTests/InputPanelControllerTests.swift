@@ -385,6 +385,10 @@ struct InputPanelControllerTests {
     #expect(!ctx.appState.isInputPanelVisible)
     #expect(ducker.restoreCallCount == 1)
     #expect(ducker.finishRestoringCallCount == 1)
+
+    ctx.controller.showPanel()
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(ducker.duckCallCount == 1)
   }
 
   @Test func cancelCallsRestore() {

@@ -23,6 +23,7 @@ final class InputPanelController {
   @ObservationIgnored private(set) var voiceShortcutTask: Task<Void, Never>?
   @ObservationIgnored private(set) var voiceCoordinator: VoiceInputCoordinator!
   @ObservationIgnored private var lifecycleManager: PanelLifecycleManager!
+  @ObservationIgnored private var isQuitting = false
 
   typealias VoiceEngineFactory = (
     Locale, String?, @escaping @MainActor () -> Void
@@ -119,6 +120,7 @@ final class InputPanelController {
   }
 
   func showPanel() {
+    guard !isQuitting else { return }
     switch appState.inputPanel {
     case .pasting:
       appState.advanceInputPanel(.hotkeyDuringPaste)
@@ -288,6 +290,7 @@ final class InputPanelController {
   }
 
   func finishBeforeQuit() async {
+    isQuitting = true
     if appState.isInputPanelVisible { cancelEntirePanel() }
     await lifecycleManager.finishRestoringVolume()
   }
