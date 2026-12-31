@@ -112,9 +112,11 @@ struct VoiceInputCoordinatorTests {
     let (coordinator, appState, _, engine) = makeCoordinator()
     appState.settings.voiceInput.isVoiceInputEnabled = true
     coordinator.startEngine()
-    #expect(appState.isAwaitingFirstSound)
+    #expect(appState.voiceReadiness == .preparing)
     engine.delegate?.voiceInputDidReceiveFirstSound()
-    #expect(!appState.isAwaitingFirstSound)
+    #expect(appState.voiceReadiness == .ready)
+    engine.delegate?.voiceInput(didEncounterError: .noAudioInputDevice)
+    #expect(appState.voiceReadiness == .off)
   }
 
   @Test func preparationEndsWhenVoiceInputStopsBeforeAnySound() async {
@@ -122,15 +124,15 @@ struct VoiceInputCoordinatorTests {
     appState.settings.voiceInput.isVoiceInputEnabled = true
     coordinator.startEngine()
     await coordinator.stopEngine()
-    #expect(!appState.isAwaitingFirstSound)
+    #expect(appState.voiceReadiness == .off)
 
     coordinator.startEngine()
     engine.delegate?.voiceInput(didEncounterError: .noAudioInputDevice)
-    #expect(!appState.isAwaitingFirstSound)
+    #expect(appState.voiceReadiness == .off)
 
     coordinator.startEngine()
     coordinator.cancelEngine()
-    #expect(!appState.isAwaitingFirstSound)
+    #expect(appState.voiceReadiness == .off)
   }
 
   @Test func stopEngineSuppressesAutoReplacementUntilStopCompletes() async throws {

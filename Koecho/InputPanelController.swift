@@ -144,7 +144,7 @@ final class InputPanelController {
     let openingApplication = foregroundApplications.beginPanelRound(
       pinInitialApplication: appState.settings.paste.pinsApplicationAtInputStart
     )
-    appState.isAwaitingFirstSound = voiceEnabled
+    appState.voiceReadiness = voiceEnabled ? .preparing : .off
     lifecycleManager.show(from: openingApplication, duckVolume: voiceEnabled)
     if voiceEnabled { voiceCoordinator.prepareForShow() }
     else { voiceCoordinator.resetState() }

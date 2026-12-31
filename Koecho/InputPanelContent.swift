@@ -38,7 +38,7 @@ struct InputPanelContent: View {
     InputPanelToolbar(
       availableWidth: availableWidth,
       isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
-      isAwaitingFirstSound: appState.isAwaitingFirstSound,
+      isAwaitingFirstSound: appState.voiceReadiness == .preparing,
       panelActions: appState.panelActions,
       languages: languages,
       selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
@@ -107,7 +107,7 @@ struct InputPanelContent: View {
     ZStack(alignment: .topLeading) {
       VoiceInputTextEditor(
         text: appState.inputText,
-        placeholder: preparationMessage,
+        placeholder: readinessMessage,
         isDisabled: !appState.inputPanel.isEditing || hasPromptScript,
         replacementRules: appState.settings.replacement.replacementRules,
         isAutoReplacementEnabled: appState.settings.replacement.isAutoReplacementEnabled,
@@ -198,9 +198,13 @@ struct InputPanelContent: View {
     .opacity(hasPromptScript ? 0.45 : 1.0)
   }
 
-  private var preparationMessage: String? {
-    guard appState.isAwaitingFirstSound, !hasPromptScript else { return nil }
-    return String(localized: "Preparing…")
+  private var readinessMessage: String? {
+    guard !hasPromptScript else { return nil }
+    return switch appState.voiceReadiness {
+    case .off: nil
+    case .preparing: String(localized: "Preparing…")
+    case .ready: String(localized: "Listening…")
+    }
   }
 
   private var inputEditorOpacity: Double {
@@ -250,7 +254,7 @@ struct InputPanelContent: View {
   settings.voiceInput.isVoiceInputEnabled = true
   let appState = AppState(settings: settings)
   appState.advanceInputPanel(.openWithHotkey(UUID()))
-  appState.isAwaitingFirstSound = true
+  appState.voiceReadiness = .preparing
   return InputPanelContent(
     appState: appState, onExecuteScript: { _ in }, onConfirm: {},
     onSwitchEngine: {}, onCancelPrompt: {}

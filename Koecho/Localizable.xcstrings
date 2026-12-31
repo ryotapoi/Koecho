@@ -894,6 +894,16 @@
         }
       }
     },
+    "Listening…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聞き取り中…"
+          }
+        }
+      }
+    },
     "Loading languages…" : {
       "localizations" : {
         "ja" : {

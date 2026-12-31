@@ -15,23 +15,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     didSet {
       guard placeholder != oldValue else { return }
       setAccessibilityPlaceholderValue(placeholder)
-      if let placeholder { drawnPlaceholder = placeholder }
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = placeholder == nil ? 0.25 : 0
-        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        animator().placeholderOpacity = placeholder == nil ? 0 : 1
-      }
-      if placeholder != nil { placeholderOpacity = 1 }
+      needsDisplay = true
     }
-  }
-
-  private var drawnPlaceholder = ""
-  @objc private dynamic var placeholderOpacity: CGFloat = 0 {
-    didSet { needsDisplay = true }
-  }
-
-  override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
-    key == #keyPath(placeholderOpacity) ? CABasicAnimation() : super.defaultAnimation(forKey: key)
   }
 
   private var isSuppressingCallbacks = false
@@ -293,6 +278,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     isSuppressingCallbacks = true
     operation()
     isSuppressingCallbacks = wasSuppressingCallbacks
+    if placeholder != nil { needsDisplay = true }
   }
 
   func showReplacementCandidates(
@@ -498,16 +484,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   private func drawPlaceholder() {
-    guard placeholderOpacity > 0, string.isEmpty, let font,
-      let context = NSGraphicsContext.current?.cgContext
-    else { return }
-    context.saveGState()
-    defer { context.restoreGState() }
-    context.setAlpha(placeholderOpacity)
+    guard let placeholder, string.isEmpty, let font else { return }
     let padding = textContainer?.lineFragmentPadding ?? 0
-    drawnPlaceholder.draw(
+    placeholder.draw(
       at: NSPoint(x: textContainerOrigin.x + padding, y: textContainerOrigin.y),
-      withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor])
+      withAttributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
   }
 
   private func drawReplacementUnderlines() {
@@ -581,7 +562,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override func didChangeText() {
-    if placeholderOpacity > 0 { needsDisplay = true }
+    if placeholder != nil { needsDisplay = true }
     clearReplacementPreviews()
     super.didChangeText()
     guard !isSuppressingCallbacks else { return }

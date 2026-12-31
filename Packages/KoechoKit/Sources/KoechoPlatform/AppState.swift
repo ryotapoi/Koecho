@@ -3,6 +3,12 @@ import KoechoCore
 import Observation
 import os
 
+public enum VoiceReadiness {
+  case off
+  case preparing
+  case ready
+}
+
 @MainActor @Observable
 public final class AppState {
   private enum PanelError {
@@ -42,7 +48,7 @@ public final class AppState {
   public var promptText: String = ""
   public var volatilePromptText: String = ""
   public var pendingReplacementPattern: String?
-  public var isAwaitingFirstSound = false
+  public var voiceReadiness = VoiceReadiness.off
   public var voiceEngineStatus: String?
   public var voiceInputNotice: String?
 
