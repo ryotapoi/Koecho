@@ -102,9 +102,19 @@ struct OutputVolumeDuckerTests {
   private func makeDucker(
     _ settings: VolumeDuckingSettings, _ coreAudio: CoreAudioSpy, microphoneUID: String? = nil
   ) -> OutputVolumeDucker {
+    makeDucker(settings, coreAudio, voiceInput: makeVoiceInput(microphoneUID: microphoneUID))
+  }
+
+  private func makeVoiceInput(microphoneUID: String?) -> VoiceInputSettings {
     let voiceInput = VoiceInputSettings(defaults: TemporaryDefaultsSuite().open())
     voiceInput.audioInputDeviceUID = microphoneUID
-    return OutputVolumeDucker(
+    return voiceInput
+  }
+
+  private func makeDucker(
+    _ settings: VolumeDuckingSettings, _ coreAudio: CoreAudioSpy, voiceInput: VoiceInputSettings
+  ) -> OutputVolumeDucker {
+    OutputVolumeDucker(
       settings: settings, voiceInput: voiceInput, coreAudio: coreAudio.makeOperations())
   }
 
@@ -750,6 +760,95 @@ struct OutputVolumeDuckerTests {
     ducker.duck()
     await waitForVolume(ducker)
     #expect(coreAudio.volumes[1] == [Self.main: 0.05])
+  }
+
+  @Test(arguments: [HeadphoneDucking.mute, .lower])
+  func choosingTheHeadsetMicrophoneWithThePanelOpenAppliesTheHeadsetSetting(
+    headphones: HeadphoneDucking
+  ) async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    let voiceInput = makeVoiceInput(microphoneUID: "built-in")
+    let ducker = makeDucker(
+      makeSettings(headphones: headphones), coreAudio, voiceInput: voiceInput)
+    ducker.duck()
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [1: 0.05, 2: 0.05])
+
+    ducker.captureWillStop()
+    voiceInput.audioInputDeviceUID = "headset-microphone"
+    await ducker.captureWillStart()
+    let level: Float = headphones == .mute ? 0 : 0.05
+    #expect(coreAudio.volumes[1] == [1: level, 2: level])
+    coreAudio.switchHeadsetMode()
+    ducker.captureDidStart()
+    #expect(coreAudio.mutedDeviceIDs == (headphones == .mute ? [1] : []))
+    #expect(coreAudio.volumes[1] == (headphones == .mute ? Self.call : [Self.main: 0.05]))
+
+    ducker.captureWillStop()
+    voiceInput.audioInputDeviceUID = "built-in"
+    coreAudio.switchHeadsetMode()
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [1: 0.05, 2: 0.05])
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+
+    ducker.restore()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+    coreAudio.switchHeadsetMode()
+    #expect(coreAudio.volumes[1] == Self.call)
+  }
+
+  private func closeAfterACallEnded(
+    _ ducker: OutputVolumeDucker, _ coreAudio: CoreAudioSpy
+  ) async {
+    coreAudio.switchHeadsetMode()
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.05])
+    coreAudio.switchHeadsetMode()
+    ducker.restore()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+  }
+
+  @Test func callVolumeLeftLowReturnsWhenTheNextCallStarts() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    let ducker = makeDucker(makeSettings(), coreAudio, microphoneUID: "built-in")
+    await closeAfterACallEnded(ducker, coreAudio)
+    let listener = try #require(coreAudio.addedListeners.last)
+    #expect(listener.objectID == 1)
+
+    coreAudio.switchHeadsetMode()
+    withUnsafePointer(to: listener.address) { listener.block(1, $0) }
+    #expect(
+      try await waitForCondition(timeout: .seconds(2)) { coreAudio.volumes[1] == Self.call })
+    #expect(coreAudio.removedListeners.last === listener)
+  }
+
+  @Test func callVolumeLeftLowReturnsAfterTheNextCapture() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    let voiceInput = makeVoiceInput(microphoneUID: "built-in")
+    let ducker = makeDucker(makeSettings(), coreAudio, voiceInput: voiceInput)
+    await closeAfterACallEnded(ducker, coreAudio)
+
+    voiceInput.audioInputDeviceUID = "headset-microphone"
+    await startCapture(ducker, coreAudio)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.05])
+    ducker.captureWillStop()
+    ducker.restore()
+    #expect(coreAudio.volumes[1] == Self.call)
+    coreAudio.switchHeadsetMode()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+    #expect(coreAudio.addedListeners.count == coreAudio.removedListeners.count)
   }
 
   @Test func bluetoothInputAndOutputOfOneHeadsetShareAnAddress() {

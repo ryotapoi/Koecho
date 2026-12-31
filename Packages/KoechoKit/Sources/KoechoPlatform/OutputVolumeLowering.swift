@@ -17,6 +17,7 @@ final class OutputVolumeLowering {
   private let coreAudio: OutputVolumeDuckerCoreAudio
   private let originalVolumes: Volumes
   private let startedInPlaybackMode: Bool
+  private let callVolumeRestoration: HeadsetCallVolumeRestoration
 
   private var level: Float = 1
   private var effect = Effect.lower
@@ -29,11 +30,16 @@ final class OutputVolumeLowering {
   private(set) var transition: Task<Void, Never>?
   private var transitionOwner = AsyncOperationOwner()
 
-  init?(deviceID: AudioDeviceID, coreAudio: OutputVolumeDuckerCoreAudio) {
+  init?(
+    deviceID: AudioDeviceID, coreAudio: OutputVolumeDuckerCoreAudio,
+    callVolumeRestoration: HeadsetCallVolumeRestoration
+  ) {
+    callVolumeRestoration.applyInCallMode()
     let volumes = coreAudio.outputVolumes(of: deviceID)
     guard !volumes.isEmpty else { return nil }
     self.deviceID = deviceID
     self.coreAudio = coreAudio
+    self.callVolumeRestoration = callVolumeRestoration
     originalVolumes = volumes
     startedInPlaybackMode = !coreAudio.isHeadsetInCallMode(deviceID)
   }
@@ -41,10 +47,19 @@ final class OutputVolumeLowering {
   func lower(to level: Float, effect: Effect) {
     guard !isLowered else { return }
     self.level = level
-    self.effect = effect
-    loweredElements.formUnion(originalVolumes.filter { $0.value > floor }.keys)
     isLowered = true
     isRestored = false
+    apply(effect)
+  }
+
+  func change(to effect: Effect) {
+    guard isLowered, effect != self.effect else { return }
+    apply(effect)
+  }
+
+  private func apply(_ effect: Effect) {
+    self.effect = effect
+    loweredElements.formUnion(originalVolumes.filter { $0.value > floor }.keys)
     beginTransition { try await $0.settle($1) }
   }
 
@@ -96,6 +111,7 @@ final class OutputVolumeLowering {
 
   private func lowerCallVolumes() {
     if startedInPlaybackMode, originalCallVolumes.isEmpty, isInCallMode {
+      callVolumeRestoration.applyInCallMode()
       originalCallVolumes = coreAudio.outputVolumes(of: deviceID)
       write(originalCallVolumes.mapValues { min($0, level) })
     }
@@ -147,7 +163,13 @@ final class OutputVolumeLowering {
       try await fade(to: originalVolumes, steps: 22, interval: .milliseconds(25), token) {
         self.effect == .lower ? $0 : $0.squareRoot()
       }
-      transitionOwner.applyIfCurrent(token) { isRestored = true }
+      transitionOwner.applyIfCurrent(token) {
+        if !startedInPlaybackMode, !isInCallMode {
+          callVolumeRestoration.wait(
+            toRestore: originalVolumes.filter { loweredElements.contains($0.key) })
+        }
+        isRestored = true
+      }
     }
   }
 
