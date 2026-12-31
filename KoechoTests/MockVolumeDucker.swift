@@ -6,6 +6,8 @@ import KoechoPlatform
 final class MockVolumeDucker: VolumeDucking {
   var duckCallCount = 0
   var restoreCallCount = 0
+  var finishRestoringCallCount = 0
+  var captureWillStartCallCount = 0
   var captureEvents: [Bool] = []
 
   func duck() {
@@ -14,6 +16,14 @@ final class MockVolumeDucker: VolumeDucking {
 
   func restore() {
     restoreCallCount += 1
+  }
+
+  func finishRestoring() async {
+    finishRestoringCallCount += 1
+  }
+
+  func captureWillStart() async {
+    captureWillStartCallCount += 1
   }
 
   func captureDidStart() {

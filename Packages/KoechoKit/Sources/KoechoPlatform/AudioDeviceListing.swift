@@ -98,7 +98,18 @@ public enum AudioDeviceListing {
     return terminalType
   }
 
-  static func isBluetooth(_ deviceID: AudioDeviceID) -> Bool {
+  static func isSameBluetoothHeadset(_ first: AudioDeviceID, _ second: AudioDeviceID) -> Bool {
+    guard isBluetooth(first), isBluetooth(second),
+      let firstUID = deviceUID(for: first), let secondUID = deviceUID(for: second)
+    else { return false }
+    return bluetoothAddress(inUID: firstUID) == bluetoothAddress(inUID: secondUID)
+  }
+
+  static func bluetoothAddress(inUID uid: String) -> Substring {
+    uid[..<(uid.lastIndex(of: ":") ?? uid.endIndex)]
+  }
+
+  private static func isBluetooth(_ deviceID: AudioDeviceID) -> Bool {
     var address = AudioObjectPropertyAddress(
       mSelector: kAudioDevicePropertyTransportType,
       mScope: kAudioObjectPropertyScopeGlobal,

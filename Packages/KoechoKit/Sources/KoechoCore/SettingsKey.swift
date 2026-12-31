@@ -19,7 +19,7 @@ public enum SettingsKey: String, CaseIterable, Hashable, Sendable {
   case hotkeyConfig
   case isVolumeDuckingEnabled
   case volumeDuckingLevel
-  case keepsHeadphoneVolume
+  case headphoneDucking
   case keepsVolumeWhileMicrophoneInUse
   case voiceInputMode
   case speechAnalyzerLocale

@@ -363,16 +363,28 @@ struct InputPanelControllerTests {
     #expect(ctx.appState.isInputPanelVisible == false)
   }
 
-  @Test func microphoneStartAndCancellationReachDucker() throws {
+  @Test func microphoneStartAndCancellationReachDucker() async throws {
     let ducker = MockVolumeDucker()
     let ctx = makeController(ducker: ducker)
     ctx.controller.showPanel()
     let engine = try #require(ctx.controller.voiceCoordinator.engine as? MockVoiceInputEngine)
 
+    await engine.delegate?.voiceInputWillStartCapture()
+    #expect(ducker.captureWillStartCallCount == 1)
     engine.delegate?.voiceInputDidStartCapture()
     #expect(ducker.captureEvents == [true])
     ctx.controller.cancel()
     #expect(ducker.captureEvents == [true, false])
+  }
+
+  @Test func quittingClosesThePanelAndWaitsForTheVolume() async {
+    let ducker = MockVolumeDucker()
+    let ctx = makeController(ducker: ducker)
+    ctx.controller.showPanel()
+    await ctx.controller.finishBeforeQuit()
+    #expect(!ctx.appState.isInputPanelVisible)
+    #expect(ducker.restoreCallCount == 1)
+    #expect(ducker.finishRestoringCallCount == 1)
   }
 
   @Test func cancelCallsRestore() {

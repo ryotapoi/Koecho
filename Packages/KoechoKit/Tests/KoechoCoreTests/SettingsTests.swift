@@ -26,7 +26,7 @@ struct SettingsTests {
       "hotkeyConfig": Data([0xff]),
       "isVolumeDuckingEnabled": 1,
       "volumeDuckingLevel": Double.infinity,
-      "keepsHeadphoneVolume": 0,
+      "headphoneDucking": "unknown",
       "keepsVolumeWhileMicrophoneInUse": 0,
       "scriptTimeout": Double.nan,
       "isAutoReplacementEnabled": 1,
@@ -39,8 +39,8 @@ struct SettingsTests {
     let settings = Settings(defaults: defaults)
 
     #expect(settings.loadFailures.map(\.rawValue).sorted() == [
-      "audioInputDeviceName", "audioInputDeviceUID", "hotkeyConfig", "isAutoReplacementEnabled",
-      "isHistoryEnabled", "isVolumeDuckingEnabled", "keepsHeadphoneVolume",
+      "audioInputDeviceName", "audioInputDeviceUID", "headphoneDucking", "hotkeyConfig", "isAutoReplacementEnabled",
+      "isHistoryEnabled", "isVolumeDuckingEnabled",
       "keepsVolumeWhileMicrophoneInUse", "pasteDelay",
       "pinsApplicationAtInputStart",
       "scriptTimeout", "speechAnalyzerLocale", "voiceInputMode", "volumeDuckingLevel",
@@ -54,7 +54,7 @@ struct SettingsTests {
     #expect(reloaded.hotkey.hotkeyConfig == .default)
     #expect(!reloaded.volumeDucking.isVolumeDuckingEnabled)
     #expect(reloaded.volumeDucking.volumeDuckingLevel == 0.05)
-    #expect(reloaded.volumeDucking.keepsHeadphoneVolume)
+    #expect(reloaded.volumeDucking.headphoneDucking == .keep)
     #expect(reloaded.volumeDucking.keepsVolumeWhileMicrophoneInUse)
     #expect(reloaded.script.scriptTimeout == 30)
     #expect(!reloaded.replacement.isAutoReplacementEnabled)
@@ -202,9 +202,9 @@ struct SettingsTests {
     case .volumeDuckingLevel:
       #expect(settings.volumeDucking.volumeDuckingLevel == 0.05)
       try expectStored(NSNumber(value: Float(0.05)))
-    case .keepsHeadphoneVolume:
-      #expect(settings.volumeDucking.keepsHeadphoneVolume)
-      try expectStored(NSNumber(value: true))
+    case .headphoneDucking:
+      #expect(settings.volumeDucking.headphoneDucking == .keep)
+      try expectStored("keep" as NSString)
     case .keepsVolumeWhileMicrophoneInUse:
       #expect(settings.volumeDucking.keepsVolumeWhileMicrophoneInUse)
       try expectStored(NSNumber(value: true))

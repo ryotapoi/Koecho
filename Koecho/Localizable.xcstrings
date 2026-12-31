@@ -481,12 +481,12 @@
         }
       }
     },
-    "Don't lower on headphones" : {
+    "Don't lower" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ヘッドホンやイヤホンでは下げない"
+            "value" : "下げない"
           }
         }
       }
@@ -904,6 +904,16 @@
         }
       }
     },
+    "Lower" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下げる"
+          }
+        }
+      }
+    },
     "Lower system volume while input panel is open" : {
       "localizations" : {
         "ja" : {
@@ -1001,6 +1011,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "修飾キー"
+          }
+        }
+      }
+    },
+    "Mute" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ミュートする"
+          }
+        }
+      }
+    },
+    "Mutes only when the same Bluetooth headset is both the microphone and the output. Otherwise, lowers to the target volume." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無音になるのは、同じ Bluetooth ヘッドセットをマイクと出力の両方に使うときだけです。それ以外は、ターゲット音量まで下げます。"
           }
         }
       }
@@ -1141,6 +1171,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "オン"
+          }
+        }
+      }
+    },
+    "On headphones" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘッドホンやイヤホンでは"
           }
         }
       }

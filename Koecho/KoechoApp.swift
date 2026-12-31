@@ -146,7 +146,11 @@ struct KoechoApp: App {
           let controller = ensurePanelController()
           Task { @MainActor in await controller.selectLanguage(newLocale) }
         },
-        onQuit: { appTermination.quit { NSApplication.shared.terminate(nil) } }
+        onQuit: {
+          appTermination.quit(finishingPanel: panelController?.finishBeforeQuit) {
+            NSApplication.shared.terminate(nil)
+          }
+        }
       )
     }
     .menuBarExtraStyle(.menu)
@@ -279,7 +283,7 @@ struct KoechoApp: App {
     case .isVolumeDuckingEnabled: String(localized: "Lower system volume while input panel is open")
     case .volumeDuckingLevel: String(localized: "Target volume")
     case .keepsVolumeWhileMicrophoneInUse: String(localized: "Don't lower while another app uses a microphone")
-    case .keepsHeadphoneVolume: String(localized: "Don't lower on headphones")
+    case .headphoneDucking: String(localized: "On headphones")
     case .voiceInputMode: String(localized: "Enable voice input")
     case .speechAnalyzerLocale: String(localized: "Language")
     case .scripts, .builtinScriptsRegistered, .replacementRules, .autoRunScriptId, .autoRunShortcut, .nextLanguageShortcut,

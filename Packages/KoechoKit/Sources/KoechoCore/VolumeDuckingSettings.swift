@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+public enum HeadphoneDucking: String, CaseIterable, Sendable {
+  case keep
+  case mute
+  case lower
+}
+
 @MainActor @Observable
 public final class VolumeDuckingSettings {
   private let defaults: UserDefaults
@@ -24,11 +30,11 @@ public final class VolumeDuckingSettings {
     }
   }
 
-  private var _keepsHeadphoneVolume: Bool
-  public var keepsHeadphoneVolume: Bool {
-    get { _keepsHeadphoneVolume }
+  private var _headphoneDucking: HeadphoneDucking
+  public var headphoneDucking: HeadphoneDucking {
+    get { _headphoneDucking }
     set {
-      _keepsHeadphoneVolume = newValue
+      _headphoneDucking = newValue
       save()
     }
   }
@@ -48,7 +54,8 @@ public final class VolumeDuckingSettings {
     var reader = SettingsValueReader(defaults: defaults)
     _isVolumeDuckingEnabled = reader.boolean(.isVolumeDuckingEnabled) ?? false
     _volumeDuckingLevel = Float(max(0, min(1, reader.finiteDouble(.volumeDuckingLevel) ?? 0.05)))
-    _keepsHeadphoneVolume = reader.boolean(.keepsHeadphoneVolume) ?? true
+    _headphoneDucking =
+      reader.read(.headphoneDucking) { ($0 as? String).flatMap(HeadphoneDucking.init) } ?? .keep
     _keepsVolumeWhileMicrophoneInUse = reader.boolean(.keepsVolumeWhileMicrophoneInUse) ?? true
     loadFailures = reader.failures
 
@@ -58,7 +65,7 @@ public final class VolumeDuckingSettings {
   private func save() {
     defaults.set(_isVolumeDuckingEnabled, forKey: SettingsKey.isVolumeDuckingEnabled.rawValue)
     defaults.set(_volumeDuckingLevel, forKey: SettingsKey.volumeDuckingLevel.rawValue)
-    defaults.set(_keepsHeadphoneVolume, forKey: SettingsKey.keepsHeadphoneVolume.rawValue)
+    defaults.set(_headphoneDucking.rawValue, forKey: SettingsKey.headphoneDucking.rawValue)
     defaults.set(_keepsVolumeWhileMicrophoneInUse, forKey: SettingsKey.keepsVolumeWhileMicrophoneInUse.rawValue)
   }
 }

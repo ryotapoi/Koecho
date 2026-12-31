@@ -59,6 +59,8 @@ final class SpeechResultRecorder: VoiceInputDelegate {
   func voiceInput(didUpdateVolatile text: String) { volatileTexts.append(text) }
   func voiceInputDidAdvancePastPreview() {}
   func voiceInputDidActivateRestart(_ session: UUID) { activatedRestarts.append(session) }
+  var onCaptureWillStart: (() async -> Void)?
+  func voiceInputWillStartCapture() async { await onCaptureWillStart?() }
   var captureStarts = 0
   func voiceInputDidStartCapture() { captureStarts += 1 }
   var onCaptureWillStop: (() -> Void)?
@@ -71,7 +73,7 @@ final class SpeechResultRecorder: VoiceInputDelegate {
 }
 
 private enum PreparationStage: CaseIterable, Sendable {
-  case permission, model, modelDownload, format
+  case permission, model, modelDownload, captureStart, format
 }
 
 extension SpeechAnalyzerEngineTests {
@@ -240,6 +242,7 @@ extension SpeechAnalyzerEngineTests {
       verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
       dependencies: dependencies
     )
+    if stage == .captureStart { delegate.onCaptureWillStart = { _ = await oldWait.wait() } }
     engine.delegate = delegate
     engine.start()
     let oldTask = try #require(engine.startTask)

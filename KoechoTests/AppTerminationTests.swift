@@ -27,6 +27,22 @@ struct AppTerminationTests {
     #expect(didTerminate)
   }
 
+  @Test func quitWaitsForThePanelToFinish() async {
+    var events: [String] = []
+    await withCheckedContinuation { continuation in
+      AppTermination().quit(
+        finishingPanel: {
+          await Task.yield()
+          events.append("panel")
+        },
+        terminate: {
+          events.append("terminate")
+          continuation.resume()
+        })
+    }
+    #expect(events == ["panel", "terminate"])
+  }
+
   @Test(arguments: [false, true])
   func quitKeepsTheClipboardReadableUntilTermination(copiesAgain: Bool) async throws {
     let paster = ClipboardPaster(cgEventClient: StubPasteEvents())

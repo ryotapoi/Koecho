@@ -34,6 +34,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   var onReplacementInput: (() -> Void)?
   var onCursorAutoReplacement: (() -> Void)?
+  var onCaptureWillStart: (() async -> Void)?
   var onCaptureStarted: (() -> Void)?
   var onCaptureWillStop: (() -> Void)?
 
@@ -411,6 +412,10 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInputDidActivateRestart(_ session: UUID) {
     guard recognition.transition(.activateRestart(session)) else { return }
     keepShownPreviews()
+  }
+
+  func voiceInputWillStartCapture() async {
+    await onCaptureWillStart?()
   }
 
   func voiceInputDidStartCapture() {

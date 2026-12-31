@@ -308,6 +308,8 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
 
   private func startCapture(transcriber: DictationTranscriber, owner: AsyncOperationToken) async -> Bool {
     guard canStart(owner: owner) else { return false }
+    await delegate?.voiceInputWillStartCapture()
+    guard canStart(owner: owner) else { return false }
     let audioEngine = self.audioEngine ?? AVAudioEngine()
     self.audioEngine = audioEngine
 

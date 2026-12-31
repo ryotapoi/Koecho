@@ -84,6 +84,7 @@ final class InputPanelController {
     voiceCoordinator.onReplacementInput = { [weak self] in
       self?.replacementService.handleInput()
     }
+    voiceCoordinator.onCaptureWillStart = { await ducker.captureWillStart() }
     voiceCoordinator.onCaptureStarted = { ducker.captureDidStart() }
     voiceCoordinator.onCaptureWillStop = { ducker.captureWillStop() }
     voiceCoordinator.onCursorAutoReplacement = { [weak self] in
@@ -284,6 +285,11 @@ final class InputPanelController {
   func cancelEntirePanel() {
     cancelPrompt()
     cancel()
+  }
+
+  func finishBeforeQuit() async {
+    if appState.isInputPanelVisible { cancelEntirePanel() }
+    await lifecycleManager.finishRestoringVolume()
   }
 
   func cancel() {
