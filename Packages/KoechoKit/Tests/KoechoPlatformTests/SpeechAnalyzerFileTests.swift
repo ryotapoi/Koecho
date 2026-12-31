@@ -82,7 +82,7 @@ struct SpeechAnalyzerFileTests {
       verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: access,
       dependencies: .init(
         permissionAction: { .proceed },
-        audioInput: { engine, _ in .init(format: try input.configure(engine), notice: nil) }))
+        audioInput: { _ in .init(microphone: input, notice: nil) }))
   }
 
   private func requireRunning(_ input: OfflineSpeechInput, engine: SpeechAnalyzerEngine) async throws {
@@ -92,3 +92,5 @@ struct SpeechAnalyzerFileTests {
     try #require(ready && input.isRunning && engine.state == .listening)
   }
 }
+
+extension OfflineSpeechInput: SpeechMicrophoneCapturing {}

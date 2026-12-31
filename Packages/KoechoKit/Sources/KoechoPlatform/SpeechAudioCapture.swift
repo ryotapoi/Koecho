@@ -1,17 +1,6 @@
 @preconcurrency import AVFoundation
 import KoechoCore
 
-/// Chooses the client PCM format without asking the input device to resample.
-enum SpeechAudioCaptureFormat {
-  static func make(hardware: AVAudioFormat) throws -> AVAudioFormat {
-    guard hardware.sampleRate.isFinite, hardware.sampleRate > 0, hardware.channelCount > 0,
-      let capture = AVAudioFormat(
-        standardFormatWithSampleRate: hardware.sampleRate, channels: hardware.channelCount)
-    else { throw VoiceInputEngineError.noAudioInputDevice }
-    return capture
-  }
-}
-
 // Sharing a converter would carry resampling state into another capture stream.
 final class SpeechAudioConverter: Sendable {
   private let converter: AVAudioConverter?

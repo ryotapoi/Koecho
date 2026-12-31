@@ -17,8 +17,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   public weak var delegate: (any VoiceInputDelegate)?
 
   private var analyzer: SpeechAnalyzer?
-  private var audioEngine: AVAudioEngine?
-  private var microphoneCapture: (any SpeechMicrophoneCapturing)?
+  private var microphone: (any SpeechMicrophoneCapturing)?
   private var inputContinuation: AsyncStream<AnalyzerInput>.Continuation?
   private(set) var startTask: Task<Void, Never>?
   private var recognitionOwner = AsyncOperationOwner()
@@ -29,7 +28,6 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   private var audioInputAcquisitionID: UUID?
   private var analyzerFormat: AVAudioFormat?
   private var isRestarting = false
-  private var hasAudioTap = false
   private var hasReportedAudioConversionFailure = false
 
   struct Dependencies {
@@ -40,7 +38,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     var installationRequest:
       @MainActor (DictationTranscriber) async throws -> (() async throws -> Void)? =
         SpeechModelPreparation.installationRequest(for:)
-    var audioInput: @MainActor (AVAudioEngine, String?) throws -> AudioInputConfiguration = configureAudioInput
+    var audioInput: @MainActor (String?) throws -> AudioInputConfiguration = configureAudioInput
     var bestFormat: @MainActor (DictationTranscriber, AVAudioFormat) async -> AVAudioFormat? = {
       await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [$0], considering: $1)
     }
@@ -62,9 +60,8 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   }
 
   struct AudioInputConfiguration {
-    let format: AVAudioFormat
+    let microphone: any SpeechMicrophoneCapturing
     let notice: VoiceInputEngineNotice?
-    var microphoneCapture: (any SpeechMicrophoneCapturing)?
   }
 
   struct RecognitionResult {
@@ -165,7 +162,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
     logger.debug("Stopping SpeechAnalyzer")
 
-    if let audioEngine { stopCapture(on: audioEngine) }
+    stopCapture()
     inputContinuation?.finish()
 
     if let analyzer {
@@ -207,60 +204,27 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     startTask?.cancel()
     inputContinuation?.finish()
     resultTask?.cancel()
-    if let audioEngine { stopCapture(on: audioEngine) }
+    stopCapture()
     finish(.idle) { delegate?.voiceInput(didUpdateStatus: nil) }
   }
 
-  private static func configureAudioInput(
-    _ audioEngine: AVAudioEngine, _ deviceUID: String?
-  ) throws -> AudioInputConfiguration {
-    if let deviceUID, let capture = try microphoneCaptureUnaffectedByHeadset(deviceUID) {
-      return AudioInputConfiguration(
-        format: capture.format, notice: nil, microphoneCapture: capture)
-    }
-    var notice: VoiceInputEngineNotice?
-    let logger = Logger(subsystem: Logger.koechoSubsystem, category: "SpeechAnalyzerEngine")
+  private static func configureAudioInput(_ deviceUID: String?) throws -> AudioInputConfiguration {
     if let deviceUID {
-      let resolvedID = AudioDeviceListing.resolveDeviceID(forUID: deviceUID)
-      audioEngine.inputNode.withAudioUnit { audioUnit in
-        if let deviceID = AudioDeviceSelection.engineDeviceID(
-          requestedUID: deviceUID,
-          resolvedID: resolvedID,
-          hasAudioUnit: audioUnit != nil
-        ), let audioUnit {
-          var id = deviceID
-          let status = AudioUnitSetProperty(
-            audioUnit,
-            kAudioOutputUnitProperty_CurrentDevice,
-            kAudioUnitScope_Global, 0,
-            &id, UInt32(MemoryLayout<AudioDeviceID>.size)
-          )
-          if status != noErr {
-            notice = .microphoneFallback
-            logger.warning("Failed to set audio device (status: \(status)), using system default")
-          }
-        } else {
-          notice = .microphoneFallback
-          logger.warning(
-            "Audio device UID '\(deviceUID, privacy: .public)' not found or audioUnit unavailable, using system default"
-          )
-        }
+      if let deviceID = AudioDeviceListing.resolveDeviceID(forUID: deviceUID) {
+        return AudioInputConfiguration(
+          microphone: try SpeechMicrophoneCapture(deviceID: deviceID, uid: deviceUID), notice: nil)
       }
+      Logger(subsystem: Logger.koechoSubsystem, category: "SpeechAnalyzerEngine").warning(
+        "Audio device UID '\(deviceUID, privacy: .public)' not found, using system default")
     }
-
-    let inputNode = audioEngine.inputNode
-    let format = try SpeechAudioCaptureFormat.make(hardware: inputNode.inputFormat(forBus: 0))
-    return AudioInputConfiguration(format: format, notice: notice)
-  }
-
-  private static func microphoneCaptureUnaffectedByHeadset(
-    _ deviceUID: String
-  ) throws -> SpeechMicrophoneCapture? {
-    guard let deviceID = AudioDeviceListing.resolveDeviceID(forUID: deviceUID),
-      !AudioDeviceListing.isBluetooth(deviceID),
-      let sampleRate = AudioDeviceListing.nominalSampleRate(of: deviceID)
-    else { return nil }
-    return try SpeechMicrophoneCapture(deviceUID: deviceUID, sampleRate: sampleRate)
+    guard let deviceID = AudioDeviceListing.defaultInputDeviceID() else {
+      throw VoiceInputEngineError.noAudioInputDevice
+    }
+    let uidForImmediateStop =
+      AudioDeviceListing.isBluetooth(deviceID) ? AudioDeviceListing.deviceUID(for: deviceID) : nil
+    return AudioInputConfiguration(
+      microphone: try SpeechMicrophoneCapture(deviceID: deviceID, uid: uidForImmediateStop),
+      notice: deviceUID == nil ? nil : .microphoneFallback)
   }
 
   private func canStart(owner: AsyncOperationToken) -> Bool {
@@ -326,17 +290,14 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     guard canStart(owner: owner) else { return false }
     await delegate?.voiceInputWillStartCapture()
     guard canStart(owner: owner) else { return false }
-    let audioEngine = self.audioEngine ?? AVAudioEngine()
-    recognitionOwner.applyIfCurrent(owner) { self.audioEngine = audioEngine }
-
     let audioInput: AudioInputConfiguration
     do {
-      audioInput = try dependencies.audioInput(audioEngine, deviceUID)
+      audioInput = try dependencies.audioInput(deviceUID)
     } catch {
       if canStart(owner: owner) { reportCaptureError(error) }
       return false
     }
-    let inputFormat = audioInput.format
+    let inputFormat = audioInput.microphone.format
 
     guard canStart(owner: owner) else { return false }
     guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
@@ -366,14 +327,13 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
 
     return recognitionOwner.applyIfCurrent(owner) {
-      startAudioInput(session, audioEngine: audioEngine, audioInput: audioInput, owner: owner)
+      startAudioInput(session, microphone: audioInput.microphone, owner: owner)
     } ?? false
   }
 
   private func startAudioInput(
     _ session: RecognitionSession,
-    audioEngine: AVAudioEngine,
-    audioInput: AudioInputConfiguration,
+    microphone: any SpeechMicrophoneCapturing,
     owner: AsyncOperationToken
   ) -> Bool {
     activate(session)
@@ -388,15 +348,9 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
 
     do {
-      if let microphoneCapture = audioInput.microphoneCapture {
-        self.microphoneCapture = microphoneCapture
-        if let deliver = try makeAudioDelivery(from: audioInput.format) {
-          try microphoneCapture.start(deliver: deliver)
-        }
-      } else {
-        try installAudioTap(format: audioInput.format)
-        guard canStart(owner: owner) else { return false }
-        try audioEngine.start()
+      if let deliver = try makeAudioDelivery(from: microphone.format) {
+        self.microphone = microphone
+        try microphone.start(deliver: deliver)
       }
       delegate?.voiceInputDidStartCapture()
       if isRestarting { delegate?.voiceInputDidActivateRestart(recognitionSessionID) }
@@ -498,37 +452,12 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     DictationTranscriber(locale: locale, preset: preset)
   }
 
-  private func stopCapture(on audioEngine: AVAudioEngine) {
-    removeAudioTap(from: audioEngine)
+  private func stopCapture() {
+    guard let microphone else { return }
     delegate?.voiceInputWillStopCapture()
-    stopAudioInput(audioEngine)
-  }
-
-  private func stopAudioInput(_ audioEngine: AVAudioEngine) {
-    microphoneCapture?.stop()
-    microphoneCapture = nil
-    audioEngine.stop()
-  }
-
-  private func removeAudioTap(from audioEngine: AVAudioEngine) {
-    guard hasAudioTap else { return }
-    audioEngine.inputNode.removeTap(onBus: 0)
-    hasAudioTap = false
-  }
-
-  private func installAudioTap(format inputFormat: AVAudioFormat) throws {
-    guard let audioEngine, let deliver = try makeAudioDelivery(from: inputFormat) else { return }
-    let inputNode = audioEngine.inputNode
-    // A nonnil tap format applies the client format through the engine's node API.
-    try inputNode.installAudioTap(
-      onBus: 0, bufferSize: 4096, format: inputFormat
-    ) { @Sendable buffer, _ in
-      deliver(AVAudioPCMBuffer(copying: buffer))
-    }
-    hasAudioTap = true
-    guard inputNode.outputFormat(forBus: 0) == inputFormat else {
-      throw VoiceInputEngineError.audioFormatConversionNotSupported
-    }
+    microphone.stop()
+    self.microphone = nil
+    microphone.returnHeadsetToPlayback()
   }
 
   private func makeAudioDelivery(
@@ -632,33 +561,30 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       isRestarting = true
       defer { recognitionOwner.applyIfCurrent(owner) { isRestarting = false } }
 
-      if let audioEngine {
-        removeAudioTap(from: audioEngine)
-        stopAudioInput(audioEngine)
-        inputContinuation?.finish()
-        let cleanupTimeout = 1.0
-        let oldResultTask = resultTask
-        resultOwner.invalidate()
-        if let retiringAnalyzer = analyzer {
-          analyzer = nil
-          let cancelForRestart = dependencies.cancelForRestart
-          let cancellation = Task { await cancelForRestart(retiringAnalyzer) }
-          if case .timedOut = await TaskTimeout.wait(cancellation, seconds: cleanupTimeout) {
-            cancellation.cancel()
-            guard recognitionOwner.owns(owner), state == .listening else { return false }
-            outcome = "analyzer cancellation timed out"
-            reportError(.recognitionRestartTimedOut, canRetryPreparation: true)
-            return false
-          }
+      microphone?.stop()
+      inputContinuation?.finish()
+      let cleanupTimeout = 1.0
+      let oldResultTask = resultTask
+      resultOwner.invalidate()
+      if let retiringAnalyzer = analyzer {
+        analyzer = nil
+        let cancelForRestart = dependencies.cancelForRestart
+        let cancellation = Task { await cancelForRestart(retiringAnalyzer) }
+        if case .timedOut = await TaskTimeout.wait(cancellation, seconds: cleanupTimeout) {
+          cancellation.cancel()
+          guard recognitionOwner.owns(owner), state == .listening else { return false }
+          outcome = "analyzer cancellation timed out"
+          reportError(.recognitionRestartTimedOut, canRetryPreparation: true)
+          return false
         }
-        oldResultTask?.cancel()
-        let remaining = cleanupTimeout - (ContinuousClock.now - startedAt) / .seconds(1)
-        if let oldResultTask,
-          case .timedOut = await TaskTimeout.wait(oldResultTask, seconds: max(0, remaining))
-        {
-          logger.warning("Result task timed out during restart, cancelling")
-          oldResultTask.cancel()
-        }
+      }
+      oldResultTask?.cancel()
+      let remaining = cleanupTimeout - (ContinuousClock.now - startedAt) / .seconds(1)
+      if let oldResultTask,
+        case .timedOut = await TaskTimeout.wait(oldResultTask, seconds: max(0, remaining))
+      {
+        logger.warning("Result task timed out during restart, cancelling")
+        oldResultTask.cancel()
       }
 
       guard canStart(owner: owner) else { return false }
@@ -707,8 +633,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
       Task { await analyzer.cancelAndFinishNow() }
     }
     isRestarting = false
-    if let audioEngine { stopCapture(on: audioEngine) }
-    audioEngine = nil
+    stopCapture()
     analyzer = nil
     transcriber = nil
     inputContinuation = nil

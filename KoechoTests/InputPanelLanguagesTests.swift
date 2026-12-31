@@ -343,7 +343,7 @@ extension InputPanelLanguagesTests {
           engineRequests.append(locale.identifier)
           return { reserved.append(japanese) }
         }
-        dependencies.audioInput = { _, _ in throw VoiceInputEngineError.noAudioInputDevice }
+        dependencies.audioInput = { _ in throw VoiceInputEngineError.noAudioInputDevice }
         return SpeechAnalyzerEngine(
           locale: locale, deviceUID: deviceUID, verificationCache: cache,
           audioInputExclusiveAccess: AudioInputExclusiveAccess(),

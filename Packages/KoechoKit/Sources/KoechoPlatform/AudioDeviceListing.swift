@@ -192,7 +192,7 @@ public enum AudioDeviceListing {
     return abl.contains { $0.mNumberChannels > 0 }
   }
 
-  private static func deviceUID(for deviceID: AudioDeviceID) -> String? {
+  static func deviceUID(for deviceID: AudioDeviceID) -> String? {
     var address = AudioObjectPropertyAddress(
       mSelector: kAudioDevicePropertyDeviceUID,
       mScope: kAudioObjectPropertyScopeGlobal,

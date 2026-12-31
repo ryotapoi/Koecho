@@ -6,31 +6,6 @@ import Testing
 @testable import KoechoPlatform
 
 struct SpeechAudioCaptureTests {
-  @Test(arguments: [(24000.0, AVAudioChannelCount(1)), (48000.0, AVAudioChannelCount(2))])
-  func captureUsesHardwareRateAndChannels(rate: Double, channels: AVAudioChannelCount) throws {
-    let hardware = try #require(AVAudioFormat(
-      commonFormat: .pcmFormatInt16, sampleRate: rate, channels: channels, interleaved: true))
-    let staleClient = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
-    let capture = try SpeechAudioCaptureFormat.make(hardware: hardware)
-    #expect(capture != staleClient)
-    #expect(capture.sampleRate == rate)
-    #expect(capture.channelCount == channels)
-    #expect(capture.commonFormat == .pcmFormatFloat32)
-  }
-
-  @Test func matchingHardwareKeepsCaptureFormat() throws {
-    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
-    let capture = try SpeechAudioCaptureFormat.make(hardware: format)
-    #expect(capture == format)
-  }
-
-  @Test func invalidHardwareFails() throws {
-    let invalid = try #require(AVAudioFormat(standardFormatWithSampleRate: 0, channels: 1))
-    #expect(throws: VoiceInputEngineError.noAudioInputDevice) {
-      try SpeechAudioCaptureFormat.make(hardware: invalid)
-    }
-  }
-
   @Test(arguments: [24000.0, 44100.0, 48000.0, 96000.0])
   func consecutivePCMInputsAreNotRepeated(rate: Double) throws {
     let input = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))

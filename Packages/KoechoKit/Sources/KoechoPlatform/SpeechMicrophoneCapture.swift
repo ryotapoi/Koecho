@@ -4,8 +4,10 @@ import KoechoCore
 
 @MainActor
 protocol SpeechMicrophoneCapturing: AnyObject {
+  var format: AVAudioFormat { get }
   func start(deliver: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws
   func stop()
+  func returnHeadsetToPlayback()
 }
 
 @MainActor
@@ -14,15 +16,17 @@ final class SpeechMicrophoneCapture: SpeechMicrophoneCapturing {
   private static let bufferCount = 3
 
   let format: AVAudioFormat
-  private let deviceUID: String
+  private let deviceID: AudioDeviceID
+  private let uid: String?
   private var queue: AudioQueueRef?
 
-  init(deviceUID: String, sampleRate: Double) throws {
-    guard sampleRate.isFinite, sampleRate > 0,
+  init(deviceID: AudioDeviceID, uid: String?) throws {
+    guard let sampleRate = AudioDeviceListing.nominalSampleRate(of: deviceID),
       let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
     else { throw VoiceInputEngineError.noAudioInputDevice }
     self.format = format
-    self.deviceUID = deviceUID
+    self.deviceID = deviceID
+    self.uid = uid
   }
 
   func start(deliver: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
@@ -40,13 +44,7 @@ final class SpeechMicrophoneCapture: SpeechMicrophoneCapturing {
     guard let newQueue else { throw VoiceInputEngineError.noAudioInputDevice }
     queue = newQueue
     do {
-      try withExtendedLifetime(deviceUID as CFString) { uid in
-        var reference = Unmanaged.passUnretained(uid)
-        try check(
-          AudioQueueSetProperty(
-            newQueue, kAudioQueueProperty_CurrentDevice, &reference,
-            UInt32(MemoryLayout<Unmanaged<CFString>>.size)))
-      }
+      if let uid { try select(uid, on: newQueue) }
       for _ in 0..<Self.bufferCount {
         var buffer: AudioQueueBufferRef?
         try check(
@@ -69,8 +67,22 @@ final class SpeechMicrophoneCapture: SpeechMicrophoneCapturing {
     AudioQueueDispose(queue, true)
   }
 
+  func returnHeadsetToPlayback() {
+    HeadsetPlaybackMode.requestReturn(afterRecordingFrom: deviceID)
+  }
+
   isolated deinit {
     stop()
+  }
+
+  private func select(_ uid: String, on queue: AudioQueueRef) throws {
+    try withExtendedLifetime(uid as CFString) { uid in
+      var reference = Unmanaged.passUnretained(uid)
+      try check(
+        AudioQueueSetProperty(
+          queue, kAudioQueueProperty_CurrentDevice, &reference,
+          UInt32(MemoryLayout<Unmanaged<CFString>>.size)))
+    }
   }
 
   private func check(_ status: OSStatus) throws {

@@ -184,7 +184,7 @@ final class OutputVolumeLowering {
   }
 
   private func unmuteBeforeCallModeEnds(_ token: AsyncOperationToken) async throws {
-    try await pause(.milliseconds(450), token)
+    try await pause(.milliseconds(120), token)
     if isInCallMode { unmute() }
   }
 

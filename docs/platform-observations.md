@@ -34,9 +34,14 @@ macOS 27.3（26C62）と Xcode 27.3 で `scripts/verify.py history-ui-tests --ru
 
 - `AssetInventory.assetInstallationRequest(supporting:)` は内部で reservation を作ったため、別途 `reserve()` を呼ぶ必要はなかった。モデルが利用可能なら request は `nil` だった。モデルの状態を調べるときは、`installedLocales` の列挙だけで判断せず、status / installation request の結果を確認する。
 - `release(reservedLocale:)` は予約解除であり、即時のファイル削除ではなかった。解除後も `DictationTranscriber.installedLocales` に残ることがあり、予約・利用可能性とディスク上の存在を同一視できなかった。再起動やディスク逼迫でモデルファイルが削除される場合もあった。現在の cache / release 実装にもこの理由をコメントしている。
-- `AVAudioEngine.inputNode` へアクセスした後で `kAudioOutputUnitProperty_CurrentDevice` を設定すると、非既定デバイスの tap callback が呼ばれないケースを観測した。当時は内部routingが更新されないと解釈し、レベルメーターで AUHAL を採用した。現在の音声認識には `withAudioUnit` を使う選択device経路があり、非既定deviceでは常に AVAudioEngine が使えないという一般的制約にはしない。
+- `AVAudioEngine.inputNode` へアクセスした後で `kAudioOutputUnitProperty_CurrentDevice` を設定すると、非既定デバイスの tap callback が呼ばれないケースを観測した。当時は内部routingが更新されないと解釈し、レベルメーターで AUHAL を採用した。後に `withAudioUnit` を通せば設定できたので、非既定deviceでは常に AVAudioEngine が使えないという一般的制約にはしない。現在の音声認識は、既定のマイクも選んだマイクも `AudioQueue` で録音する。
 - 既定の入力が Bluetooth ヘッドセットのとき、`AVAudioEngine.inputNode` へアクセスするだけでヘッドセットが通話用に切り替わる。続けて別のマイクを `kAudioOutputUnitProperty_CurrentDevice` に設定しても、約 0.5 秒後に既定の入力へ戻された（macOS 27.3.1、MM-BTSH73BK、9 回中 9 回）。開始は `-10868` で失敗するか、ヘッドセットのマイクで録音する。`AudioQueue` に `kAudioQueueProperty_CurrentDevice` を設定すると、ヘッドセットは再生用のまま、選んだマイクだけを録音できた。
-- `AudioQueue` でヘッドセットのマイクを録音すると、止めてから再生用に戻るまで約 2.6 秒かかった。`AVAudioEngine` では 0.53〜0.79 秒だった。
+- ヘッドセットのマイクは、`AudioQueue` では開始から約 1.06 秒で最初の 0 でない音が届き、それまでは完全な 0 が届いた。`AVAudioEngine` では最初のバッファまで 1.91〜1.98 秒かかった（macOS 27.3.1、MM-BTSH73BK）。
+- 止めてから再生用に戻るまでは、`AudioQueue` では約 2.6 秒、`AVAudioEngine` では 0.53〜0.79 秒だった。録音が止まると、coreaudiod は復帰を 2 秒後に予約する（`HFP shim Requesting Reconfigure output device to Best sample rate After 2sec`）。`AVAudioEngine` では停止の 9 ミリ秒後に、録音していたプロセスから `BTUnifiedAudioDevice: kBluetoothAudioDevicePropertyFormat request 1 ->0` が出て、予約を待たずに通話の回線が切れた。この property は公開 SDK のヘッダにない。
+- `AudioQueue` を止めた直後に、同じヘッドセットの出力の `kAudioDevicePropertyNominalSampleRate` を、選べる最大の値（44.1kHz）に設定すると、2 秒の予約が取り消され、0.21〜0.29 秒で再生用に戻った（macOS 27.3.1、MM-BTSH73BK。ほかのプロセスがマイクを使っていなかった 11 回すべて）。ほかのプロセスが録音中は、設定は成功を返すが通話用のままで、その録音は途切れなかった。
+- マイクを指定せず既定の入力で開いた `AudioQueue` は、止めた後も約 2 秒、自分のプロセスがマイクを使い続ける。上の設定は「録音中」と同じく無視され、復帰まで約 4 秒かかった。`kAudioQueueProperty_CurrentDevice` で同じマイクを指定すると、止めた直後に離した。
+- 通話用のまま消音したときは、この設定から 40〜150 ミリ秒後に解除すると、通話用の消音は残らなかった。解除しなかった回は残った。
+- `AudioQueue` を止めて 0.1〜0.5 秒後、通話用のまま開き直すと、約 0.3 秒で最初の 0 でない音が届いた。再生用に戻った後では約 1 秒かかった。
 - 当時のAUHALの手順は、Enable IO（element 1 input）→ Disable IO（element 0 output）→ device設定 → output format設定（element 1 output scope）→ AudioBufferList確保 → input callback設定 → initialize → start。変更時は現行 `AudioInputLevelMonitor` と対象SDKを照合する。
 
 この節の観測日は旧記録にない。macOS 27の再検証結果ではなく、過去の切り分けの入口である。APIの現在の型・シグネチャ・列挙値はSDKとコードで確認する。

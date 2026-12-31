@@ -101,7 +101,7 @@ struct InputPanelSpeechFileTests {
       verificationCache: SpeechModelVerificationCache(), audioInputExclusiveAccess: AudioInputExclusiveAccess(),
       dependencies: .init(
         permissionAction: { .proceed },
-        audioInput: { engine, _ in .init(format: try input.configure(engine), notice: nil) }))
+        audioInput: { _ in .init(microphone: input, notice: nil) }))
   }
 
   private func openEditor<PasteDriver: Pasting>(
@@ -119,3 +119,5 @@ struct InputPanelSpeechFileTests {
     return view
   }
 }
+
+extension OfflineSpeechInput: @retroactive SpeechMicrophoneCapturing {}

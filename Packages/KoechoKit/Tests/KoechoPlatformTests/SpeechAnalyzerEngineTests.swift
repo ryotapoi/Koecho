@@ -93,7 +93,7 @@ extension SpeechAnalyzerEngineTests {
       requests += 1
       return nil
     }
-    dependencies.audioInput = { _, _ in throw VoiceInputEngineError.noAudioInputDevice }
+    dependencies.audioInput = { _ in throw VoiceInputEngineError.noAudioInputDevice }
 
     let engine = SpeechAnalyzerEngine(
       locale: locale, deviceUID: nil, verificationCache: cache,
@@ -122,7 +122,7 @@ extension SpeechAnalyzerEngineTests {
       guard download else { throw CancellationError() }
       return { throw CancellationError() }
     }
-    dependencies.audioInput = { _, _ in
+    dependencies.audioInput = { _ in
       Issue.record("Capture started with an unverified speech model")
       throw VoiceInputEngineError.noAudioInputDevice
     }
@@ -160,8 +160,11 @@ extension SpeechAnalyzerEngineTests {
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    dependencies.audioInput = { _, _ in
-      .init(format: AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!, notice: notice)
+    dependencies.audioInput = { _ in
+      .init(
+        microphone: MicrophoneCaptureSpy(
+          format: AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!),
+        notice: notice)
     }
     dependencies.bestFormat = { _, _ in
       _ = await arrived.wait()
@@ -203,7 +206,7 @@ extension SpeechAnalyzerEngineTests {
     var modelCalls = 0
     var inputCalls = 0
     var formatCalls = 0
-    weak var createdAudio: AVAudioEngine?
+    weak var microphone: MicrophoneCaptureSpy?
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .requestAccess }
@@ -227,10 +230,11 @@ extension SpeechAnalyzerEngineTests {
       }
       return nil
     }
-    dependencies.audioInput = { audio, _ in
+    dependencies.audioInput = { _ in
       inputCalls += 1
-      createdAudio = audio
-      return .init(format: format, notice: .microphoneFallback)
+      let created = MicrophoneCaptureSpy(format: format)
+      microphone = created
+      return .init(microphone: created, notice: .microphoneFallback)
     }
     dependencies.bestFormat = { _, _ in
       formatCalls += 1
@@ -251,7 +255,7 @@ extension SpeechAnalyzerEngineTests {
     #expect(engine.state == .idle)
     #expect(delegate.statuses.last == .some(nil))
     #expect(acquires == 0)
-    #expect(createdAudio?.isRunning != true)
+    #expect(microphone?.isRunning != true)
 
     engine.start()
     let nextTask = try #require(engine.startTask)
@@ -265,11 +269,11 @@ extension SpeechAnalyzerEngineTests {
     #expect(delegate.notices == noticesBeforeOldReturn)
     #expect(delegate.errors.isEmpty)
     #expect(acquires == 0)
-    #expect(createdAudio?.isRunning != true)
+    #expect(microphone?.isRunning != true)
     #expect(modelCalls == (stage == .permission ? 0 : 1))
     #expect(inputCalls == (stage == .format ? 1 : 0))
     #expect(formatCalls == (stage == .format ? 1 : 0))
-    #expect(createdAudio == nil)
+    #expect(microphone == nil)
 
     engine.cancel()
     nextWait.resume(returning: false)
@@ -285,8 +289,11 @@ extension SpeechAnalyzerEngineTests {
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    dependencies.audioInput = { _, _ in
-      .init(format: AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!, notice: nil)
+    dependencies.audioInput = { _ in
+      .init(
+        microphone: MicrophoneCaptureSpy(
+          format: AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!),
+        notice: nil)
     }
     dependencies.bestFormat = { _, _ in
       _ = await arrived.wait()
@@ -319,11 +326,7 @@ extension SpeechAnalyzerEngineTests {
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    weak var createdAudio: AVAudioEngine?
-    dependencies.audioInput = { audio, _ in
-      createdAudio = audio
-      throw error
-    }
+    dependencies.audioInput = { _ in throw error }
     dependencies.bestFormat = { _, _ in
       Issue.record("A failed capture configuration must not reach analyzer preparation")
       return nil
@@ -344,7 +347,6 @@ extension SpeechAnalyzerEngineTests {
     await task.value
     #expect(delegate.errors == [error])
     #expect(engine.state != .listening)
-    #expect(createdAudio == nil)
     #expect(acquisitions == 0)
     #expect(await engine.restartTranscriber() == false)
     #expect(delegate.errors == [error, error])
@@ -369,17 +371,14 @@ extension SpeechAnalyzerEngineTests {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
     let oldCancellation = SpeechPreparationSuspension<Bool>()
     let (oldCancellationCompletion, markOldCancellationComplete) = AsyncStream<Void>.makeStream()
-    weak var audioEngine: AVAudioEngine?
+    weak var microphone: MicrophoneCaptureSpy?
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    dependencies.audioInput = { audio, _ in
-      if !audio.isInManualRenderingMode {
-        try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
-      }
-      audioEngine = audio
-      return .init(format: format, notice: nil)
+    dependencies.audioInput = { _ in
+      let created = MicrophoneCaptureSpy(format: format)
+      microphone = created
+      return .init(microphone: created, notice: nil)
     }
     dependencies.bestFormat = { _, _ in format }
     dependencies.cancelForRestart = { _ in
@@ -399,11 +398,13 @@ extension SpeechAnalyzerEngineTests {
     try #require(engine.hasActiveRecognitionSession)
     let oldSession = engine.recognitionSessionID
 
+    var captureStopNotices = 0
+    delegate.onCaptureWillStop = { captureStopNotices += 1 }
     var restarted: Bool?
     let restart = Task { restarted = await engine.restartTranscriber() }
     await oldCancellation.waitForArrival()
     defer { oldCancellation.resume(returning: true) }
-    #expect(audioEngine?.isRunning == false)
+    #expect(microphone?.isRunning == false)
 
     let startNewOwner = interruption == .cancelAndStart || interruption == .stopAndStart
     if interruption == .abandonRestart { restart.cancel() }
@@ -423,7 +424,8 @@ extension SpeechAnalyzerEngineTests {
     #expect(restarted == false)
     if !startNewOwner {
       #expect(!engine.hasActiveRecognitionSession)
-      #expect(audioEngine == nil)
+      #expect(captureStopNotices == 1)
+      #expect(microphone == nil)
       #expect(!access.isInUse)
       #expect(delegate.activatedRestarts.isEmpty)
       #expect(delegate.errors == [.recognitionRestartTimedOut])
@@ -444,7 +446,7 @@ extension SpeechAnalyzerEngineTests {
     #expect(delegate.errors == errorsBeforeOldCompletion)
     #expect(engine.state == .listening)
     #expect(engine.hasActiveRecognitionSession)
-    #expect(audioEngine?.isRunning == true)
+    #expect(microphone?.isRunning == true)
     #expect(access.isInUse)
   }
 
@@ -458,22 +460,19 @@ extension SpeechAnalyzerEngineTests {
       AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1))
     let failure = VoiceInputEngineError.audioFormatConversionNotSupported
     var configurations = 0
-    weak var createdAudio: AVAudioEngine?
+    weak var microphone: MicrophoneCaptureSpy?
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    dependencies.audioInput = { audio, _ in
+    dependencies.audioInput = { _ in
       configurations += 1
       if configurations > 1 {
         if failureStage == .configuration, configurations <= 3 { throw failure }
-        if failureStage == .changedFormat { return .init(format: changedFormat, notice: nil) }
       }
-      if !audio.isInManualRenderingMode {
-        try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
-      }
-      createdAudio = audio
-      return .init(format: format, notice: nil)
+      let created = MicrophoneCaptureSpy(
+        format: failureStage == .changedFormat && configurations > 1 ? changedFormat : format)
+      microphone = created
+      return .init(microphone: created, notice: nil)
     }
     dependencies.bestFormat = { _, capture in
       #expect(capture == format)
@@ -490,7 +489,7 @@ extension SpeechAnalyzerEngineTests {
     let task = try #require(engine.startTask)
     await task.value
     #expect(delegate.errors.isEmpty)
-    #expect(createdAudio?.isRunning == true)
+    #expect(microphone?.isRunning == true)
     #expect(access.isInUse)
     #expect(await engine.restartTranscriber() == !fail)
     #expect(configurations == 2)
@@ -502,7 +501,7 @@ extension SpeechAnalyzerEngineTests {
     }
     if fail {
       #expect(engine.state != .listening)
-      #expect(createdAudio == nil)
+      #expect(microphone == nil)
       #expect(!access.isInUse)
       #expect(await engine.restartTranscriber() == false)
       #expect(delegate.errors == [failure, failure])
@@ -517,18 +516,18 @@ extension SpeechAnalyzerEngineTests {
     }
     #expect(engine.state == .listening)
     #expect(delegate.activatedRestarts == [engine.recognitionSessionID])
-    #expect(createdAudio?.isRunning == true)
+    #expect(microphone?.isRunning == true)
     #expect(
-      createdAudio?.inputNode.outputFormat(forBus: 0)
+      microphone?.format
         == (failureStage == .changedFormat ? changedFormat : format))
     #expect(access.isInUse)
     #expect(delegate.captureStarts == 2)
     var wasRunningBeforeStop: [Bool] = []
-    delegate.onCaptureWillStop = { wasRunningBeforeStop.append(createdAudio?.isRunning == true) }
+    delegate.onCaptureWillStop = { wasRunningBeforeStop.append(microphone?.isRunning == true) }
     await engine.stop()
     #expect(wasRunningBeforeStop.first == true)
     #expect(engine.state == .idle)
-    #expect(createdAudio == nil)
+    #expect(microphone == nil)
     #expect(!access.isInUse)
     engine.cancel()
   }
@@ -540,12 +539,8 @@ extension SpeechAnalyzerEngineTests {
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    dependencies.audioInput = { audio, _ in
-      if !audio.isInManualRenderingMode {
-        try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
-      }
-      return .init(format: format, notice: nil)
+    dependencies.audioInput = { _ in
+      return .init(microphone: MicrophoneCaptureSpy(format: format), notice: nil)
     }
     dependencies.bestFormat = { _, _ in format }
     let delegate = SpeechResultRecorder()
@@ -751,12 +746,8 @@ extension SpeechAnalyzerEngineTests {
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
     dependencies.bestFormat = { _, _ in format }
-    dependencies.audioInput = { audio, _ in
-      if !audio.isInManualRenderingMode {
-        try audio.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
-        try audio.connectNode(audio.inputNode, to: audio.mainMixerNode, format: format)
-      }
-      return .init(format: format, notice: nil)
+    dependencies.audioInput = { _ in
+      return .init(microphone: MicrophoneCaptureSpy(format: format), notice: nil)
     }
     return dependencies
   }
@@ -774,12 +765,19 @@ extension SpeechAnalyzerEngineTests {
 
 @MainActor
 private final class MicrophoneCaptureSpy: SpeechMicrophoneCapturing {
+  let format: AVAudioFormat
   private(set) var isRunning = false
   private(set) var starts = 0
+  private(set) var deliver: (@Sendable (AVAudioPCMBuffer) -> Void)?
   var startError: (any Error)?
+
+  init(format: AVAudioFormat) {
+    self.format = format
+  }
 
   func start(deliver: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
     if let startError { throw startError }
+    self.deliver = deliver
     starts += 1
     isRunning = true
   }
@@ -787,24 +785,25 @@ private final class MicrophoneCaptureSpy: SpeechMicrophoneCapturing {
   func stop() {
     isRunning = false
   }
+
+  private(set) var wasRunningWhenHeadsetReturned: [Bool] = []
+  func returnHeadsetToPlayback() { wasRunningWhenHeadsetReturned.append(isRunning) }
 }
 
 extension SpeechAnalyzerEngineTests {
   @Test(arguments: [false, true])
-  func selectedMicrophoneRecordsWithoutTheAudioEngine(cancel: Bool) async throws {
+  func eachRecognitionRecordsFromItsOwnMicrophone(cancel: Bool) async throws {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
     let analyzerFormat = try #require(
       AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
     var captures: [MicrophoneCaptureSpy] = []
-    weak var audioEngine: AVAudioEngine?
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    dependencies.audioInput = { audio, _ in
-      audioEngine = audio
-      let capture = MicrophoneCaptureSpy()
+    dependencies.audioInput = { _ in
+      let capture = MicrophoneCaptureSpy(format: format)
       captures.append(capture)
-      return .init(format: format, notice: nil, microphoneCapture: capture)
+      return .init(microphone: capture, notice: nil)
     }
     dependencies.bestFormat = { _, _ in analyzerFormat }
     let access = AudioInputExclusiveAccess()
@@ -817,7 +816,6 @@ extension SpeechAnalyzerEngineTests {
     engine.start()
     await (try #require(engine.startTask)).value
     #expect(captures.map(\.isRunning) == [true])
-    #expect(audioEngine?.isRunning == false)
     #expect(delegate.captureStarts == 1)
 
     #expect(await engine.restartTranscriber())
@@ -830,21 +828,20 @@ extension SpeechAnalyzerEngineTests {
     #expect(wasRunningBeforeStop.first == true)
     #expect(captures.map(\.isRunning) == [false, false])
     #expect(captures.map(\.starts) == [1, 1])
+    #expect(captures.map(\.wasRunningWhenHeadsetReturned) == [[], [false]])
     #expect(delegate.errors.isEmpty)
     #expect(!access.isInUse)
   }
 
-  @Test func selectedMicrophoneFailureIsReported() async throws {
+  @Test func microphoneStartFailureIsReported() async throws {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
-    let capture = MicrophoneCaptureSpy()
+    let capture = MicrophoneCaptureSpy(format: format)
     let failure = VoiceInputEngineError.noAudioInputDevice
     capture.startError = failure
     var dependencies = SpeechAnalyzerEngine.Dependencies()
     dependencies.permissionAction = { .proceed }
     dependencies.installationRequest = { _ in nil }
-    dependencies.audioInput = { _, _ in
-      .init(format: format, notice: nil, microphoneCapture: capture)
-    }
+    dependencies.audioInput = { _ in .init(microphone: capture, notice: nil) }
     dependencies.bestFormat = { _, _ in format }
     let access = AudioInputExclusiveAccess()
     let delegate = SpeechResultRecorder()
