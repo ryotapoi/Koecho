@@ -14,27 +14,61 @@ struct VoiceInputTextViewTests {
     return textView
   }
 
-  private func rendering(of textView: VoiceInputTextView, placeholder: String?) throws -> Data {
-    textView.placeholder = placeholder
+  private func rendering(of textView: VoiceInputTextView) throws -> Data {
     let image = try #require(textView.bitmapImageRepForCachingDisplay(in: textView.bounds))
     textView.cacheDisplay(in: textView.bounds, to: image)
     return try #require(image.tiffRepresentation)
   }
 
-  @Test func placeholderIsDrawnOnlyWhileTheTextIsEmpty() throws {
+  private func makeWindow(containing textView: VoiceInputTextView) -> NSWindow {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 120), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = textView
+    return window
+  }
+
+  @Test func placeholderFadesOut() async throws {
     let textView = makeTextView()
-    textView.frame = NSRect(x: 0, y: 0, width: 320, height: 120)
-    let notice = "Preparing"
-    #expect(try rendering(of: textView, placeholder: notice) != rendering(of: textView, placeholder: nil))
-    #expect(textView.string.isEmpty)
+    let window = makeWindow(containing: textView)
+    defer { window.close() }
+    window.orderBack(nil)
+    let empty = try rendering(of: textView)
 
-    textView.setMarkedText(
-      "に", selectedRange: NSRange(location: 1, length: 0),
-      replacementRange: NSRange(location: NSNotFound, length: 0))
-    #expect(try rendering(of: textView, placeholder: notice) == rendering(of: textView, placeholder: nil))
+    textView.placeholder = "Preparing"
+    let shown = try rendering(of: textView)
+    #expect(shown != empty)
 
-    textView.replaceText("Copied")
-    #expect(try rendering(of: textView, placeholder: notice) == rendering(of: textView, placeholder: nil))
+    textView.placeholder = nil
+    var fading: Set<Data> = []
+    let deadline = ContinuousClock.now + .seconds(5)
+    while try rendering(of: textView) != empty, ContinuousClock.now < deadline {
+      fading.insert(try rendering(of: textView))
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(try rendering(of: textView) == empty)
+    #expect(!fading.subtracting([shown, empty]).isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func enteredTextHidesThePlaceholderAtOnce(whileFading: Bool) throws {
+    let textView = makeTextView()
+    let plain = makeTextView()
+    let windows = [textView, plain].map(makeWindow)
+    defer { windows.forEach { $0.close() } }
+    textView.placeholder = "Preparing"
+    if whileFading { textView.placeholder = nil }
+
+    for view in [textView, plain] {
+      view.setMarkedText(
+        "に", selectedRange: NSRange(location: 1, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+    #expect(try rendering(of: textView) == rendering(of: plain))
+
+    for view in [textView, plain] { view.replaceText("Copied") }
+    #expect(try rendering(of: textView) == rendering(of: plain))
   }
 
   @Test(arguments: [false, true])

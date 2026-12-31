@@ -25,7 +25,6 @@ struct InputPanelContent: View {
   var onFocusTextEditor: () -> Void = {}
 
   @FocusState private var isPromptFocused: Bool
-  @State private var isPreparationSlow = false
 
   private var hasPromptScript: Bool {
     appState.promptScript != nil
@@ -120,12 +119,6 @@ struct InputPanelContent: View {
         },
         onViewCreated: onTextViewCreated
       )
-      .task(id: appState.isAwaitingFirstSound) {
-        isPreparationSlow = false
-        guard appState.isAwaitingFirstSound else { return }
-        try? await Task.sleep(for: .milliseconds(300))
-        isPreparationSlow = !Task.isCancelled
-      }
       .opacity(inputEditorOpacity)
       .allowsHitTesting(!hasPromptScript)
       .frame(maxHeight: .infinity)
@@ -206,8 +199,8 @@ struct InputPanelContent: View {
   }
 
   private var preparationMessage: String? {
-    guard appState.isAwaitingFirstSound, isPreparationSlow, !hasPromptScript else { return nil }
-    return String(localized: "Preparing microphone…")
+    guard appState.isAwaitingFirstSound, !hasPromptScript else { return nil }
+    return String(localized: "Preparing…")
   }
 
   private var inputEditorOpacity: Double {

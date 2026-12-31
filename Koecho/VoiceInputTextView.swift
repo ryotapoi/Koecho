@@ -15,8 +15,23 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     didSet {
       guard placeholder != oldValue else { return }
       setAccessibilityPlaceholderValue(placeholder)
-      needsDisplay = true
+      if let placeholder { drawnPlaceholder = placeholder }
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = placeholder == nil ? 0.25 : 0
+        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        animator().placeholderOpacity = placeholder == nil ? 0 : 1
+      }
+      if placeholder != nil { placeholderOpacity = 1 }
     }
+  }
+
+  private var drawnPlaceholder = ""
+  @objc private dynamic var placeholderOpacity: CGFloat = 0 {
+    didSet { needsDisplay = true }
+  }
+
+  override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
+    key == #keyPath(placeholderOpacity) ? CABasicAnimation() : super.defaultAnimation(forKey: key)
   }
 
   private var isSuppressingCallbacks = false
@@ -483,9 +498,14 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   private func drawPlaceholder() {
-    guard let placeholder, string.isEmpty, let font else { return }
+    guard placeholderOpacity > 0, string.isEmpty, let font,
+      let context = NSGraphicsContext.current?.cgContext
+    else { return }
+    context.saveGState()
+    defer { context.restoreGState() }
+    context.setAlpha(placeholderOpacity)
     let padding = textContainer?.lineFragmentPadding ?? 0
-    placeholder.draw(
+    drawnPlaceholder.draw(
       at: NSPoint(x: textContainerOrigin.x + padding, y: textContainerOrigin.y),
       withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor])
   }
@@ -561,7 +581,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override func didChangeText() {
-    if placeholder != nil { needsDisplay = true }
+    if placeholderOpacity > 0 { needsDisplay = true }
     clearReplacementPreviews()
     super.didChangeText()
     guard !isSuppressingCallbacks else { return }

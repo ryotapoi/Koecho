@@ -1264,12 +1264,12 @@
         }
       }
     },
-    "Preparing microphone…" : {
+    "Preparing…" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "マイクを準備中…"
+            "value" : "準備中…"
           }
         }
       }
