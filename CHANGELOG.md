@@ -4,6 +4,26 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.11 — 2026-12-31
+
+### New Features
+
+- You can now choose what happens to the volume when a Bluetooth headset is both the microphone and the output: don't lower, mute, or lower. The default is don't lower. This replaces the headphone option from 2.2.10, and that setting is not carried over. On any other output, including wired headphones, volume ducking lowers the volume when it is on.
+- Volume ducking now fades the volume down and back up.
+
+### Improvements
+
+- Settings now measures the microphone input level only while you are testing it with the Test button. Previously, just opening Settings switched a Bluetooth headset to its call mode and changed the sound being played.
+
+### Bug Fixes
+
+- Fixed an issue where, if a Bluetooth headset was the Mac's input, choosing another microphone in Koecho, such as the built-in one, made voice input fail to start or record from the headset instead.
+- Fixed bursts of loud or distorted sound when a Bluetooth headset switched between playback and call modes for voice input. This applies when you choose to lower or mute the volume.
+- Fixed an issue where closing the input panel could undo a volume increase you made while it was open.
+- Fixed an issue where the volume could stay low if you quit with Cmd+Q or logged out while the input panel was open. If you quit right after pasting, Koecho also restores the clipboard first.
+- Text you are still composing in a script's prompt field is now passed to a manual script. Previously it was dropped.
+- If a manual script fails, the selection and the position where speech is inserted now stay as they were. Previously both moved to the end of the text.
+
 ## 2.2.10 — 2026-12-31
 
 ### New Features
