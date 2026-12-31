@@ -25,6 +25,7 @@ struct InputPanelContent: View {
   var onFocusTextEditor: () -> Void = {}
 
   @FocusState private var isPromptFocused: Bool
+  @State private var isPreparationSlow = false
 
   private var hasPromptScript: Bool {
     appState.promptScript != nil
@@ -107,6 +108,7 @@ struct InputPanelContent: View {
     ZStack(alignment: .topLeading) {
       VoiceInputTextEditor(
         text: appState.inputText,
+        placeholder: preparationMessage,
         isDisabled: !appState.inputPanel.isEditing || hasPromptScript,
         replacementRules: appState.settings.replacement.replacementRules,
         isAutoReplacementEnabled: appState.settings.replacement.isAutoReplacementEnabled,
@@ -118,6 +120,12 @@ struct InputPanelContent: View {
         },
         onViewCreated: onTextViewCreated
       )
+      .task(id: appState.isAwaitingFirstSound) {
+        isPreparationSlow = false
+        guard appState.isAwaitingFirstSound else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        isPreparationSlow = !Task.isCancelled
+      }
       .opacity(inputEditorOpacity)
       .allowsHitTesting(!hasPromptScript)
       .frame(maxHeight: .infinity)
@@ -195,6 +203,11 @@ struct InputPanelContent: View {
     )
     .disabled(panelActions.scriptStripDisabled)
     .opacity(hasPromptScript ? 0.45 : 1.0)
+  }
+
+  private var preparationMessage: String? {
+    guard appState.isAwaitingFirstSound, isPreparationSlow, !hasPromptScript else { return nil }
+    return String(localized: "Preparing microphone…")
   }
 
   private var inputEditorOpacity: Double {

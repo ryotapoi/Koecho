@@ -4,6 +4,7 @@ import SwiftUI
 
 struct VoiceInputTextEditor: NSViewRepresentable {
   var text: String
+  var placeholder: String?
   var isDisabled: Bool
   var replacementRules: [ReplacementRule]
   var isAutoReplacementEnabled: Bool
@@ -56,6 +57,7 @@ struct VoiceInputTextEditor: NSViewRepresentable {
     textView.onTextChanged = onTextChanged
     textView.onAddReplacementRule = onAddReplacementRule
 
+    textView.placeholder = placeholder
     textView.synchronizeFromModel(text: text, isEditable: !isDisabled)
     onRefreshReplacementCandidates()
   }

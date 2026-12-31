@@ -1264,6 +1264,16 @@
         }
       }
     },
+    "Preparing microphone…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイクを準備中…"
+          }
+        }
+      }
+    },
     "Press shortcut..." : {
       "extractionState" : "manual",
       "localizations" : {

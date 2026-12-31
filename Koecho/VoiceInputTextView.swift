@@ -11,6 +11,14 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   var onCursorMoved: ((Int, Bool) -> Void)?
   var onVolatileFinalized: (() -> Void)?
 
+  var placeholder: String? {
+    didSet {
+      guard placeholder != oldValue else { return }
+      setAccessibilityPlaceholderValue(placeholder)
+      needsDisplay = true
+    }
+  }
+
   private var isSuppressingCallbacks = false
   private var selectionStartPosition: Int?
   private var markedTextEdit: MarkedTextEdit?
@@ -469,8 +477,17 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   override func draw(_ dirtyRect: NSRect) {
     // Keep wantsUpdateLayer false: layer updates bypass this underline drawing path.
     super.draw(dirtyRect)
+    drawPlaceholder()
     drawReplacementUnderlines()
     drawCaretReplacementPreview()
+  }
+
+  private func drawPlaceholder() {
+    guard let placeholder, string.isEmpty, let font else { return }
+    let padding = textContainer?.lineFragmentPadding ?? 0
+    placeholder.draw(
+      at: NSPoint(x: textContainerOrigin.x + padding, y: textContainerOrigin.y),
+      withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor])
   }
 
   private func drawReplacementUnderlines() {
@@ -544,6 +561,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   override func didChangeText() {
+    if placeholder != nil { needsDisplay = true }
     clearReplacementPreviews()
     super.didChangeText()
     guard !isSuppressingCallbacks else { return }

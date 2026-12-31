@@ -14,6 +14,29 @@ struct VoiceInputTextViewTests {
     return textView
   }
 
+  private func rendering(of textView: VoiceInputTextView, placeholder: String?) throws -> Data {
+    textView.placeholder = placeholder
+    let image = try #require(textView.bitmapImageRepForCachingDisplay(in: textView.bounds))
+    textView.cacheDisplay(in: textView.bounds, to: image)
+    return try #require(image.tiffRepresentation)
+  }
+
+  @Test func placeholderIsDrawnOnlyWhileTheTextIsEmpty() throws {
+    let textView = makeTextView()
+    textView.frame = NSRect(x: 0, y: 0, width: 320, height: 120)
+    let notice = "Preparing"
+    #expect(try rendering(of: textView, placeholder: notice) != rendering(of: textView, placeholder: nil))
+    #expect(textView.string.isEmpty)
+
+    textView.setMarkedText(
+      "に", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(try rendering(of: textView, placeholder: notice) == rendering(of: textView, placeholder: nil))
+
+    textView.replaceText("Copied")
+    #expect(try rendering(of: textView, placeholder: notice) == rendering(of: textView, placeholder: nil))
+  }
+
   @Test(arguments: [false, true])
   func voiceInsertionScrollsToItsEndWithoutMovingSelection(finalized: Bool) throws {
     let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
