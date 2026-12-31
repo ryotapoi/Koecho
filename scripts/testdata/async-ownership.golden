@@ -1,4 +1,3 @@
-Koecho/AppTermination.swift | AppTermination.quit | isWaitingForRestoration
 Koecho/ScriptExecutionService.swift | ScriptExecutionService.execute | runningTask
 Packages/KoechoKit/Sources/KoechoPlatform/ClipboardPaster.swift | ClipboardPaster.paste | restoreTask
 Packages/KoechoKit/Sources/KoechoPlatform/SpeechAnalyzerLocaleManager.swift | SpeechAnalyzerLocaleManager.loadLocales | isLoading

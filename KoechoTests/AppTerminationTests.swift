@@ -20,25 +20,26 @@ private struct StubPasteTarget: ClipboardPasteTarget {
 @MainActor
 @Suite(.failOnUnexpectedAppInput)
 struct AppTerminationTests {
-  @Test func quitWithoutPasteCanTerminateImmediately() {
-    var didTerminate = false
-    let appTermination = AppTermination()
-    appTermination.quit { didTerminate = true }
-    #expect(didTerminate)
+  @Test func quitWithNothingToFinishTerminatesImmediately() {
+    let reply = AppTermination().finishBeforeTerminating {
+      Issue.record("Immediate termination must not be allowed a second time")
+    }
+    #expect(reply == .terminateNow)
   }
 
   @Test func quitWaitsForThePanelToFinish() async {
     var events: [String] = []
+    let appTermination = AppTermination()
+    appTermination.finishPanel = {
+      await Task.yield()
+      events.append("panel")
+    }
     await withCheckedContinuation { continuation in
-      AppTermination().quit(
-        finishingPanel: {
-          await Task.yield()
-          events.append("panel")
-        },
-        terminate: {
-          events.append("terminate")
-          continuation.resume()
-        })
+      let reply = appTermination.finishBeforeTerminating {
+        events.append("terminate")
+        continuation.resume()
+      }
+      #expect(reply == .terminateLater)
     }
     #expect(events == ["panel", "terminate"])
   }
@@ -60,13 +61,15 @@ struct AppTerminationTests {
 
     var clipboardAtTermination: String?
     var terminationTime: ContinuousClock.Instant?
-    appTermination.quit {
+    let reply = appTermination.finishBeforeTerminating {
       clipboardAtTermination = pasteboard.string(forType: .string)
       terminationTime = .now
     }
-    appTermination.quit {
-      Issue.record("Repeated Quit must not request a second termination")
+    #expect(reply == .terminateLater)
+    let repeatedReply = appTermination.finishBeforeTerminating {
+      Issue.record("Repeated Quit must not allow termination twice")
     }
+    #expect(repeatedReply == .terminateLater)
     try await Task.sleep(for: .milliseconds(50))
     #expect(terminationTime == nil)
     #expect(pasteboard.string(forType: .string) == "paste")
