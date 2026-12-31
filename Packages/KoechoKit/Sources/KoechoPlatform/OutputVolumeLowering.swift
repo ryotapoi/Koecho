@@ -13,6 +13,8 @@ final class OutputVolumeLowering {
   }
 
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "OutputVolumeLowering")
+  private static let lowestAudibleCallVolume: Float = 0.07
+
   private let deviceID: AudioDeviceID
   private let coreAudio: OutputVolumeDuckerCoreAudio
   private var originalVolumes: Volumes
@@ -119,7 +121,14 @@ final class OutputVolumeLowering {
     beginTransition { try await $0.settle($1) }
   }
 
-  private var floor: Float { effect == .muteThroughHeadsetSwitch ? 0 : level }
+  private var floor: Float {
+    switch effect {
+    case .lower: level
+    case .lowerThroughHeadsetSwitch: startedInPlaybackMode ? level : callLevel
+    case .muteThroughHeadsetSwitch: 0
+    }
+  }
+  private var callLevel: Float { level > 0 ? max(level, Self.lowestAudibleCallVolume) : 0 }
   private var loweredVolumes: Volumes { originalVolumes.mapValues { min($0, floor) } }
   private var isInCallMode: Bool { coreAudio.isHeadsetInCallMode(deviceID) }
 
@@ -162,7 +171,7 @@ final class OutputVolumeLowering {
     unmute()
   }
 
-  private var loweredCallVolumes: Volumes { originalCallVolumes.mapValues { min($0, level) } }
+  private var loweredCallVolumes: Volumes { originalCallVolumes.mapValues { min($0, callLevel) } }
 
   private func endCapture() {
     isCapturing = false
