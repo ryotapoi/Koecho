@@ -4,6 +4,24 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.10 — 2026-12-31
+
+### New Features
+
+- Volume Ducking settings now have two more options: keep the volume on headphones and earphones, and keep the volume while another app is using a microphone. Both are on by default. Previously, if volume ducking was on, Koecho turned the volume down even on headphones or during a call. Devices that do not report their type are treated as speakers.
+
+### Bug Fixes
+
+- Fixed an issue where a Bluetooth headset's volume could stay low after the input panel closed when its microphone was used for voice input.
+- Fixed cases where words already shown could disappear or be inserted twice: when voice input was turned off and quickly back on, when the language was switched repeatedly, when a script's prompt field was edited, or when recognition failed partway through.
+- Fixed an issue where words on screen were lost if speech recognition moved on to the next words without finalizing them.
+- Words spoken just before you run a manual script are now added to the text or the prompt field before the script receives them. Previously, words that arrived while voice input was stopping were lost.
+- If a manual script fails, the prompt field now stays open and keeps your instructions. Previously the field closed and the instructions were lost.
+
+### Internal
+
+- One formal model now covers voice input from start to stop, replacing the previous three models.
+
 ## 2.2.9 — 2026-12-31
 
 ### Bug Fixes
