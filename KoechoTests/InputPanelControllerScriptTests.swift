@@ -331,10 +331,14 @@ extension InputPanelControllerTests {
     func waitForPID(_ name: String) async throws -> Int32 {
       let marker = directory.appendingPathComponent(name)
       let deadline = ContinuousClock.now + .seconds(5)
-      while !FileManager.default.fileExists(atPath: marker.path), ContinuousClock.now < deadline {
+      func writtenPID() -> Int32? {
+        guard let contents = try? String(contentsOf: marker, encoding: .utf8), contents.hasSuffix("\n") else { return nil }
+        return Int32(contents.trimmingCharacters(in: .whitespacesAndNewlines))
+      }
+      while writtenPID() == nil, ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
       }
-      return try #require(Int32(try String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+      return try #require(writtenPID())
     }
     func waitForExit(_ pid: Int32) async throws {
       let deadline = ContinuousClock.now + .seconds(5)
