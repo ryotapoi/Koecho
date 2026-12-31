@@ -41,8 +41,7 @@ struct VoiceInputSection: View {
     Section("Microphone Settings") {
       AudioInputDeviceSection(
         deviceUID: $voiceInput.audioInputDeviceUID,
-        deviceName: $voiceInput.audioInputDeviceName,
-        isVoiceInputEnabled: voiceInput.isVoiceInputEnabled
+        deviceName: $voiceInput.audioInputDeviceName
       )
     }
   }
@@ -266,8 +265,8 @@ struct LanguageManagementSheet: View {
 private struct AudioInputDeviceSection: View {
   @Binding var deviceUID: String?
   @Binding var deviceName: String?
-  let isVoiceInputEnabled: Bool
   @State private var deviceManager = AudioDeviceManager()
+  @State private var isTestingMicrophone = false
 
   private var isSelectedDeviceDisconnected: Bool {
     guard let uid = deviceUID else { return false }
@@ -296,7 +295,7 @@ private struct AudioInputDeviceSection: View {
       }
       deviceManager.startMonitoring(
         deviceUID: newUID,
-        monitorInputLevel: isVoiceInputEnabled
+        monitorInputLevel: isTestingMicrophone
       )
     }
 
@@ -321,17 +320,21 @@ private struct AudioInputDeviceSection: View {
       }
     }
 
-    InputLevelMeter(level: deviceManager.inputLevel)
-      .onAppear {
-        deviceManager.startMonitoring(
-          deviceUID: deviceUID,
-          monitorInputLevel: isVoiceInputEnabled
-        )
-      }
-      .onChange(of: isVoiceInputEnabled) { _, isEnabled in
-        deviceManager.setInputLevelMonitoring(isEnabled)
-      }
-      .onDisappear { deviceManager.stopMonitoring() }
+    HStack {
+      InputLevelMeter(level: deviceManager.inputLevel)
+      Button(isTestingMicrophone ? "Stop" : "Test") { isTestingMicrophone.toggle() }
+        .accessibilityLabel(isTestingMicrophone ? "Stop testing microphone" : "Test microphone")
+    }
+    .onAppear {
+      deviceManager.startMonitoring(deviceUID: deviceUID, monitorInputLevel: false)
+    }
+    .onChange(of: isTestingMicrophone) { _, isTesting in
+      deviceManager.setInputLevelMonitoring(isTesting)
+    }
+    .onDisappear {
+      isTestingMicrophone = false
+      deviceManager.stopMonitoring()
+    }
   }
 }
 
@@ -348,7 +351,7 @@ private struct AudioInputDeviceSection: View {
     )
   }
   .formStyle(.grouped)
-  .frame(width: 450, height: 200)
+  .frame(width: 450, height: 420)
 }
 
 #Preview("Off") {
