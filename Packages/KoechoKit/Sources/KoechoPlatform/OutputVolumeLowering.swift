@@ -111,6 +111,8 @@ final class OutputVolumeLowering {
       try await lowering.fadeDown(token)
       if lowering.effect == .muteThroughHeadsetSwitch { lowering.mute() }
       try await lowering.waitForMode(call: true, token)
+      if !lowering.isInCallMode { try await lowering.recordSettledVolumes(token) }
+      while !lowering.isInCallMode { try await lowering.pause(.milliseconds(200), token) }
       lowering.adjustCallVolumes()
       try await lowering.recordSettledVolumes(token)
     }

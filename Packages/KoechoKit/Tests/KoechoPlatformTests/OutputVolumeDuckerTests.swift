@@ -623,6 +623,16 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[1] == Self.playback)
   }
 
+  @Test func headsetThatSwitchesSlowlyIsStillLowered() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .lower), coreAudio)
+
+    await startCapture(ducker, coreAudio, switchingAfter: .seconds(5))
+
+    #expect(coreAudio.volumes[1] == [Self.main: 0.07])
+  }
+
   @Test(arguments: [HeadsetDucking.mute, .lower])
   func returningToTheHeadsetDuringCaptureLowersItAgain(headset: HeadsetDucking) async {
     let coreAudio = CoreAudioSpy()
