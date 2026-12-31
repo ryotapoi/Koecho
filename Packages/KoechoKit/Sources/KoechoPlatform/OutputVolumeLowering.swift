@@ -146,8 +146,10 @@ final class OutputVolumeLowering {
 
   private func recordSettledVolumes(_ token: AsyncOperationToken) async throws {
     try await pause(.milliseconds(100), token)
-    settledVolumes.merge(coreAudio.outputVolumes(of: deviceID)) { settled, _ in settled }
-    settledMuted = coreAudio.isMuted(deviceID)
+    transitionOwner.applyIfCurrent(token) {
+      settledVolumes.merge(coreAudio.outputVolumes(of: deviceID)) { settled, _ in settled }
+      settledMuted = coreAudio.isMuted(deviceID)
+    }
   }
 
   private func noticeUnmuteByUser() {
