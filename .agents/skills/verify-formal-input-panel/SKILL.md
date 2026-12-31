@@ -131,4 +131,4 @@ scripts/verify.py app-tests --run <未使用の名前> --only KoechoTests/VoiceI
 
 ## 確認した commit
 
-モデルが製品コードを表すと確認した commit は `12823a38162109c7ae47ced2e727efedaa6c5558`。
+モデルが製品コードを表すと確認した commit は `cab81415f0367d0a584660ebcb6fd8667e4ff7e5`。
