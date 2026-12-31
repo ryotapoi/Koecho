@@ -29,17 +29,13 @@ struct VolumeDuckingSection: View {
         )
         .font(.caption)
         .foregroundStyle(.secondary)
-        Picker("On headphones", selection: $volumeDucking.headphoneDucking) {
-          Text("Don't lower").tag(HeadphoneDucking.keep)
-          Text("Mute").tag(HeadphoneDucking.mute)
-          Text("Lower").tag(HeadphoneDucking.lower)
-        }
-        if volumeDucking.headphoneDucking == .mute {
-          Text(
-            "Mutes only when the same Bluetooth headset is both the microphone and the output. Otherwise, lowers to the target volume."
-          )
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        Picker(
+          "When a Bluetooth headset is both microphone and output",
+          selection: $volumeDucking.headsetDucking
+        ) {
+          Text("Don't lower").tag(HeadsetDucking.keep)
+          Text("Mute").tag(HeadsetDucking.mute)
+          Text("Lower").tag(HeadsetDucking.lower)
         }
         Toggle(
           "Don't lower while another app uses a microphone",
@@ -53,7 +49,7 @@ struct VolumeDuckingSection: View {
   let defaults = UserDefaults(suiteName: "preview-ducking-enabled")!
   let settings = VolumeDuckingSettings(defaults: defaults)
   settings.isVolumeDuckingEnabled = true
-  settings.headphoneDucking = .mute
+  settings.headsetDucking = .mute
   return Form {
     VolumeDuckingSection(volumeDucking: settings)
   }

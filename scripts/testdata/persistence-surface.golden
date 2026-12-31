@@ -4,7 +4,7 @@ UserDefaults audioInputDeviceUID = string; nil = absent key
 UserDefaults autoRunScriptId = UUID string; nil = absent key
 UserDefaults autoRunShortcut = JSON Data {character: string, modifiers: [string]}; nil = empty Data
 UserDefaults builtinScriptsRegistered = boolean
-UserDefaults headphoneDucking = string
+UserDefaults headsetDucking = string
 UserDefaults historyMaxCount = integer
 UserDefaults historyRetentionDays = integer
 UserDefaults hotkeyConfig = JSON Data {modifierKey: string, side: string, tapMode: string}

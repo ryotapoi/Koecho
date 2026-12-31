@@ -279,7 +279,7 @@ struct KoechoApp: App {
     case .isVolumeDuckingEnabled: String(localized: "Lower system volume while input panel is open")
     case .volumeDuckingLevel: String(localized: "Target volume")
     case .keepsVolumeWhileMicrophoneInUse: String(localized: "Don't lower while another app uses a microphone")
-    case .headphoneDucking: String(localized: "On headphones")
+    case .headsetDucking: String(localized: "When a Bluetooth headset is both microphone and output")
     case .voiceInputMode: String(localized: "Enable voice input")
     case .speechAnalyzerLocale: String(localized: "Language")
     case .scripts, .builtinScriptsRegistered, .replacementRules, .autoRunScriptId, .autoRunShortcut, .nextLanguageShortcut,

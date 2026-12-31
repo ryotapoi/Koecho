@@ -1025,16 +1025,6 @@
         }
       }
     },
-    "Mutes only when the same Bluetooth headset is both the microphone and the output. Otherwise, lowers to the target volume." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無音になるのは、同じ Bluetooth ヘッドセットをマイクと出力の両方に使うときだけです。それ以外は、ターゲット音量まで下げます。"
-          }
-        }
-      }
-    },
     "New Rule" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1171,16 +1161,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "オン"
-          }
-        }
-      }
-    },
-    "On headphones" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ヘッドホンやイヤホンでは"
           }
         }
       }
@@ -2250,6 +2230,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音量ダッキング"
+          }
+        }
+      }
+    },
+    "When a Bluetooth headset is both microphone and output" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth ヘッドセットをマイクと出力の両方に使うときは"
           }
         }
       }

@@ -44,6 +44,7 @@ public final class OutputVolumeDucker: VolumeDucking {
   public private(set) var isDucked = false
 
   @ObservationIgnored private var isCapturing = false
+  @ObservationIgnored private var keepsHeadsetVolume = false
   @ObservationIgnored private var lowerings: [AudioDeviceID: OutputVolumeLowering] = [:]
   @ObservationIgnored private var callVolumeRestorations:
     [AudioDeviceID: HeadsetCallVolumeRestoration] = [:]
@@ -96,7 +97,11 @@ public final class OutputVolumeDucker: VolumeDucking {
 
   public func captureWillStart() async {
     if isDucked, let deviceID = coreAudio.defaultOutputDeviceID() {
-      lowerings[deviceID]?.change(to: effect(on: deviceID))
+      if let effect = effect(on: deviceID), !keepsHeadsetVolume {
+        lowerings[deviceID]?.change(to: effect)
+      } else {
+        lowerDefaultOutput()
+      }
     }
     for lowering in lowerings.values { await lowering.captureWillStart() }
   }
@@ -125,14 +130,18 @@ public final class OutputVolumeDucker: VolumeDucking {
       logger.info("No default output device")
       return
     }
-    if coreAudio.isHeadphones(deviceID), settings.headphoneDucking == .keep { return }
+    let existing = lowerings[deviceID]
+    guard let effect = effect(on: deviceID) else {
+      keepsHeadsetVolume = true
+      existing?.restore()
+      return
+    }
+    keepsHeadsetVolume = false
     if settings.keepsVolumeWhileMicrophoneInUse, coreAudio.isMicrophoneActiveInAnotherProcess() {
       logger.info("Kept output volume because another process is using a microphone")
       return
     }
 
-    let existing = lowerings[deviceID]
-    let effect = effect(on: deviceID)
     if effect != .lower, existing == nil {
       guard !isCapturing, !coreAudio.isMuted(deviceID) else { return }
     }
@@ -153,12 +162,15 @@ public final class OutputVolumeDucker: VolumeDucking {
     if isCapturing { lowering.captureDidStart() }
   }
 
-  private func effect(on deviceID: AudioDeviceID) -> OutputVolumeLowering.Effect {
+  private func effect(on deviceID: AudioDeviceID) -> OutputVolumeLowering.Effect? {
     guard coreAudio.isHeadsetWithMicrophone(deviceID, voiceInput.audioInputDeviceUID) else {
       return .lower
     }
-    return coreAudio.isHeadphones(deviceID) && settings.headphoneDucking == .mute
-      ? .muteThroughHeadsetSwitch : .lowerThroughHeadsetSwitch
+    return switch settings.headsetDucking {
+    case .keep: nil
+    case .mute: .muteThroughHeadsetSwitch
+    case .lower: .lowerThroughHeadsetSwitch
+    }
   }
 
   private func installOutputDeviceListener() {

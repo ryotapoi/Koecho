@@ -26,7 +26,7 @@ struct SettingsTests {
       "hotkeyConfig": Data([0xff]),
       "isVolumeDuckingEnabled": 1,
       "volumeDuckingLevel": Double.infinity,
-      "headphoneDucking": "unknown",
+      "headsetDucking": "unknown",
       "keepsVolumeWhileMicrophoneInUse": 0,
       "scriptTimeout": Double.nan,
       "isAutoReplacementEnabled": 1,
@@ -39,7 +39,7 @@ struct SettingsTests {
     let settings = Settings(defaults: defaults)
 
     #expect(settings.loadFailures.map(\.rawValue).sorted() == [
-      "audioInputDeviceName", "audioInputDeviceUID", "headphoneDucking", "hotkeyConfig", "isAutoReplacementEnabled",
+      "audioInputDeviceName", "audioInputDeviceUID", "headsetDucking", "hotkeyConfig", "isAutoReplacementEnabled",
       "isHistoryEnabled", "isVolumeDuckingEnabled",
       "keepsVolumeWhileMicrophoneInUse", "pasteDelay",
       "pinsApplicationAtInputStart",
@@ -54,7 +54,7 @@ struct SettingsTests {
     #expect(reloaded.hotkey.hotkeyConfig == .default)
     #expect(!reloaded.volumeDucking.isVolumeDuckingEnabled)
     #expect(reloaded.volumeDucking.volumeDuckingLevel == 0.05)
-    #expect(reloaded.volumeDucking.headphoneDucking == .keep)
+    #expect(reloaded.volumeDucking.headsetDucking == .keep)
     #expect(reloaded.volumeDucking.keepsVolumeWhileMicrophoneInUse)
     #expect(reloaded.script.scriptTimeout == 30)
     #expect(!reloaded.replacement.isAutoReplacementEnabled)
@@ -202,8 +202,8 @@ struct SettingsTests {
     case .volumeDuckingLevel:
       #expect(settings.volumeDucking.volumeDuckingLevel == 0.05)
       try expectStored(NSNumber(value: Float(0.05)))
-    case .headphoneDucking:
-      #expect(settings.volumeDucking.headphoneDucking == .keep)
+    case .headsetDucking:
+      #expect(settings.volumeDucking.headsetDucking == .keep)
       try expectStored("keep" as NSString)
     case .keepsVolumeWhileMicrophoneInUse:
       #expect(settings.volumeDucking.keepsVolumeWhileMicrophoneInUse)

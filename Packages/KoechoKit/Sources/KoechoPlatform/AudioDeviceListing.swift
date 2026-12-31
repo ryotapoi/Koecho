@@ -1,6 +1,4 @@
-import AudioToolbox
 import CoreAudio
-import IOKit.audio
 
 public struct AudioInputDevice: Identifiable, Equatable, Sendable {
   public let audioDeviceID: AudioDeviceID
@@ -58,44 +56,6 @@ public enum AudioDeviceListing {
       ) == noErr, deviceID != kAudioObjectUnknown
     else { return nil }
     return deviceID
-  }
-
-  static func isHeadphones(_ deviceID: AudioDeviceID) -> Bool {
-    outputStreams(of: deviceID).contains { stream in
-      guard let terminalType = terminalType(of: stream) else { return false }
-      return terminalType == kAudioStreamTerminalTypeHeadphones
-        || terminalType == UInt32(OUTPUT_HEADPHONES)
-        || terminalType == UInt32(BIDIRECTIONAL_HEADSET)
-    }
-  }
-
-  private static func outputStreams(of deviceID: AudioDeviceID) -> [AudioStreamID] {
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioDevicePropertyStreams,
-      mScope: kAudioObjectPropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain
-    )
-    var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr, size > 0
-    else { return [] }
-    let stride = MemoryLayout<AudioStreamID>.size
-    var streams = [AudioStreamID](repeating: kAudioObjectUnknown, count: Int(size) / stride)
-    guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &streams) == noErr
-    else { return [] }
-    return Array(streams.prefix(Int(size) / stride))
-  }
-
-  private static func terminalType(of stream: AudioStreamID) -> UInt32? {
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioStreamPropertyTerminalType,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain
-    )
-    var terminalType: UInt32 = 0
-    var size = UInt32(MemoryLayout<UInt32>.size)
-    guard AudioObjectGetPropertyData(stream, &address, 0, nil, &size, &terminalType) == noErr
-    else { return nil }
-    return terminalType
   }
 
   static func isSameBluetoothHeadset(_ first: AudioDeviceID, _ second: AudioDeviceID) -> Bool {
