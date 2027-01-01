@@ -59,9 +59,20 @@ func checkFormalLinkFixtures() throws -> [String] {
       failures.append("formal-links fixture \(label): expected \(expected), got \(actual)")
     }
   }
-  let ungrouped = voice.replacing(#"Next == PanelStep \/ RecognizerStep"#, with: #"Next == PanelStep \/ Listen(1)"#)
-  if (try? formalNextActions(ungrouped, model: "VoiceInput")) != nil {
-    failures.append("formal-links fixture ungrouped step: expected an error")
+  let ungrouped = voice.replacing(
+    #"Next == PanelStep \/ RecognizerStep"#, with: #"Next == PanelStep \/ Listen(1)"#)
+  let expectedUngroupedError = #"VoiceInput.tla: expected Next to be PanelStep \/ RecognizerStep"#
+  do {
+    _ = try formalNextActions(ungrouped, model: "VoiceInput")
+    failures.append(
+      "formal-links fixture ungrouped step: expected '\(expectedUngroupedError)', succeeded")
+  } catch {
+    let actual = String(describing: error)
+    if actual != expectedUngroupedError {
+      failures.append(
+        "formal-links fixture ungrouped step: expected '\(expectedUngroupedError)', got '\(actual)'"
+      )
+    }
   }
   return failures
 }
