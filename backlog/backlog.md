@@ -73,7 +73,7 @@
 
 #### テストと検査
 
-- [ ] 取り消した手動スクリプトの言葉が、次のスクリプトに渡らないことまで確かめる
+- [x] 取り消した手動スクリプトの言葉が、次のスクリプトに渡らないことまで確かめる
 
   `cancellingManualStopDropsItsSpeechFromTheNextPanel` は、次のパネルを開いた直後の欄だけを見るので、前の言葉が内部に残っていても合格する。[テスト](../KoechoTests/InputPanelControllerConfirmTests.swift)
 

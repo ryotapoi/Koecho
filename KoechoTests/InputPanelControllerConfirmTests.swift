@@ -2568,6 +2568,18 @@ extension InputPanelControllerTests {
 
   @Test func cancellingManualStopDropsItsSpeechFromTheNextPanel() async throws {
     let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.script.scripts = [
+      Script(
+        name: "Prompt",
+        scriptPath: """
+          if [ "$KOECHO_PROMPT" = "next prompt" ]; then
+            printf 'prompt matched'
+          else
+            printf 'unexpected prompt'
+          fi
+          """,
+        shortcutKey: shortcut, requiresPrompt: true)
+    ]
     let release = AsyncStream<Void>.makeStream()
     defer { release.continuation.finish() }
     engine.onStop = { [weak engine] in
@@ -2588,5 +2600,14 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.promptScript == nil)
     #expect(ctx.appState.promptText.isEmpty)
     #expect(view.string.isEmpty)
+
+    engine.onStop = nil
+    try await openPrompt(in: ctx, shortcut: shortcut)
+    ctx.appState.promptText = "next prompt"
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    let nextManual = try #require(ctx.controller.shortcutScriptTask)
+    await nextManual.value
+
+    #expect(view.string == "prompt matched")
   }
 }
