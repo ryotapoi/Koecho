@@ -124,7 +124,10 @@ final class OutputVolumeLowering {
     keepVolumesChosenByUser()
     beginTransition { lowering, token in
       try await lowering.fadeDown(token)
-      if lowering.staysMuted { lowering.mute() }
+      if lowering.staysMuted {
+        lowering.mute()
+        lowering.recordSettledPlaybackMute(token)
+      }
       try await lowering.waitForMode(call: true, token)
       if !lowering.isInCallMode { try await lowering.recordSettledVolumes(token) }
       while !lowering.isInCallMode { try await lowering.pause(.milliseconds(200), token) }
@@ -156,12 +159,23 @@ final class OutputVolumeLowering {
   private var leftCurrentModeMuted: Bool { isInCallMode ? leavesCallMuted : leavesPlaybackMuted }
   private var keepsUserMute: Bool { userMutedStartingMode && isInStartingMode }
 
+  private func recordSettledPlaybackMute(_ token: AsyncOperationToken) {
+    transitionOwner.applyIfCurrent(token) {
+      guard !isInCallMode else { return }
+      sampleVolumesAndMute()
+    }
+  }
+
   private func recordSettledVolumes(_ token: AsyncOperationToken) async throws {
     try await pause(.milliseconds(100), token)
     transitionOwner.applyIfCurrent(token) {
-      settledVolumes.merge(coreAudio.outputVolumes(of: deviceID)) { settled, _ in settled }
-      settledMuted = coreAudio.isMuted(deviceID)
+      sampleVolumesAndMute()
     }
+  }
+
+  private func sampleVolumesAndMute() {
+    settledVolumes.merge(coreAudio.outputVolumes(of: deviceID)) { settled, _ in settled }
+    settledMuted = coreAudio.isMuted(deviceID)
   }
 
   private func noticeUnmuteByUser() {

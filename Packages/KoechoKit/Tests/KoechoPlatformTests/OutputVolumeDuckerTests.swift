@@ -696,6 +696,40 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[1]?[1] == 0.77)
   }
 
+  @Test(arguments: [false, true])
+  func unmutingWhileCaptureWaitsForCallModeKeepsBothModesAudible(
+    wasAlreadyMuted: Bool
+  ) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    ducker.duck()
+    if wasAlreadyMuted { await waitForVolume(ducker) }
+    await ducker.captureWillStart()
+
+    var elapsed = Duration.zero
+    coreAudio.onSleep = { duration in
+      elapsed += duration
+      if elapsed == .milliseconds(200) {
+        #expect(coreAudio.mutedDeviceIDs == [1])
+        coreAudio.unmuteHeadset()
+        coreAudio.muteChanges.removeAll()
+      }
+      if elapsed == .milliseconds(400) {
+        coreAudio.onSleep = nil
+        #expect(coreAudio.volumes[1] == Self.playback)
+        coreAudio.switchHeadsetMode()
+      }
+    }
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+
+    try #require(elapsed == .milliseconds(400))
+    #expect(coreAudio.volumes[1] == Self.call)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+    #expect(!coreAudio.muteChanges.contains(true))
+  }
+
   @Test func headsetUnmutedByTheUserDuringCaptureStaysAudibleUntilThePanelReopens() async {
     let coreAudio = CoreAudioSpy()
     coreAudio.connectHeadset()
