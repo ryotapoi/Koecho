@@ -43,7 +43,7 @@
 
 - [x] ヘッドセットで音声をオンにしたとき、前のミュートが残って無音になるのをなくす
 
-  「下げる」の設定で、音声をオフにするかパネルを閉じた後、次に音声をオンにすると、録音の間ずっと無音になることがある。MM-BTSH73BK で、2027-01-01 に 2 回起きた。録音を止めるときの一瞬の消音を解除する前に、ヘッドセットが再生用へ切り替わり、通話用の側に消音が残る。次に通話用へ切り替わった直後の解除は、成功が返ったのに機器へ届かず、Koecho はやり直さなかった。[音量を下げる処理](../Packages/KoechoKit/Sources/KoechoPlatform/OutputVolumeLowering.swift)、[通話用の音量を戻す処理](../Packages/KoechoKit/Sources/KoechoPlatform/HeadsetCallVolumeRestoration.swift)
+  「下げる」の設定で、音声をオフにするかパネルを閉じた後、次に音声をオンにすると、録音の間ずっと無音になることがある。MM-BTSH73BK で、2027-01-01 に 2 回起きた。録音を止めるときの一瞬の消音を解除する前に、ヘッドセットが再生用へ切り替わり、通話用の側に消音が残る。次に通話用へ切り替わったとき、機器側では解除の直後に消音が書かれた。macOS が通話用の保存値で上書きしたと考えられる。Koecho は切り替え直後に消音なしと読んだ時点で解除済みと見なし、後から消音が入っても解除し直さなかった。[音量を下げる処理](../Packages/KoechoKit/Sources/KoechoPlatform/OutputVolumeLowering.swift)、[通話用の音量を戻す処理](../Packages/KoechoKit/Sources/KoechoPlatform/HeadsetCallVolumeRestoration.swift)
 
   Koecho がかけた消音は、解除が機器に届いたと確かめられるまで残っているものとして扱い、次の通話用で必ず解除する。利用者がかけた消音は解除しない。上の順番を再現したテストで、音声をオンにした後に消音が残らないと確かめたら完了とする。
 

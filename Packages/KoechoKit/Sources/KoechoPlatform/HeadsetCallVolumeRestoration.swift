@@ -6,6 +6,7 @@ final class HeadsetCallVolumeRestoration {
   private struct PendingVolume {
     let target: Float
     let disconnectedChange: DisconnectedOutputChanges.Volume?
+    var restoredReadback: Float?
   }
 
   private struct PendingRestoration {
@@ -31,6 +32,7 @@ final class HeadsetCallVolumeRestoration {
   private var retry: Task<Void, Never>?
   private var retryOwner = AsyncOperationOwner()
   private var attempts = 0
+  private var callLayoutSettled = false
   private var listener: OutputVolumeDuckerListenerRegistration?
 
   var disconnectedChanges: DisconnectedOutputChanges { pending.disconnectedChanges }
@@ -92,6 +94,7 @@ final class HeadsetCallVolumeRestoration {
     guard coreAudio.supportsMainOutputVolume(deviceID) else {
       cancelRetry()
       attempts = 0
+      callLayoutSettled = false
       return
     }
     guard retry == nil, attempts < Self.retryDelays.count else { return }
@@ -100,14 +103,26 @@ final class HeadsetCallVolumeRestoration {
 
   func applyWithMainOutputVolume() {
     guard !pending.isEmpty, coreAudio.supportsMainOutputVolume(deviceID) else { return }
-    for (element, volume) in pending.volumes {
-      if coreAudio.restoreOutputVolume(volume.target, deviceID: deviceID, element: element) {
+    for (element, var volume) in pending.volumes {
+      if let restored = volume.restoredReadback,
+        let current = coreAudio.readOutputVolume(deviceID, element),
+        abs(current - restored) >= 0.001, volume.disconnectedChange?.stillMatches(current) != true
+      {
         pending.volumes[element] = nil
+      } else if coreAudio.restoreOutputVolume(volume.target, deviceID: deviceID, element: element) {
+        if callLayoutSettled {
+          pending.volumes[element] = nil
+        } else {
+          volume.restoredReadback = coreAudio.readOutputVolume(deviceID, element)
+          pending.volumes[element] = volume
+        }
       }
     }
     if pending.shouldUnmute, let muted = coreAudio.readOutputMute(deviceID) {
       if muted { _ = coreAudio.setMute(false, deviceID) }
-      if !muted || coreAudio.readOutputMute(deviceID) == false { pending.shouldUnmute = false }
+      if callLayoutSettled, !muted || coreAudio.readOutputMute(deviceID) == false {
+        pending.shouldUnmute = false
+      }
     }
     finishIfRestored()
     guard !pending.isEmpty, retry == nil, attempts < Self.retryDelays.count else { return }
@@ -120,6 +135,7 @@ final class HeadsetCallVolumeRestoration {
       guard let self else { return }
       retryOwner.applyIfCurrent(token) {
         retry = nil
+        callLayoutSettled = coreAudio.supportsMainOutputVolume(deviceID)
         applyWithMainOutputVolume()
       }
     }
@@ -127,6 +143,7 @@ final class HeadsetCallVolumeRestoration {
 
   private func finishIfRestored() {
     guard pending.isEmpty else { return }
+    callLayoutSettled = false
     cancelRetry()
     removeListener()
   }
