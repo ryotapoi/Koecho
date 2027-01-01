@@ -43,6 +43,7 @@ final class ScriptExecutionService {
     if let textView, !textView.finalizedString.isEmpty {
       appState.setInputText(textView.finalizedString)
     }
+    let bodyBeforeStopping = appState.inputText
     textView?.isEditable = false
     voiceCoordinator.prepareForPanelStop(retainPreview: true)
     appState.errorMessage = nil
@@ -51,11 +52,11 @@ final class ScriptExecutionService {
     guard case .manualStopping(let stopped) = appState.inputPanel, stopped.id == start.id else { return }
     appState.promptText += voiceCoordinator.takeStoppedPromptSpeech() ?? appState.volatilePromptText
     appState.volatilePromptText = ""
+    let body = collectBody(afterStoppingFrom: bodyBeforeStopping)
+    let context = makeScriptContext(body: body.text, selection: body.selection, prompt: appState.promptText)
     guard case .manual(let job) = appState.advanceInputPanel(.finishManualStop(
-      start.id, input: appState.inputText, context: makeScriptContext(prompt: appState.promptText)))
+      start.id, input: body.text, context: context))
     else { return }
-    let selection = textView?.selectedRange()
-    let voiceInsertionPoint = voiceCoordinator.voiceInsertionPoint
     let result = await startExecution(job.script, input: job.input, context: job.context).result
     let output = try? result.get().output
     guard appState.advanceInputPanel(.finishManual(job.id, output: output)) != nil else { return }
@@ -70,9 +71,9 @@ final class ScriptExecutionService {
       voiceCoordinator.resumeAfterScript()
     case .failure(let error):
       appState.setInputText(job.input)
-      if let selection { textView?.replaceText(job.input, selecting: selection) }
+      textView?.replaceText(job.input, selecting: body.selection)
       appState.reportOperationFailure(scriptErrorMessage(for: error, script: job.script))
-      voiceCoordinator.resumeAfterScript(insertingAt: voiceInsertionPoint)
+      voiceCoordinator.resumeAfterScript(insertingAt: body.voiceInsertionPoint)
     }
   }
 
@@ -165,20 +166,35 @@ final class ScriptExecutionService {
     voiceCoordinator.recoverVoiceAfterEdit()
   }
 
-  private func makeScriptContext(prompt: String) -> ScriptRunnerContext {
-    let range = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
-    let selection: String
-    if let textView, range.length > 0,
-      range.location + range.length <= (textView.string as NSString).length
-    {
-      selection = (textView.string as NSString).substring(with: range)
-    } else {
-      selection = ""
+  private func collectBody(afterStoppingFrom previousBody: String)
+    -> (text: String, selection: NSRange, voiceInsertionPoint: Int)
+  {
+    let text = appState.inputText
+    let selection = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
+    let voiceInsertionPoint = voiceCoordinator.voiceInsertionPoint
+    let settings = appState.settings.replacement
+    guard settings.isAutoReplacementEnabled, !previousBody.utf16.elementsEqual(text.utf16) else {
+      return (text, selection, voiceInsertionPoint)
     }
+    let application = applyReplacementRules(
+      settings.replacementRules, to: text,
+      insertionPoints: [selection.location, NSMaxRange(selection), voiceInsertionPoint])
+    guard !application.text.utf16.elementsEqual(text.utf16) else {
+      return (text, selection, voiceInsertionPoint)
+    }
+    let start = application.insertionPoints[0]
+    let end = application.insertionPoints[1]
+    return (application.text, NSRange(location: start, length: end - start), application.insertionPoints[2])
+  }
+
+  private func makeScriptContext(body: String, selection: NSRange, prompt: String) -> ScriptRunnerContext {
+    let text = body as NSString
+    let selectedText = selection.length > 0 && NSMaxRange(selection) <= text.length
+      ? text.substring(with: selection) : ""
     return ScriptRunnerContext(
-      selection: selection,
-      selectionStart: String(range.location),
-      selectionEnd: String(range.location + range.length),
+      selection: selectedText,
+      selectionStart: String(selection.location),
+      selectionEnd: String(NSMaxRange(selection)),
       prompt: prompt
     )
   }

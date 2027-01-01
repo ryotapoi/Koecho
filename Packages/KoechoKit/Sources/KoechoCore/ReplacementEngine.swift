@@ -48,8 +48,15 @@ public func applyReplacementRules(_ rules: [ReplacementRule], to text: String) -
 public func applyReplacementRules(
   _ rules: [ReplacementRule], to text: String, insertionPoint: Int
 ) -> (text: String, insertionPoint: Int, edits: [ReplacementMatch]) {
+  let result = applyReplacementRules(rules, to: text, insertionPoints: [insertionPoint])
+  return (result.text, result.insertionPoints[0], result.edits)
+}
+
+public func applyReplacementRules(
+  _ rules: [ReplacementRule], to text: String, insertionPoints: [Int]
+) -> (text: String, insertionPoints: [Int], edits: [ReplacementMatch]) {
   var result = text
-  var point = insertionPoint
+  var points = insertionPoints
   var edits: [ReplacementMatch] = []
   for rule in rules {
     guard let application = ReplacementRuleApplication(rule: rule, to: result) else { continue }
@@ -63,11 +70,13 @@ public func applyReplacementRules(
       edits.append(contentsOf: changedMatches.reversed())
     }
     for match in matches.reversed() {
-      point = mapReplacementPoint(point, through: match)
+      for index in points.indices {
+        points[index] = mapReplacementPoint(points[index], through: match)
+      }
     }
     result = replacedText
   }
-  return (result, characterBoundary(atOrAfter: point, in: result), edits)
+  return (result, points.map { characterBoundary(atOrAfter: $0, in: result) }, edits)
 }
 
 /// Find editable, non-overlapping occurrences in the current document.

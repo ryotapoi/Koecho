@@ -2431,6 +2431,38 @@ extension InputPanelControllerTests {
     #expect(engine.state == .listening)
   }
 
+  @Test(arguments: [true, false], [true, false])
+  func manualScriptReceivesAutoReplacedBodySpeech(
+    autoReplacement: Bool, finalizesBeforeExecution: Bool
+  ) async throws {
+    let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = autoReplacement
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "クロード", replacement: "Claude"))
+    ctx.appState.settings.replacement.addReplacementRule(
+      ReplacementRule(pattern: "Claude", replacement: "Claude!"))
+    ctx.appState.settings.script.scripts = [
+      Script(
+        name: "Selection",
+        scriptPath: "cat; printf '[%s:%s-%s]' \"$KOECHO_SELECTION\" \"$KOECHO_SELECTION_START\" \"$KOECHO_SELECTION_END\"",
+        shortcutKey: shortcut)
+    ]
+    view.setSelectedRange(NSRange(location: "before|".utf16.count, length: "after".utf16.count))
+    engine.delegate?.voiceInput(didUpdateVolatile: "クロード ")
+    try #require(view.volatileRange != nil)
+    if finalizesBeforeExecution {
+      engine.delegate?.voiceInput(didFinalize: "クロード ")
+      try #require(view.volatileRange == nil)
+      view.setSelectedRange(NSRange(location: view.string.utf16.count - "after".utf16.count, length: "after".utf16.count))
+    }
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+
+    let expected = autoReplacement ? "before|Claude! after[after:15-20]" : "before|クロード after[after:12-17]"
+    #expect(view.string == expected)
+  }
+
   @Test(arguments: SpeechDuringManualStop.all)
   func failedManualScriptKeepsPromptWithSpeechFinishedWhileStopping(speech: SpeechDuringManualStop) async throws {
     let (ctx, engine, view, shortcut) = try await makePromptRestartContext()
