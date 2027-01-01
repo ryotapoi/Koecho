@@ -52,7 +52,7 @@ public final class OutputVolumeDucker: VolumeDucking {
   }
 
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "OutputVolumeDucker")
-  private static let bluetoothReconnectSettlingTime = Duration.milliseconds(300)
+  private static let bluetoothReconnectSettlingTime = Duration.milliseconds(500)
   private static let initialReconnectDelay = Duration.milliseconds(100)
   private static let maximumReconnectDelay = Duration.seconds(2)
   private let settings: VolumeDuckingSettings
@@ -283,7 +283,13 @@ public final class OutputVolumeDucker: VolumeDucking {
       guard let self, coreAudio.deviceIDForUID(uid) == deviceID else { return }
       reconnectSettlements[uid]?.owner.applyIfCurrent(token) {
         reconnectSettlements[uid]?.timer = nil
-        retryReconnectedDevices(matchingCurrentModeOnly: true)
+        if coreAudio.defaultOutputDeviceID() == deviceID,
+          shouldResumeDuckingAfterReconnect(matchingCurrentModeOnly: false)
+        {
+          keepVolumeForMicrophoneUseIfNeeded()
+          lowerDefaultOutput()
+        }
+        restoreReconnectedDevices()
       }
     }
     reconnectSettlements[uid] = settlement
