@@ -328,16 +328,15 @@ final class OutputVolumeLowering {
   }
 
   private func mute() {
-    if isInCallMode {
-      callVolumeRestoration.applyInCallMode()
-      leavesCallMuted = true
+    if isInCallMode { callVolumeRestoration.applyInCallMode() }
+    guard !keepsUserMute else { return }
+    let status = coreAudio.setMute(true, deviceID)
+    guard status == noErr else {
+      logger.warning("Failed to mute device \(self.deviceID) (status \(status))")
+      return
     }
     isMuted = true
-    if keepsUserMute { return }
-    let status = coreAudio.setMute(true, deviceID)
-    if status != noErr {
-      logger.warning("Failed to mute device \(self.deviceID) (status \(status))")
-    }
+    if isInCallMode { leavesCallMuted = true }
   }
 
   private func unmute() {
