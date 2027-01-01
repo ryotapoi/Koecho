@@ -992,15 +992,21 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.errorMessage == nil)
   }
 
-  @Test func successiveManualRunsReceiveExactOutputAndUndoRestoresIt() async throws {
+  @Test(arguments: [(" \t\n", false), (" \tbody\n\n", false), (" \tbody\n\n", true)])
+  func successiveManualRunsReceiveExactOutputAndUndoRestoresIt(
+    output: String, editsAfterUndo: Bool
+  ) async throws {
     let firstShortcut = try #require(ShortcutKey(modifiers: [.control], character: "u"))
     let secondShortcut = try #require(ShortcutKey(modifiers: [.control], character: "i"))
-    let output = " \t\n"
-    let first = Script(name: "Whitespace", scriptPath: "printf '%s' '\(output)'", shortcutKey: firstShortcut)
+    let first = Script(name: "First", scriptPath: "printf '%s' '\(output)'", shortcutKey: firstShortcut)
     let second = Script(name: "Wrap", scriptPath: "printf '['; cat; printf ']'", shortcutKey: secondShortcut)
     let ctx = makeController()
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
     ctx.appState.settings.script.scripts = [first, second]
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.replacementRules = [
+      ReplacementRule(pattern: "body", replacement: "replaced")
+    ]
     ctx.controller.showPanel()
     await Task.yield()
     let editor = try #require(findVoiceInputTextView(in: ctx.controller))
@@ -1018,6 +1024,15 @@ extension InputPanelControllerTests {
     #expect(editor.string == output)
     #expect(ctx.appState.inputText == output)
     #expect(ctx.appState.scriptUndoText == nil)
+
+    if editsAfterUndo {
+      editor.insertText(
+        " body edited \n", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    }
+    let confirmation = try #require(ctx.controller.confirm())
+    await confirmation.value
+
+    #expect(ctx.paster.pastedTexts == [editsAfterUndo ? "replaced edited" : output])
   }
 
   @Test func cancelDuringAutoRun() async throws {

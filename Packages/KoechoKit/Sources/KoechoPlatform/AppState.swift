@@ -18,13 +18,19 @@ public final class AppState {
     case voice
   }
 
+  private struct ScriptUndo {
+    let text: String
+    let preservesConfirmationInput: Bool
+  }
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "AppState")
 
   public let settings: Settings
 
   public private(set) var inputText: String = ""
   public var hasMarkedInputText = false
-  public private(set) var scriptUndoText: String?
+  private var scriptUndo: ScriptUndo?
+  public var scriptUndoText: String? { scriptUndo?.text }
   public private(set) var lastContent: String?
   public private(set) var inputPanel: InputPanelState = .closed
   public var isInputPanelVisible: Bool { inputPanel.visibleRound != nil }
@@ -110,7 +116,7 @@ public final class AppState {
 
   public func setInputText(_ text: String) {
     if text != inputText {
-      scriptUndoText = nil
+      scriptUndo = nil
     }
     inputText = text
   }
@@ -120,18 +126,22 @@ public final class AppState {
     lastContent = text
   }
 
-  public func offerScriptUndo(restoring text: String) {
-    scriptUndoText = text
+  public func offerScriptUndo(restoring text: String, from editor: InputPanelState.Editor? = nil) {
+    scriptUndo = ScriptUndo(
+      text: text,
+      preservesConfirmationInput: editor?.preservedConfirmationInput?.utf8.elementsEqual(text.utf8) == true
+    )
   }
 
   public func discardScriptUndo() {
-    scriptUndoText = nil
+    scriptUndo = nil
   }
 
   public func consumeScriptUndo() -> String? {
-    guard let text = scriptUndoText else { return nil }
-    scriptUndoText = nil
-    inputText = text
-    return text
+    guard let undo = scriptUndo else { return nil }
+    scriptUndo = nil
+    advanceInputPanel(.restoreScriptInput(preserved: undo.preservesConfirmationInput ? undo.text : nil))
+    inputText = undo.text
+    return undo.text
   }
 }

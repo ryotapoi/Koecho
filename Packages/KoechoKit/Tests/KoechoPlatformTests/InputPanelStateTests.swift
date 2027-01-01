@@ -206,6 +206,7 @@ extension InputPanelStateTests {
   private enum Probe: CaseIterable {
     case openWithHotkey, hotkeyDuringPaste, openDeferred
     case edit, markJapanese, deleteSpeech, discardWithoutText, discardSameText, discardChangedText
+    case restorePlainScriptInput, restorePreservedScriptInput
     case selectScript, changeRecognition, noTarget, speak, deliverSpeech
     case showPrompt, showPromptForPlainScript, closePrompt
     case startPlain, startPrompted, startOtherPrompt, startBuiltin
@@ -241,7 +242,9 @@ extension InputPanelStateTests {
         .openWithHotkey(newRound), .hotkeyDuringPaste, .openDeferred(newRound),
         .edit, .markJapanese, .deleteSpeech,
         .discardPreservedConfirmationInput(ifChangedTo: nil), .discardPreservedConfirmationInput(ifChangedTo: input),
-        .discardPreservedConfirmationInput(ifChangedTo: output), .selectScript, .changeRecognition, .noTarget,
+        .discardPreservedConfirmationInput(ifChangedTo: output),
+        .restoreScriptInput(preserved: nil), .restoreScriptInput(preserved: input),
+        .selectScript, .changeRecognition, .noTarget,
         .speak, .deliverSpeech, .showPrompt(prompted), .showPrompt(plain), .closePrompt,
         manualAction(plain), manualAction(prompted), manualAction(otherPrompt), manualAction(builtin),
         .finishManualStop(id, input: input, context: context), .finishManualStop(oldID, input: input, context: context),
@@ -341,6 +344,8 @@ extension InputPanelStateTests {
       case .discardPreservedConfirmationInput(nil): .discardWithoutText
       case .discardPreservedConfirmationInput(input): .discardSameText
       case .discardPreservedConfirmationInput: .discardChangedText
+      case .restoreScriptInput(nil): .restorePlainScriptInput
+      case .restoreScriptInput: .restorePreservedScriptInput
       case .selectScript: .selectScript
       case .changeRecognition: .changeRecognition
       case .noTarget: .noTarget
@@ -469,6 +474,9 @@ extension InputPanelStateTests {
         .escape: .advanced(editor.prompt == nil ? .closed : .editing(withoutPrompt)),
       ]
       if editor.prompt == nil {
+        accepted[.restorePlainScriptInput] = .advanced(.editing(EditorSnapshot(round: editor.round)))
+        accepted[.restorePreservedScriptInput] = .advanced(.editing(EditorSnapshot(
+          round: editor.round, restoredInput: input)))
         accepted[.showPrompt] = .advanced(.editing(EditorSnapshot(
           round: editor.round, prompt: prompted, restoredInput: editor.restoredInput)))
         accepted[.startPlain] = manual(plain)

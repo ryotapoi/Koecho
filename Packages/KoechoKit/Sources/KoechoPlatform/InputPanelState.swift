@@ -95,6 +95,7 @@ public enum InputPanelState {
     case markJapanese
     case deleteSpeech
     case discardPreservedConfirmationInput(ifChangedTo: String?)
+    case restoreScriptInput(preserved: String?)
     case selectScript
     case changeRecognition
     case noTarget
@@ -138,6 +139,9 @@ public enum InputPanelState {
       guard let restored = editor.preservedConfirmationInput,
         current?.utf8.elementsEqual(restored.utf8) != true else { return .accepted }
       editor.preservedConfirmationInput = nil
+      return .advanced(.editing(editor))
+    case (.restoreScriptInput(let preserved), .editing(var editor)) where editor.round.prompt == nil:
+      editor.preservedConfirmationInput = preserved
       return .advanced(.editing(editor))
     case (.showPrompt(let script), .editing(var editor)) where editor.round.prompt == nil && script.requiresPrompt:
       editor.round.prompt = script

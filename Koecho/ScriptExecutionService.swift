@@ -66,7 +66,7 @@ final class ScriptExecutionService {
     case .success(let success):
       appState.setInputText(success.output)
       textView?.replaceText(success.output)
-      appState.offerScriptUndo(restoring: job.input)
+      appState.offerScriptUndo(restoring: job.input, from: job.editor)
       clearPromptText()
       voiceCoordinator.resumeAfterScript()
     case .failure(let error):
@@ -149,6 +149,7 @@ final class ScriptExecutionService {
 
     voiceCoordinator.finalizeVolatileForTextOperation()
     let textIncludingFinalizedVoice = textView?.string ?? appState.inputText
+    guard case .editing(let editor) = appState.inputPanel else { return }
     let currentSelection = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
     let result = BuiltinTextOperation.apply(
       to: textIncludingFinalizedVoice,
@@ -162,7 +163,7 @@ final class ScriptExecutionService {
       to: result.selection.location + result.selection.length,
       in: result.text
     )
-    appState.offerScriptUndo(restoring: textIncludingFinalizedVoice)
+    appState.offerScriptUndo(restoring: textIncludingFinalizedVoice, from: editor)
     voiceCoordinator.recoverVoiceAfterEdit()
   }
 
