@@ -263,7 +263,8 @@ public final class OutputVolumeDucker: VolumeDucking {
     let mode = mode(of: current)
     guard var changes = disconnectedChanges[uid]?[mode] else { return nil }
     if changes.shouldUnmute, let isMuted = coreAudio.readOutputMute(deviceID),
-      !isMuted || coreAudio.setMute(false, deviceID) == noErr
+      !isMuted || (coreAudio.setMute(false, deviceID) == noErr
+        && coreAudio.readOutputMute(deviceID) == false)
     {
       changes.shouldUnmute = false
     }
@@ -356,7 +357,9 @@ public final class OutputVolumeDucker: VolumeDucking {
       if effect != .lower, coreAudio.isMuted(deviceID), !wasMutedByKoecho { return }
       reconnecting = recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: true)
     } else {
-      if effect != .lower, existing == nil, coreAudio.isMuted(deviceID) { return }
+      let ownsCallMute = coreAudio.supportsMainOutputVolume(deviceID)
+        && callVolumeRestorations[deviceID]?.ownsMute == true
+      if effect != .lower, existing == nil, coreAudio.isMuted(deviceID), !ownsCallMute { return }
       reconnecting = nil
     }
     let callVolumeRestoration =

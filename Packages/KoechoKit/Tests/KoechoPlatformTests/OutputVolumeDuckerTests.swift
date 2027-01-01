@@ -26,6 +26,7 @@ struct OutputVolumeDuckerTests {
     var writes: [(volume: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement)] = []
     var mutedDeviceIDs: Set<AudioDeviceID> = []
     var muteChanges: [Bool] = []
+    var dropsCallRestorationWrites = false
     var addedListeners: [OutputVolumeDuckerListenerRegistration] = []
     var removedListeners: [OutputVolumeDuckerListenerRegistration] = []
     var onRemoveListener: (() -> Void)?
@@ -106,6 +107,9 @@ struct OutputVolumeDuckerTests {
           guard self.volumes[deviceID]?[element] != nil,
             self.writeFailures[deviceID]?.contains(element) != true
           else { return kAudioHardwareBadObjectError }
+          if self.dropsCallRestorationWrites, element == OutputVolumeDuckerTests.main {
+            return noErr
+          }
           self.volumes[deviceID]?[element] = self.roundedVolumeForNextWrite.removeValue(forKey: element)
             ?? self.volumeStep.map { (volume / $0).rounded() * $0 } ?? volume
           return kAudioHardwareNoError
@@ -113,6 +117,9 @@ struct OutputVolumeDuckerTests {
         readOutputMute: { self.mutedDeviceIDs.contains($0) },
         setMute: { mute, deviceID in
           self.muteChanges.append(mute)
+          if self.dropsCallRestorationWrites, !mute,
+            self.volumes[deviceID]?[OutputVolumeDuckerTests.main] != nil
+          { return noErr }
           if mute {
             self.mutedDeviceIDs.insert(deviceID)
           } else {
@@ -1801,6 +1808,59 @@ struct OutputVolumeDuckerTests {
     #expect(
       try await waitForCondition(timeout: .seconds(2)) { coreAudio.mutedDeviceIDs.isEmpty })
     #expect(coreAudio.volumes[1] == Self.call)
+  }
+
+  @Test func unmuteRetriesWhenTheCallSwitchDropsTheFirstWrite() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(level: 0.3), coreAudio)
+    await startCapture(ducker, coreAudio)
+    ducker.captureWillStop()
+    ducker.setVoiceInputEnabled(false)
+    coreAudio.switchHeadsetModeLater(after: .zero)
+    await waitForVolume(ducker)
+    try #require(coreAudio.isMutedInOtherMode)
+
+    ducker.setVoiceInputEnabled(true)
+    await ducker.captureWillStart()
+    coreAudio.switchHeadsetModeLater(after: .milliseconds(180)) {
+      coreAudio.dropsCallRestorationWrites = true
+      var elapsed = Duration.zero
+      coreAudio.onSleep = { duration in
+        elapsed += duration
+        if elapsed >= .milliseconds(190) {
+          coreAudio.dropsCallRestorationWrites = false
+          coreAudio.onSleep = nil
+        }
+      }
+    }
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    try #require(await waitForCondition(timeout: .seconds(2)) {
+      coreAudio.mutedDeviceIDs.isEmpty
+    })
+    ducker.captureWillStop()
+    coreAudio.switchHeadsetModeLater()
+    ducker.restore()
+    await waitForVolume(ducker)
+  }
+
+  @Test func callVolumeRestorationRetriesWhenTheCallSwitchDropsTheFirstWrite() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    let ducker = makeDucker(makeSettings(), coreAudio, microphoneUID: "built-in")
+    await closeAfterACallEnded(ducker, coreAudio)
+    let listener = try #require(coreAudio.addedListeners.last)
+    coreAudio.switchHeadsetMode()
+    coreAudio.dropsCallRestorationWrites = true
+    coreAudio.onSleep = { _ in
+      coreAudio.dropsCallRestorationWrites = false
+      coreAudio.onSleep = nil
+    }
+    withUnsafePointer(to: listener.address) { listener.block(1, $0) }
+    try #require(await waitForCondition(timeout: .seconds(2)) {
+      coreAudio.volumes[1] == Self.call
+    })
   }
 
   @Test func callMutedByTheUserStaysMutedWhenTheNextCallStarts() async throws {
