@@ -968,6 +968,37 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.mutedDeviceIDs.isEmpty)
   }
 
+  @Test(arguments: [false, true])
+  func reopeningAsPlaybackReturnsRestoresHeadsetAfterClosing(recordsAgain: Bool) async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    await startCapture(ducker, coreAudio)
+
+    ducker.captureWillStop()
+    ducker.restore()
+    coreAudio.onSleep = { duration in
+      guard duration == .milliseconds(20) else { return }
+      coreAudio.onSleep = nil
+      coreAudio.switchHeadsetMode()
+      ducker.duck()
+    }
+    await waitForVolume(ducker)
+    #expect(ducker.isDucked)
+    await waitForVolume(ducker)
+    #expect(coreAudio.mutedDeviceIDs == [1])
+
+    if recordsAgain {
+      await startCapture(ducker, coreAudio)
+      ducker.captureWillStop()
+    }
+    ducker.restore()
+    if recordsAgain { coreAudio.switchHeadsetModeLater() }
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+  }
+
   @Test func headsetMutedByTheUserIsNotTouched() async {
     let coreAudio = CoreAudioSpy()
     coreAudio.connectHeadset()

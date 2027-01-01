@@ -74,7 +74,9 @@ final class OutputVolumeLowering {
   }
 
   private func apply(_ effect: Effect) {
-    if isInStartingMode, !isMuted { userMutedStartingMode = coreAudio.isMuted(deviceID) }
+    if isInStartingMode, !isMuted, !leftCurrentModeMuted {
+      userMutedStartingMode = coreAudio.isMuted(deviceID)
+    }
     self.effect = effect
     if staysMuted { observeMute() } else { stopObservingMute() }
     loweredElements.formUnion(startingModeRestoreVolumes.filter { $0.value > floor }.keys)
@@ -151,6 +153,7 @@ final class OutputVolumeLowering {
   private var loweredVolumes: Volumes { startingModeRestoreVolumes.mapValues { min($0, floor) } }
   private var isInCallMode: Bool { coreAudio.isHeadsetInCallMode(deviceID) }
   private var isInStartingMode: Bool { isInCallMode != startedInPlaybackMode }
+  private var leftCurrentModeMuted: Bool { isInCallMode ? leavesCallMuted : leavesPlaybackMuted }
   private var keepsUserMute: Bool { userMutedStartingMode && isInStartingMode }
 
   private func recordSettledVolumes(_ token: AsyncOperationToken) async throws {
