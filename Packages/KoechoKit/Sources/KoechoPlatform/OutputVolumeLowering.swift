@@ -165,9 +165,10 @@ final class OutputVolumeLowering {
     on element: AudioObjectPropertyElement, insteadOf written: Float
   ) -> Float? {
     guard let settled = settledVolumes[element],
-      let current = coreAudio.outputVolumes(of: deviceID)[element],
-      abs(current - settled) > 0.01, abs(current - written) > 0.03
+      let current = coreAudio.outputVolumes(of: deviceID)[element]
     else { return nil }
+    if current == 0 { return settled > 0 ? current : nil }
+    guard abs(current - settled) > 0.01, abs(current - written) > 0.03 else { return nil }
     return current
   }
 

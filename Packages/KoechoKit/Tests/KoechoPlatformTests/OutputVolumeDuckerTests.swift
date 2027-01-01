@@ -222,6 +222,38 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[1] == [1: 0.4, 2: 0.7])
   }
 
+  @Test func zeroVolumeChosenByTheUserWhileLoweredStays() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes[1] = [Self.main: 0.8]
+    let ducker = makeDucker(makeSettings(level: 0.02), coreAudio)
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.02])
+    coreAudio.volumes[1] = [Self.main: 0]
+    ducker.restore()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == [Self.main: 0])
+  }
+
+  @Test func volumeRoundedToZeroByTheDeviceIsRestored() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes[1] = [Self.main: 0.8]
+    let ducker = makeDucker(makeSettings(level: 0.02), coreAudio)
+    coreAudio.onSleep = { duration in
+      if duration == .milliseconds(100) { coreAudio.volumes[1] = [Self.main: 0] }
+    }
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0])
+    ducker.restore()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == [Self.main: 0.8])
+  }
+
   @Test func volumeRoundedByTheDeviceIsRestored() async {
     let coreAudio = CoreAudioSpy()
     coreAudio.volumes[1] = [Self.main: 0.8]
