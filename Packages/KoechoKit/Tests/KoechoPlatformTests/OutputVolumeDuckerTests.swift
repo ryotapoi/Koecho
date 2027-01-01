@@ -19,6 +19,7 @@ struct OutputVolumeDuckerTests {
     var volumes: [AudioDeviceID: [AudioObjectPropertyElement: Float]] = [:]
     var readOnlyElements: [AudioDeviceID: Set<AudioObjectPropertyElement>] = [:]
     var writeFailures: [AudioDeviceID: Set<AudioObjectPropertyElement>] = [:]
+    var roundedVolumeForNextWrite: [AudioObjectPropertyElement: Float] = [:]
     var writes: [(volume: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement)] = []
     var mutedDeviceIDs: Set<AudioDeviceID> = []
     var muteChanges: [Bool] = []
@@ -87,7 +88,7 @@ struct OutputVolumeDuckerTests {
           guard self.volumes[deviceID]?[element] != nil,
             self.writeFailures[deviceID]?.contains(element) != true
           else { return kAudioHardwareBadObjectError }
-          self.volumes[deviceID]?[element] = volume
+          self.volumes[deviceID]?[element] = self.roundedVolumeForNextWrite.removeValue(forKey: element) ?? volume
           return kAudioHardwareNoError
         },
         isMuted: { self.mutedDeviceIDs.contains($0) },
@@ -786,6 +787,61 @@ struct OutputVolumeDuckerTests {
     await waitForVolume(ducker)
     await startCapture(ducker, coreAudio)
     #expect(coreAudio.mutedDeviceIDs == [1])
+  }
+
+  @Test(arguments: [false, true])
+  func smallVolumeChangeAfterUnmutingStaysAfterClosing(recordsAgain: Bool) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    ducker.duck()
+    await waitForVolume(ducker)
+
+    coreAudio.unmuteHeadset()
+    try #require(
+      try await waitForCondition(timeout: .seconds(1)) { coreAudio.volumes[1] == Self.playback })
+    coreAudio.volumes[1]?[1] = 0.77
+    if recordsAgain {
+      await startCapture(ducker, coreAudio)
+      ducker.captureWillStop()
+    }
+    ducker.restore()
+    if recordsAgain { coreAudio.switchHeadsetModeLater() }
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == [1: 0.77, 2: 0.7])
+  }
+
+  @Test func volumeRoundedWhenUnmutingReturnsToOriginalVolumeOnClose() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    ducker.duck()
+    await waitForVolume(ducker)
+
+    coreAudio.roundedVolumeForNextWrite[1] = 0.77
+    coreAudio.unmuteHeadset()
+    try #require(
+      try await waitForCondition(timeout: .seconds(1)) { coreAudio.volumes[1]?[1] == 0.77 })
+    ducker.restore()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == Self.playback)
+  }
+
+  @Test func smallVolumeDifferenceWhileStillMutedRestoresOriginalVolume() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.mutedDeviceIDs == [1])
+    coreAudio.volumes[1]?[1] = 0.02
+
+    ducker.restore()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == Self.playback)
   }
 
   @Test(arguments: [false, true])

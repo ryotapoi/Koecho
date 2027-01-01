@@ -213,7 +213,9 @@ final class OutputVolumeLowering {
       let current = coreAudio.outputVolumes(of: deviceID)[element]
     else { return nil }
     if current == 0 { return settled > 0 ? current : nil }
-    guard abs(current - settled) > 0.01, abs(current - written) > 0.03 else { return nil }
+    guard abs(current - settled) > 0.01,
+      userUnmuted || abs(current - written) > 0.03
+    else { return nil }
     return current
   }
 
