@@ -132,8 +132,8 @@ final class OutputVolumeLowering {
 
   private var floor: Float {
     switch effect {
-    case .lower: level
-    case .lowerThroughHeadsetSwitch: startedInPlaybackMode ? level : callLevel
+    case .lower, .lowerThroughHeadsetSwitch:
+      !startedInPlaybackMode && coreAudio.isBluetoothOutput(deviceID) ? callLevel : level
     case .muteThroughHeadsetSwitch: userUnmuted ? 1 : 0
     }
   }

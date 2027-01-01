@@ -12,8 +12,8 @@ struct OutputVolumeDuckerCoreAudio {
   let setMute: @MainActor (Bool, AudioDeviceID) -> OSStatus
   let addPropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
   let removePropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
-  let isHeadsetWithMicrophone:
-    @MainActor (AudioDeviceID, _ selectedMicrophoneUID: String?) -> Bool
+  let isBluetoothOutput: @MainActor (AudioDeviceID) -> Bool
+  let isHeadsetWithMicrophone: @MainActor (AudioDeviceID, _ selectedMicrophoneUID: String?) -> Bool
   let isMicrophoneActiveInAnotherProcess: @MainActor () -> Bool
   let sleep: @MainActor (Duration) async throws -> Void
 
@@ -87,6 +87,7 @@ extension OutputVolumeDuckerCoreAudio {
       AudioObjectRemovePropertyListenerBlock(
         listener.objectID, &address, listener.queue, listener.block)
     },
+    isBluetoothOutput: AudioDeviceListing.isBluetooth,
     isHeadsetWithMicrophone: { deviceID, selectedMicrophoneUID in
       let microphone =
         selectedMicrophoneUID.flatMap(AudioDeviceListing.resolveDeviceID(forUID:))

@@ -91,6 +91,7 @@ struct OutputVolumeDuckerTests {
           self.removedListeners.append($0)
           self.onRemoveListener?()
         },
+        isBluetoothOutput: { self.headsetsByMicrophoneUID.values.contains($0) },
         isHeadsetWithMicrophone: { self.headsetsByMicrophoneUID[$1] == $0 },
         isMicrophoneActiveInAnotherProcess: { self.anotherProcessUsesMicrophone },
         sleep: { duration in
@@ -876,6 +877,29 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.mutedDeviceIDs.isEmpty)
   }
 
+  @Test(arguments: [(0, 0), (0.05, 0.07), (0.3, 0.3)] as [(Float, Float)])
+  func ongoingCallStaysAudibleWithAnotherMicrophone(level: Float, callVolume: Float) async {
+    let settings = makeSettings(level: level)
+    settings.keepsVolumeWhileMicrophoneInUse = false
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    coreAudio.switchHeadsetMode()
+    coreAudio.anotherProcessUsesMicrophone = true
+    let ducker = makeDucker(settings, coreAudio, microphoneUID: "built-in")
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    #expect(coreAudio.volumes[1] == [Self.main: callVolume])
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+
+    ducker.captureWillStop()
+    ducker.restore()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.call)
+  }
+
   @Test(arguments: HeadsetDucking.allCases)
   func headsetOutputWithAnotherMicrophoneIsAlwaysLowered(headset: HeadsetDucking) async {
     let coreAudio = CoreAudioSpy()
@@ -1090,7 +1114,7 @@ struct OutputVolumeDuckerTests {
     coreAudio.switchHeadsetMode()
     ducker.duck()
     await waitForVolume(ducker)
-    #expect(coreAudio.volumes[1] == [Self.main: 0.05])
+    #expect(coreAudio.volumes[1] == [Self.main: 0.07])
     coreAudio.switchHeadsetMode()
     ducker.restore()
     await waitForVolume(ducker)
