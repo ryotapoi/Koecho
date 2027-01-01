@@ -611,6 +611,50 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[3] == (inCallMode ? Self.call : Self.playback))
   }
 
+  @Test(arguments: [false, true])
+  func callVolumeChosenByUserSurvivesCaptureRebuildAndReconnect(
+    switchesToPlaybackDuringRebuild: Bool
+  ) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    coreAudio.deviceUIDs[1] = "headset"
+    let ducker = makeDucker(makeSettings(level: 0.3), coreAudio)
+    await startCapture(ducker, coreAudio)
+    try #require(coreAudio.volumes[1] == [Self.main: 0.3])
+
+    let chosen: [AudioObjectPropertyElement: Float] = [Self.main: 0.4]
+    coreAudio.volumes[1] = chosen
+    if switchesToPlaybackDuringRebuild { coreAudio.switchHeadsetMode() }
+    await ducker.captureWillStart()
+    if switchesToPlaybackDuringRebuild {
+      coreAudio.switchHeadsetModeLater(after: .milliseconds(340))
+    }
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    try #require(coreAudio.volumes[1] == chosen)
+    coreAudio.switchHeadsetMode()
+    let loweredPlayback = try #require(coreAudio.volumes[1])
+
+    coreAudio.deviceUIDs[1] = nil
+    coreAudio.volumes[1] = nil
+    coreAudio.defaultOutputDeviceID = nil
+    ducker.handleOutputDeviceChanged()
+    ducker.restore()
+
+    coreAudio.deviceUIDs[3] = "headset"
+    coreAudio.volumes[3] = loweredPlayback
+    ducker.handleOutputDeviceChanged()
+    try #require(coreAudio.volumes[3] == Self.playback)
+    let listener = try #require(coreAudio.addedListeners.last { $0.objectID == 3 })
+    coreAudio.volumes[3] = chosen
+    withUnsafePointer(to: listener.address) { listener.block(1, $0) }
+    try #require(
+      await waitForCondition(timeout: .seconds(2)) {
+        coreAudio.removedListeners.contains { $0 === listener }
+      })
+    #expect(coreAudio.volumes[3] == chosen)
+  }
+
   @Test(arguments: [HeadsetDucking.lower, .mute])
   func reconnectRestoresPlaybackAndThenCallMode(headset: HeadsetDucking) async throws {
     let coreAudio = CoreAudioSpy()

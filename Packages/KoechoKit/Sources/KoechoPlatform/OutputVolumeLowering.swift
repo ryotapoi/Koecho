@@ -242,7 +242,7 @@ final class OutputVolumeLowering {
   private func sampleVolumesAndMute() {
     let current = coreAudio.outputVolumes(of: deviceID)
     settledVolumes.merge(current) { settled, _ in settled }
-    observedWrittenVolumes.merge(current) { _, latest in latest }
+    observedWrittenVolumes.merge(current) { firstReadback, _ in firstReadback }
     settledMuted = coreAudio.isMuted(deviceID)
   }
 
