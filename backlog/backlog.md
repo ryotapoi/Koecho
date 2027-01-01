@@ -91,7 +91,7 @@
 
   このテストだけ無音を 0.25〜0.5 秒にし、続けて 5 回合格したら完了とする。
 
-- [ ] テスト用の設定をまとめて書き込む形に替えたら、失敗するテストを足す
+- [x] テスト用の設定をまとめて書き込む形に替えたら、失敗するテストを足す
 
   `TemporaryDefaultsSuite` は値を 1 件ずつ書く。`setPersistentDomain` でまとめて書くと別の層にも値が残り、後の変更が隠れるためだが、コードからは分からない。[補助コード](../Packages/KoechoKit/Tests/KoechoTestSupport/TemporaryDefaultsSuite.swift)
 
