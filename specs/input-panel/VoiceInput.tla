@@ -13,7 +13,7 @@ Init == s =
   [round |-> 0, phase |-> "closed", voice |-> TRUE, prompt |-> FALSE, marked |-> FALSE,
    script |-> FALSE, opening |-> FALSE, error |-> "none", voiceError |-> FALSE, ops |-> 0,
    preview |-> "listening", restart |-> "idle", stop |-> "none", destination |-> "none",
-   held |-> {}, stopped |-> {}, shown |-> NoWord, shownPrompt |-> NoWord,
+   stopped |-> {}, shown |-> NoWord, shownPrompt |-> NoWord,
    kept |-> "none", keptWord |-> NoWord,
    engine |-> "idle", mic |-> FALSE, queue |-> <<>>, seen |-> FALSE, job |-> "none",
    leaked |-> FALSE, old |-> FALSE,
@@ -93,13 +93,15 @@ RequestRestart(t) ==
 ResetVoice(t) ==
   RetireJob(Forget(ClearVoiceError(
     [t EXCEPT !.preview = "listening", !.restart = "idle", !.stop = "none",
-              !.held = {}, !.stopped = {}])))
+              !.stopped = {}])))
 Regenerate(t) ==
   ReplaceEngine(Forget(ClearVoiceError(
     [t EXCEPT !.preview = "listening", !.restart = "idle", !.stop = "none"])))
 
-EndComposition(t) ==
-  [Put(t, IF Fault = "composition-drops-speech" THEN {} ELSE t.held, "body") EXCEPT !.held = {}, !.marked = FALSE]
+EndComposition(t) == [t EXCEPT !.marked = FALSE]
+
+CommitCompositionForSpeech(t) ==
+  IF Fault = "speech-skips-composition-commit" THEN t ELSE EndComposition(t)
 
 FinishSwitch(t) ==
   LET kept == IF Fault = "switch-drops-shown" THEN [t EXCEPT !.shown = NoWord] ELSE KeepShown(t, "local")
@@ -127,26 +129,28 @@ ClearPrompt(t) ==
 ResumeAfterScript(t) == StartEngine(Regenerate(ResetVoice(t)))
 
 -------------------------------------------------------------------------------
+ResultDestination(t) == IF t.destination = "none" THEN Target(t) ELSE t.destination
+
 OnPreview(t, w) ==
-  LET place == IF t.destination = "none" THEN Target(t) ELSE t.destination
+  LET place == ResultDestination(t)
       seen == [t EXCEPT !.preview = "listening", !.destination = place,
                  !.words[w].excused = FALSE]
-      hidden == [t EXCEPT !.preview = "listening", !.destination = place]
       blocked == {"captured", "passed"} \ (IF Fault = "show-captured-preview" THEN {"captured"} ELSE {})
   IN IF ~(Editing(t) \/ (t.phase = "stopping" /\ ~t.script)) \/ t.preview \in blocked
      THEN t
      ELSE CASE place = "prompt" -> [seen EXCEPT !.shownPrompt = w]
-            [] place = "body" /\ ~t.marked -> [seen EXCEPT !.shown = w]
-            [] OTHER -> hidden
+            [] place = "body" -> [CommitCompositionForSpeech(seen) EXCEPT !.shown = w]
+            [] OTHER -> [t EXCEPT !.preview = "listening", !.destination = place]
 
 Accepted(t) == [t EXCEPT !.preview = "listening"]
 
 OnFinal(t, w, text) ==
-  LET place == IF t.destination = "none" THEN Target(t) ELSE t.destination
+  LET place == ResultDestination(t)
       taken == [t EXCEPT !.destination = "none"]
       new == IF text THEN {w} ELSE {}
       forgotten == [taken EXCEPT !.kept = "none", !.keptWord = NoWord]
-      body == Accepted(forgotten)
+      body == IF place = "body" /\ text THEN CommitCompositionForSpeech(Accepted(forgotten))
+              ELSE Accepted(forgotten)
       retained == [Accepted(taken) EXCEPT
                      !.shown = IF t.script \/ Fault = "confirm-appends-final" THEN @ ELSE NoWord]
       withoutKept == [retained EXCEPT !.words =
@@ -161,7 +165,6 @@ OnFinal(t, w, text) ==
      ELSE CASE Fault = "manual-discards-speech" /\ t.phase = "manual-stopping" -> taken
             [] Editing(t) /\ place = "prompt" ->
                  Put([forgotten EXCEPT !.shownPrompt = NoWord], new, "prompt")
-            [] Editing(t) /\ place = "body" /\ t.marked -> [body EXCEPT !.held = @ \cup new]
             [] Editing(t) /\ place = "body" ->
                  Put(IF Fault = "final-keeps-shown" \/ (Fault = "empty-final-keeps-shown" /\ ~text)
                      THEN body ELSE [body EXCEPT !.shown = NoWord], new, "body")
@@ -466,7 +469,7 @@ TypeOK ==
   /\ s.destination \in {"none", "body", "prompt", "closed"}
   /\ s.kept \in {"none", "local", "retained"}
   /\ {s.shown, s.shownPrompt, s.keptWord} \subseteq Words \cup {NoWord}
-  /\ s.held \cup s.stopped \cup Queued(s) \subseteq Words
+  /\ s.stopped \cup Queued(s) \subseteq Words
   /\ s.engine \in {"idle", "preparing", "listening", "rebuilding", "deaf", "stopping",
                   "failed", "no-model", "retryable"}
   /\ s.job \in {"none", "live", "cancelled"}
@@ -488,7 +491,7 @@ VoiceStateVisible ==
 
 SpokenOnce == \A w \in Words : Copies(w) <= 1
 SpokenField == \A w \in Words : s.words[w].crossed \/
-  /\ (s.words[w].body > 0 \/ s.shown = w \/ w \in s.held => s.words[w].field = "body")
+  /\ (s.words[w].body > 0 \/ s.shown = w => s.words[w].field = "body")
   /\ (s.words[w].prompt > 0 \/ s.shownPrompt = w => s.words[w].field = "prompt")
 DeletedStaysOut == \A w \in Words : s.words[w].deleted => Copies(w) = 0
 RoundIsolated == \A w \in Words : Copies(w) > 0 => s.words[w].round = s.round
@@ -543,7 +546,20 @@ NextSpeechArrivesDuringManual ==
 ManualFailureKeepsPromptSpeech == FinishManual(FALSE) /\ s'.prompt /\ \E w \in Words : s'.words[w].prompt = 1
 CapturedSpeechStillArriving == s.preview = "captured" /\ s.kept = "local" /\ Final
 DeletedSpeechStillArriving == s.queue # <<>> /\ s.words[Head(s.queue)].deleted /\ DeliverFinal(FALSE, TRUE)
-SpeechHeldDuringComposition == s.held # {} /\ FinishComposition(TRUE)
+BodyPreviewDuringComposition ==
+  /\ s.marked /\ s.preview \notin {"captured", "passed"}
+  /\ \E skip \in BOOLEAN : DeliverPreview(skip) /\ ResultDestination(Arrived(skip)) = "body"
+BodyFinalDuringComposition ==
+  /\ s.marked /\ s.preview # "captured"
+  /\ \E skip \in BOOLEAN : DeliverFinal(skip, TRUE) /\ ResultDestination(Arrived(skip)) = "body"
+EmptyFinalDuringComposition ==
+  /\ s.marked /\ s.preview # "captured"
+  /\ \E skip \in BOOLEAN : DeliverFinal(skip, FALSE) /\ ResultDestination(Arrived(skip)) = "body"
+SpeechCommitsComposition == [][
+  /\ BodyPreviewDuringComposition => ~s'.marked /\ s'.shown # NoWord
+  /\ BodyFinalDuringComposition => ~s'.marked /\ (\E w \in Words : s'.words[w].body > s.words[w].body)
+  /\ s.marked /\ (Preview \/ Final \/ EmptyFinalDuringComposition)
+     /\ ~(BodyPreviewDuringComposition \/ BodyFinalDuringComposition) => s'.marked]_s
 SpeechShownAfterRestart == s.preview = "restarted" /\ Preview
 CancelledRestartOverlapsRequest == s.job = "cancelled" /\ s.restart = "requested"
 RetrySucceeds == Editing(s) /\ s.voiceError /\ FinishRestart
@@ -564,5 +580,5 @@ MicEventuallyReleased == ~(Editing(s) /\ s.voice) ~> (~s.mic \/ (Editing(s) /\ s
 
 SpeechKept == \A w \in Said(s) :
   \/ s.words[w].excused \/ s.words[w].deleted \/ Copies(w) > 0
-  \/ w \in Queued(s) \cup s.held \cup s.stopped
+  \/ w \in Queued(s) \cup s.stopped
 ===============================================================================

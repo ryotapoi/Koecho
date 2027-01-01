@@ -307,7 +307,6 @@ final class InputPanelController {
       scriptService.clearPromptText()
       voiceCoordinator.didClosePrompt()
     case .closed:
-      voiceCoordinator.finishDeferredSpeechBeforeClosing()
       appState.retainLastContent(textView?.string ?? appState.inputText)
       scriptService.cancelExecution()
       voiceCoordinator.cancelEngine()
@@ -555,7 +554,6 @@ final class InputPanelController {
     view.onCompositionEnded = { [weak self, weak view] in
       guard let self, self.textView === view else { return }
       self.appState.hasMarkedInputText = false
-      self.voiceCoordinator.insertSpeechAfterComposition()
     }
     view.onUnchangedCompositionCommitted = { [weak self, weak view] in
       guard let self, let view, self.textView === view else { return }

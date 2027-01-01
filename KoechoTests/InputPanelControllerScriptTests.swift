@@ -447,7 +447,6 @@ extension InputPanelControllerTests {
       "かな", selectedRange: NSRange(location: 0, length: 2),
       replacementRange: NSRange(location: 1, length: 0))
     try #require(view.hasMarkedText())
-    if withSpeech { engine.delegate?.voiceInput(didFinalize: "音声") }
     let original = "前かな｜後"
     let committed = withSpeech ? "前かな音声｜後" : original
     let onDisplayTextChanged = view.onDisplayTextChanged
@@ -457,6 +456,12 @@ extension InputPanelControllerTests {
       onDisplayTextChanged?()
     }
     defer { view.onDisplayTextChanged = onDisplayTextChanged }
+
+    if withSpeech {
+      engine.emitFinal("音声")
+      #expect(view.string == committed)
+      #expect(ctx.appState.inputText == committed)
+    }
 
     let panel = ctx.controller.panel
     let event = try #require(NSEvent.keyEvent(

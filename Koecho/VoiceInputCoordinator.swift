@@ -25,7 +25,6 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private var stopTask: Task<Void, Never>?
   private var pendingSpeechDestination: SpeechDestination?
   private var stoppedPromptSpeech: String?
-  private var speechDeferredByComposition: [String] = []
   private var sessionID: UUID {
     (engine as? any TranscriberRestartable)?.recognitionSessionID ?? engineSessionID
   }
@@ -227,23 +226,14 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     restartTranscriberTask = nil
     discardPendingSpeech()
     stoppedPromptSpeech = nil
-    speechDeferredByComposition.removeAll()
     currentVoiceTarget = .textEditor
   }
 
-  func finishDeferredSpeechBeforeClosing() {
-    if !speechDeferredByComposition.isEmpty { textView?.commitMarkedTextIfNeeded() }
-  }
-
-  func insertSpeechAfterComposition() {
-    guard let textView, !speechDeferredByComposition.isEmpty else { return }
-    let results = speechDeferredByComposition
-    speechDeferredByComposition.removeAll()
-    voiceInsertionPoint = NSMaxRange(textView.selectedRange())
-    for text in results {
-      insertFinalizedText(text, at: voiceInsertionPoint)
-    }
-    if appState.isInputPanelVisible { appState.setInputText(textView.finalizedString) }
+  private func commitCompositionForBodySpeech(in textView: any TextViewOperating) {
+    textView.commitMarkedTextIfNeeded()
+    let body = textView.finalizedString
+    moveVoiceInsertionPoint(to: NSMaxRange(textView.selectedRange()), in: body)
+    appState.setInputText(body)
   }
 
   func handleCursorMoved(_ position: Int, didMove: Bool = true) {
@@ -318,9 +308,9 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
         appState.promptText += text
       case .textEditor:
         let shouldInsert = !text.isEmpty && !deletedSwitchPreview
-        if textView?.hasMarkedText() == true {
-          if shouldInsert { speechDeferredByComposition.append(text) }
-          return
+        if let textView, textView.hasMarkedText() {
+          guard shouldInsert else { return }
+          commitCompositionForBodySpeech(in: textView)
         }
         let speechPosition = textView?.volatileRange?.location ?? voiceInsertionPoint
         textView?.clearVolatileText()
@@ -388,8 +378,11 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     case .field(.prompt):
       appState.volatilePromptText = text
     case .field(.textEditor):
+      if let textView, textView.hasMarkedText() {
+        guard !text.isEmpty else { return }
+        commitCompositionForBodySpeech(in: textView)
+      }
       if !text.isEmpty { textView?.clearReplacementPreviews() }
-      guard textView?.hasMarkedText() != true else { return }
       textView?.setVolatileText(text, at: voiceInsertionPoint)
       if text.isEmpty { onReplacementInput?() }
       if textView?.volatileRange != nil {

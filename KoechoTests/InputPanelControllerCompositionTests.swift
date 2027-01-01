@@ -8,8 +8,7 @@ import Testing
 @testable import Koecho
 
 enum CompositionInputEntry: CaseIterable, Sendable {
-  case finalSpeech, volatileSpeech, replacement, scriptOutput, editorLock, pasteFailure,
-    manualConfirm
+  case replacement, scriptOutput, editorLock, pasteFailure, manualConfirm
 }
 
 extension InputPanelControllerTests {
@@ -50,6 +49,71 @@ extension InputPanelControllerTests {
     #expect(host.rootView.toolbar(availableWidth: 350).isAwaitingFirstSound == !composing)
   }
 
+  @Test(arguments: [true, false])
+  func bodySpeechCommitsCompositionAtTheCurrentCaret(previewFirst: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    await Task.yield()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.insertText("前🙂｜後", replacementRange: NSRange(location: 0, length: 0))
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: 3, length: 0))
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    let session = engine.recognitionSessionID
+    try #require(view.hasMarkedText())
+    try #require(ctx.appState.inputText == "前🙂｜後")
+
+    if previewFirst {
+      engine.delegate?.voiceInput(didUpdateVolatile: "途中")
+      #expect(!view.hasMarkedText())
+      #expect(!ctx.appState.hasMarkedInputText)
+      #expect(view.string == "前🙂かな途中｜後")
+      #expect(ctx.appState.inputText == "前🙂かな｜後")
+      await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+      #expect(engine.recognitionSessionID == session)
+
+      engine.delegate?.voiceInput(didUpdateVolatile: "次の途中")
+      #expect(view.string == "前🙂かな次の途中｜後")
+    }
+    engine.delegate?.voiceInput(didFinalize: "音声")
+    #expect(!view.hasMarkedText())
+    #expect(!ctx.appState.hasMarkedInputText)
+    #expect(view.string == "前🙂かな音声｜後")
+    #expect(ctx.appState.inputText == "前🙂かな音声｜後")
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
+    #expect(engine.recognitionSessionID == session)
+  }
+
+  @Test func emptyBodyResultsAndPromptSpeechLeaveBodyCompositionActive() throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.controller.showPanel()
+    let view = try #require(findVoiceInputTextView(in: ctx.controller))
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    let markedRange = view.markedRange()
+    try #require(view.hasMarkedText())
+
+    engine.emitVolatile("")
+    #expect(view.markedRange() == markedRange)
+    engine.emitFinal("")
+    #expect(view.markedRange() == markedRange)
+
+    ctx.controller.voiceCoordinator.currentVoiceTarget = .prompt
+    engine.emitVolatile("途中")
+    #expect(ctx.appState.volatilePromptText == "途中")
+    #expect(view.markedRange() == markedRange)
+    engine.emitFinal("音声")
+    #expect(ctx.appState.promptText == "音声")
+    #expect(view.markedRange() == markedRange)
+    #expect(view.string == "かな")
+    #expect(ctx.appState.inputText.isEmpty)
+  }
+
   @Test(arguments: CompositionInputEntry.allCases)
   func compositionSurvivesInputEntry(_ entry: CompositionInputEntry) async throws {
     let engine = MockVoiceInputEngine()
@@ -78,31 +142,6 @@ extension InputPanelControllerTests {
     try #require(ctx.appState.inputText == "draft｜後")
 
     switch entry {
-    case .finalSpeech, .volatileSpeech:
-      let markedRange = view.markedRange()
-      if entry == .finalSpeech {
-        engine.delegate?.voiceInput(didFinalize: "音声")
-      } else {
-        engine.delegate?.voiceInput(didUpdateVolatile: "途中")
-      }
-      #expect(view.markedRange() == markedRange)
-      #expect(view.string == "draftかな｜後")
-      #expect(ctx.appState.inputText == "draft｜後")
-
-      view.insertText("仮名", replacementRange: NSRange(location: NSNotFound, length: 0))
-      if entry == .finalSpeech {
-        #expect(view.string == "draft仮名音声｜後")
-        #expect(ctx.appState.inputText == "draft仮名音声｜後")
-      } else {
-        #expect(view.string == "draft仮名｜後")
-        #expect(ctx.appState.inputText == "draft仮名｜後")
-        engine.delegate?.voiceInput(didUpdateVolatile: "新しい途中")
-        #expect(view.string == "draft仮名新しい途中｜後")
-        #expect(ctx.appState.inputText == "draft仮名｜後")
-        engine.delegate?.voiceInput(didFinalize: "音声")
-        #expect(view.string == "draft仮名音声｜後")
-        #expect(ctx.appState.inputText == "draft仮名音声｜後")
-      }
     case .replacement:
       ctx.appState.settings.replacement.isAutoReplacementEnabled = true
       ctx.appState.settings.replacement.replacementRules = [

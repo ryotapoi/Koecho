@@ -24,8 +24,7 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "hello")
   }
 
-  @Test(arguments: [false, true])
-  func restartedSpeechWaitsForJapaneseComposition(withPreview: Bool) async throws {
+  @Test func onlyFreshSpeechCommitsCompositionAfterCapturingAPreview() async throws {
     let engine = MockRestartableVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
     ctx.controller.showPanel()
@@ -39,61 +38,27 @@ extension InputPanelControllerTests {
       replacementRange: NSRange(location: 2, length: 0))
     try #require(view.hasMarkedText())
     try #require(view.string == "前声かな｜後")
-    let mark = view.markedRange()
-    let selection = view.selectedRange()
-    await coordinator.restartTranscriberTask?.value
-    try #require(engine.restartTranscriberCallCount == 1)
+    let previousSession = engine.recognitionSessionID
+    engine.delegate?.voiceInput(didUpdateVolatile: "古い途中")
+    engine.delegate?.voiceInput(didFinalize: "古い結果")
+    #expect(view.hasMarkedText())
+    #expect(view.string == "前声かな｜後")
 
-    let previousInput = ctx.appState.inputText
-    if withPreview {
-      engine.delegate?.voiceInput(didUpdateVolatile: "途中")
-      #expect(view.string == "前声かな｜後")
-      #expect(view.markedRange() == mark)
-    }
+    await coordinator.restartTranscriberTask?.value
+    try #require(engine.recognitionSessionID != previousSession)
+    engine.delegate?.voiceInput(didUpdateVolatile: "途中")
+    #expect(!view.hasMarkedText())
+    #expect(view.string == "前声かな途中｜後")
+    #expect(ctx.appState.inputText == "前声かな｜後")
+
     engine.delegate?.voiceInput(didFinalize: "音声")
     engine.delegate?.voiceInput(didFinalize: "結果")
-
-    #expect(view.hasMarkedText())
-    #expect(view.markedRange() == mark)
-    #expect(view.selectedRange() == selection)
-    #expect(view.string == "前声かな｜後")
-    #expect(!previousInput.contains("かな"))
-    #expect(ctx.appState.inputText == previousInput)
-
-    view.setMarkedText(
-      "仮名", selectedRange: NSRange(location: 2, length: 0),
-      replacementRange: NSRange(location: NSNotFound, length: 0))
-    #expect(view.string == "前声仮名｜後")
-    view.insertText("仮名文字", replacementRange: NSRange(location: NSNotFound, length: 0))
-
-    #expect(!view.hasMarkedText())
-    #expect(view.string == "前声仮名文字音声結果｜後")
-    #expect(ctx.appState.inputText == "前声仮名文字音声結果｜後")
-  }
-
-  @Test func cancellingJapaneseCompositionKeepsDeferredSpeech() throws {
-    let engine = MockVoiceInputEngine()
-    let ctx = makeController(makeEngine: { engine })
-    ctx.controller.showPanel()
-    let view = try #require(findVoiceInputTextView(in: ctx.controller))
-    view.insertText("前｜後", replacementRange: NSRange(location: 0, length: 0))
-    view.setMarkedText(
-      "かな", selectedRange: NSRange(location: 2, length: 0),
-      replacementRange: NSRange(location: 1, length: 0))
-    try #require(view.hasMarkedText())
-    engine.delegate?.voiceInput(didFinalize: "音声")
-
-    view.setMarkedText(
-      "", selectedRange: NSRange(location: 0, length: 0),
-      replacementRange: NSRange(location: NSNotFound, length: 0))
-
-    #expect(!view.hasMarkedText())
-    #expect(view.string == "前音声｜後")
-    #expect(ctx.appState.inputText == "前音声｜後")
+    #expect(view.string == "前声かな音声結果｜後")
+    #expect(ctx.appState.inputText == "前声かな音声結果｜後")
   }
 
   @Test(arguments: [false, true])
-  func collectingBodyAfterVoiceStopsRetainsDeferredSpeech(confirm: Bool) async throws {
+  func collectingBodyAfterVoiceStopsKeepsCompositionAndSpeech(confirm: Bool) async throws {
     let engine = MockVoiceInputEngine()
     let ctx = makeController(makeEngine: { engine })
     ctx.controller.showPanel()
@@ -109,9 +74,9 @@ extension InputPanelControllerTests {
     }
 
     await ctx.controller.toggleVoiceInput()
-    #expect(view.hasMarkedText())
-    #expect(view.string == "前かな｜後")
-    #expect(ctx.appState.inputText == "前｜後")
+    #expect(!view.hasMarkedText())
+    #expect(view.string == "前かな音声結果｜後")
+    #expect(ctx.appState.inputText == "前かな音声結果｜後")
 
     if confirm {
       let confirmation = try #require(ctx.controller.confirm())

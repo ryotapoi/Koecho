@@ -487,14 +487,12 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "bye")
   }
 
-  @Test(arguments: [true, false], [true, false])
-  func committingCompositionAppliesReplacementOnce(inserting: Bool, withSpeech: Bool) throws {
-    let engine = MockVoiceInputEngine()
-    let ctx = makeController(makeEngine: { engine })
+  @Test(arguments: [true, false])
+  func committingCompositionAppliesReplacementOnce(inserting: Bool) throws {
+    let ctx = makeController()
     ctx.appState.settings.replacement.isAutoReplacementEnabled = true
     ctx.appState.settings.replacement.replacementRules = [
-      ReplacementRule(pattern: "hello", replacement: "hello!"),
-      ReplacementRule(pattern: "音声", replacement: "音声?")
+      ReplacementRule(pattern: "hello", replacement: "hello!")
     ]
     let view = try makeReplacementEditor(in: ctx)
     let marked = inserting ? "hell" : "hello"
@@ -502,9 +500,6 @@ extension InputPanelControllerTests {
       marked, selectedRange: NSRange(location: marked.utf16.count, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
     try #require(view.hasMarkedText())
-    if withSpeech {
-      engine.delegate?.voiceInput(didFinalize: "音声")
-    }
     #expect(view.string == marked)
     #expect(ctx.appState.inputText.isEmpty)
 
@@ -514,10 +509,33 @@ extension InputPanelControllerTests {
       view.unmarkText()
     }
 
-    let expected = withSpeech ? "hello!音声?" : "hello!"
     #expect(!view.hasMarkedText())
-    #expect(view.string == expected)
-    #expect(ctx.appState.inputText == expected)
+    #expect(view.string == "hello!")
+    #expect(ctx.appState.inputText == "hello!")
+  }
+
+  @Test func speechAfterCompositionAppliesAutomaticReplacementOnce() throws {
+    let engine = MockVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.replacement.isAutoReplacementEnabled = true
+    ctx.appState.settings.replacement.replacementRules = [
+      ReplacementRule(pattern: "かな", replacement: "仮名"),
+      ReplacementRule(pattern: "音声", replacement: "音声?")
+    ]
+    let view = try makeReplacementEditor(in: ctx)
+    view.setMarkedText(
+      "かな", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    try #require(view.hasMarkedText())
+
+    engine.emitVolatile("途中")
+    #expect(!view.hasMarkedText())
+    #expect(view.string == "かな途中")
+    #expect(ctx.appState.inputText == "かな")
+
+    engine.emitFinal("音声")
+    #expect(view.string == "仮名音声?")
+    #expect(ctx.appState.inputText == "仮名音声?")
   }
 
   @Test func speechFinalAppliesAutomaticReplacementOnce() throws {
