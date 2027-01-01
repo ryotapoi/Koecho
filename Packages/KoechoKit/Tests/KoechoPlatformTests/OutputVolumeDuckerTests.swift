@@ -2195,6 +2195,42 @@ struct OutputVolumeDuckerTests {
     await waitForVolume(ducker)
   }
 
+  @Test(arguments: [Float?.none, 0.08, 0.9])
+  func rejectedCallVolumeRestorationKeepsALaterUserChange(userVolume: Float?) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    let ducker = makeDucker(makeSettings(), coreAudio, microphoneUID: "built-in")
+    await closeAfterACallEnded(ducker, coreAudio)
+    let listener = try #require(coreAudio.addedListeners.last)
+    func notifyCallLayout() {
+      withUnsafePointer(to: listener.address) { listener.block(1, $0) }
+    }
+
+    coreAudio.switchHeadsetMode()
+    coreAudio.dropsCallRestorationWrites = true
+    let writesBeforeRestoration = coreAudio.writes.count
+    notifyCallLayout()
+    try #require(await waitForCondition(timeout: .seconds(1)) {
+      coreAudio.writes.count >= writesBeforeRestoration + 4
+    })
+    #expect(coreAudio.volumes[1] == [Self.main: 0.07])
+
+    coreAudio.dropsCallRestorationWrites = false
+    if let userVolume { coreAudio.volumes[1] = [Self.main: userVolume] }
+    coreAudio.switchHeadsetMode()
+    notifyCallLayout()
+    try await Task.sleep(for: .milliseconds(20))
+    coreAudio.switchHeadsetMode()
+    notifyCallLayout()
+
+    try #require(await waitForCondition(timeout: .seconds(1)) {
+      coreAudio.removedListeners.contains { $0 === listener }
+    })
+    #expect(coreAudio.volumes[1] == [Self.main: userVolume ?? 0.5])
+    let expectedWrites = userVolume == nil ? 5 : 4
+    #expect(coreAudio.writes.count == writesBeforeRestoration + expectedWrites)
+  }
+
   @Test func callVolumeRestorationRetriesWhenTheCallSwitchDropsTheFirstWrite() async throws {
     let coreAudio = CoreAudioSpy()
     coreAudio.connectHeadset(microphoneUID: "headset-microphone")

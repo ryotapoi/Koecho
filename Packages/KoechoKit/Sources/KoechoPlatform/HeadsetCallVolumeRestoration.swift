@@ -4,9 +4,25 @@ import KoechoCore
 @MainActor
 final class HeadsetCallVolumeRestoration {
   private struct PendingVolume {
+    enum LastAttempt {
+      case rejected(volumeBeforeWrite: Float)
+      case restored(readback: Float)
+    }
+
     let target: Float
     let disconnectedChange: DisconnectedOutputChanges.Volume?
-    var restoredReadback: Float?
+    var lastAttempt: LastAttempt?
+
+    func stillOwns(_ current: Float) -> Bool {
+      switch lastAttempt {
+      case nil:
+        true
+      case .rejected(let previous):
+        abs(current - previous) < 0.001
+      case .restored(let previous):
+        abs(current - previous) < 0.001 || disconnectedChange?.stillMatches(current) == true
+      }
+    }
   }
 
   private struct PendingRestoration {
@@ -104,18 +120,19 @@ final class HeadsetCallVolumeRestoration {
   func applyWithMainOutputVolume() {
     guard !pending.isEmpty, coreAudio.supportsMainOutputVolume(deviceID) else { return }
     for (element, var volume) in pending.volumes {
-      if let restored = volume.restoredReadback,
-        let current = coreAudio.readOutputVolume(deviceID, element),
-        abs(current - restored) >= 0.001, volume.disconnectedChange?.stillMatches(current) != true
-      {
+      guard let current = coreAudio.readOutputVolume(deviceID, element) else { continue }
+      guard volume.stillOwns(current) else {
         pending.volumes[element] = nil
-      } else if coreAudio.restoreOutputVolume(volume.target, deviceID: deviceID, element: element) {
-        if callLayoutSettled {
-          pending.volumes[element] = nil
-        } else {
-          volume.restoredReadback = coreAudio.readOutputVolume(deviceID, element)
-          pending.volumes[element] = volume
-        }
+        continue
+      }
+      let restored = coreAudio.restoreOutputVolume(volume.target, deviceID: deviceID, element: element)
+      if restored && callLayoutSettled {
+        pending.volumes[element] = nil
+      } else {
+        volume.lastAttempt = restored
+          ? coreAudio.readOutputVolume(deviceID, element).map { .restored(readback: $0) }
+          : .rejected(volumeBeforeWrite: current)
+        pending.volumes[element] = volume
       }
     }
     if pending.shouldUnmute, let muted = coreAudio.readOutputMute(deviceID) {
