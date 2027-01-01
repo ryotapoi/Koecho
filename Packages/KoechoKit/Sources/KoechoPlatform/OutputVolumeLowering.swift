@@ -174,11 +174,15 @@ final class OutputVolumeLowering {
     isMuted = false
     if isInCallMode { leavesCallMuted = false } else { leavesPlaybackMuted = false }
     if isInStartingMode {
-      write(
-        startingModeRestoreVolumes.filter { element, _ in
-          loweredElements.contains(element) && currentVolumes[element] == 0
-            && settledVolumes[element] == 0
-        })
+      let volumesToRestore = startingModeRestoreVolumes.filter { element, _ in
+        loweredElements.contains(element) && currentVolumes[element] == 0
+          && settledVolumes[element] == 0
+      }
+      write(volumesToRestore)
+      let restoredVolumes = coreAudio.outputVolumes(of: deviceID)
+      for element in volumesToRestore.keys {
+        settledVolumes[element] = restoredVolumes[element]
+      }
     }
     stopObservingMute()
   }
