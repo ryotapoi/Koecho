@@ -31,11 +31,11 @@ public final class OfflineSpeechInput {
 
   public func returnHeadsetToPlayback() {}
 
-  public func play() async throws {
+  public func play(trailingSilenceSeconds: Double = 1) async throws {
     let file = file
     let format = file.processingFormat
     let frames = Self.framesPerBuffer
-    let totalFrames = file.length + AVAudioFramePosition(format.sampleRate)
+    let totalFrames = file.length + AVAudioFramePosition(format.sampleRate * trailingSilenceSeconds)
     let interval = Duration.seconds(Double(frames) / format.sampleRate / Self.playbackSpeed)
     for _ in stride(from: 0, to: totalFrames, by: Int(frames)) {
       try Task.checkCancellation()

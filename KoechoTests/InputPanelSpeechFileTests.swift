@@ -22,7 +22,7 @@ struct InputPanelSpeechFileTests {
     defer { engine.cancel() }
 
     let view = try await openEditor(ctx, input: input, engine: engine, body: "before||after")
-    try await input.play()
+    try await input.play(trailingSilenceSeconds: 0.25)
     let previewArrived = try await waitForCondition {
       fixture.occursOnceInOrder(in: view.string) || engine.state != .listening
     }

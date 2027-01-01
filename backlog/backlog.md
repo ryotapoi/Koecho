@@ -85,7 +85,7 @@
 
   `Next` の構成の検査を消すと、この見本が失敗したら完了とする。
 
-- [ ] 音声ファイルのテストで、最後の語が確定する前に確定操作へ進む余裕を広げる
+- [x] 音声ファイルのテストで、最後の語が確定する前に確定操作へ進む余裕を広げる
 
   `confirmPastesUnfinalizedSpeechInPlaceAndRestoresClipboard` は、音声の後に無音を 1 秒流し、最後の語がまだ確定していないことを前提にする。認識器の確定が早まると、アプリが正しくても落ちる。計測では、無音 0 秒だと最後の語が出ず、0.25 秒と 0.5 秒では未確定のまま全語が出た。4 秒では確定した。[テスト](../KoechoTests/InputPanelSpeechFileTests.swift)、[音声の流し方](../Packages/KoechoKit/Tests/KoechoTestSupport/OfflineSpeechInput.swift)
 
