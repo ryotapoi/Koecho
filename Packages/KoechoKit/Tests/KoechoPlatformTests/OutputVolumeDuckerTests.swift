@@ -2261,6 +2261,31 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.writes.count == writesBeforeRestoration + expectedWrites)
   }
 
+  @Test func callVolumeRestorationSurvivesASavedVolumeArrivingAfterADroppedWrite() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    let ducker = makeDucker(makeSettings(), coreAudio, microphoneUID: "built-in")
+    await closeAfterACallEnded(ducker, coreAudio)
+    let listener = try #require(coreAudio.addedListeners.last)
+
+    coreAudio.switchHeadsetMode()
+    let savedVolumes = coreAudio.volumes[1]
+    coreAudio.volumes[1] = [Self.main: 0.2]
+    coreAudio.dropsCallRestorationWrites = true
+    coreAudio.onSleep = { _ in
+      coreAudio.onSleep = nil
+      coreAudio.dropsCallRestorationWrites = false
+      coreAudio.volumes[1] = savedVolumes
+    }
+    withUnsafePointer(to: listener.address) { listener.block(1, $0) }
+
+    try #require(await waitForCondition(timeout: .seconds(1)) {
+      coreAudio.removedListeners.contains { $0 === listener }
+    })
+    #expect(savedVolumes == [Self.main: 0.07])
+    #expect(coreAudio.volumes[1] == [Self.main: 0.5])
+  }
+
   @Test func callVolumeRestorationRetriesWhenTheCallSwitchDropsTheFirstWrite() async throws {
     let coreAudio = CoreAudioSpy()
     coreAudio.connectHeadset(microphoneUID: "headset-microphone")

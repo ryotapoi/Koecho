@@ -129,9 +129,12 @@ final class HeadsetCallVolumeRestoration {
       if restored && callLayoutSettled {
         pending.volumes[element] = nil
       } else {
-        volume.lastAttempt = restored
-          ? coreAudio.readOutputVolume(deviceID, element).map { .restored(readback: $0) }
-          : .rejected(volumeBeforeWrite: current)
+        if restored {
+          volume.lastAttempt = coreAudio.readOutputVolume(deviceID, element)
+            .map { .restored(readback: $0) }
+        } else {
+          volume.lastAttempt = callLayoutSettled ? .rejected(volumeBeforeWrite: current) : nil
+        }
         pending.volumes[element] = volume
       }
     }
