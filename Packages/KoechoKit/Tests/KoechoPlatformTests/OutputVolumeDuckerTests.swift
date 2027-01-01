@@ -728,6 +728,57 @@ struct OutputVolumeDuckerTests {
     })
   }
 
+  enum ReconnectedVolumeUnavailable: CaseIterable {
+    case unreadable
+    case unwritable
+    case differentMode
+  }
+
+  @Test(arguments: ReconnectedVolumeUnavailable.allCases)
+  func reconnectPollingBacksOffAndRestoresWithoutNotification(
+    unavailable: ReconnectedVolumeUnavailable
+  ) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.deviceUIDs[1] = "output"
+    coreAudio.volumes[1] = [Self.main: 0.75]
+    let ducker = makeDucker(makeSettings(level: 0.3), coreAudio)
+    ducker.openPanel()
+    await waitForVolume(ducker)
+    let lowered = try #require(coreAudio.volumes[1])
+    coreAudio.volumes[1] = nil
+    coreAudio.deviceUIDs[1] = nil
+    coreAudio.defaultOutputDeviceID = nil
+    ducker.handleOutputDeviceChanged()
+    ducker.restore()
+
+    coreAudio.deviceUIDs[3] = "output"
+    switch unavailable {
+    case .unreadable:
+      break
+    case .unwritable:
+      coreAudio.volumes[3] = lowered
+      coreAudio.writeFailures[3] = [Self.main]
+    case .differentMode:
+      coreAudio.volumes[3] = Self.playback
+    }
+    var retryIntervals: [Duration] = []
+    coreAudio.onSleep = { interval in
+      retryIntervals.append(interval)
+      if retryIntervals.count == 9 {
+        coreAudio.volumes[3] = lowered
+        coreAudio.writeFailures[3] = nil
+      }
+    }
+    ducker.handleOutputDeviceChanged()
+    try #require(await waitForCondition(timeout: .seconds(2)) {
+      coreAudio.volumes[3] == [Self.main: 0.75]
+    })
+    #expect(Array(retryIntervals.prefix(2)) == [.milliseconds(100), .milliseconds(100)])
+    #expect(retryIntervals.dropFirst(2).allSatisfy { $0 > .milliseconds(100) })
+    #expect(retryIntervals.suffix(3).allSatisfy { $0 == .seconds(2) })
+    #expect(retryIntervals.count == 9)
+  }
+
   @Test(arguments: [false, true])
   func reconnectClearsMuteLeftByKoecho(inCallMode: Bool) async throws {
     let coreAudio = CoreAudioSpy()

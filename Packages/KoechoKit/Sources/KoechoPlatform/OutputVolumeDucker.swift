@@ -46,6 +46,8 @@ public final class OutputVolumeDucker: VolumeDucking {
   }
 
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "OutputVolumeDucker")
+  private static let initialReconnectDelay = Duration.milliseconds(100)
+  private static let maximumReconnectDelay = Duration.seconds(2)
   private let settings: VolumeDuckingSettings
   private let voiceInput: VoiceInputSettings
   @ObservationIgnored private let coreAudio: OutputVolumeDuckerCoreAudio
@@ -65,6 +67,7 @@ public final class OutputVolumeDucker: VolumeDucking {
     [AudioDeviceID: OutputVolumeDuckerListenerRegistration] = [:]
   @ObservationIgnored private var reconnectRetry: Task<Void, Never>?
   @ObservationIgnored private var reconnectRetryOwner = AsyncOperationOwner()
+  @ObservationIgnored private var reconnectDelay: Duration?
   @ObservationIgnored private var defaultOutputDeviceListener:
     OutputVolumeDuckerListenerRegistration?
 
@@ -201,41 +204,55 @@ public final class OutputVolumeDucker: VolumeDucking {
 
   private func restoreReconnectedDevices() {
     var pendingDeviceIDs: Set<AudioDeviceID> = []
-    var needsRetry = false
     for uid in Array(disconnectedChanges.keys) {
       guard let deviceID = coreAudio.deviceIDForUID(uid) else { continue }
       _ = recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: false)
-      guard let pending = disconnectedChanges[uid] else { continue }
+      guard disconnectedChanges[uid] != nil else { continue }
       pendingDeviceIDs.insert(deviceID)
       observeReconnectMode(deviceID)
-      let volumes = coreAudio.outputVolumes(of: deviceID)
-      needsRetry = needsRetry || volumes.isEmpty || pending[mode(of: volumes)] != nil
     }
     for (deviceID, listener) in reconnectModeListeners where !pendingDeviceIDs.contains(deviceID) {
       coreAudio.removePropertyListener(listener)
       reconnectModeListeners[deviceID] = nil
     }
-    guard needsRetry, reconnectRetry == nil else { return }
+    if pendingDeviceIDs.isEmpty {
+      reconnectRetry?.cancel()
+      reconnectRetry = nil
+      reconnectRetryOwner.invalidate()
+      reconnectDelay = nil
+      return
+    }
+    guard reconnectRetry == nil else { return }
     let sleep = coreAudio.sleep
+    let delay = reconnectDelay ?? Self.initialReconnectDelay
     let token = reconnectRetryOwner.begin()
     reconnectRetry = Task { [weak self] in
-      do { try await sleep(.milliseconds(100)) } catch { return }
+      do { try await sleep(delay) } catch { return }
       guard let self else { return }
       reconnectRetryOwner.applyIfCurrent(token) {
         reconnectRetry = nil
-        retryReconnectedDevices()
+        reconnectDelay = reconnectDelay == nil
+          ? Self.initialReconnectDelay : min(delay * 2, Self.maximumReconnectDelay)
+        retryReconnectedDevices(matchingCurrentModeOnly: true)
       }
     }
   }
 
-  private func retryReconnectedDevices() {
-    if isDucked, let current = coreAudio.defaultOutputDeviceID(), lowerings[current] == nil,
-      let uid = coreAudio.deviceUID(current), disconnectedChanges[uid] != nil
-    {
+  private func retryReconnectedDevices(matchingCurrentModeOnly: Bool) {
+    if shouldResumeDuckingAfterReconnect(matchingCurrentModeOnly: matchingCurrentModeOnly) {
       keepVolumeForMicrophoneUseIfNeeded()
       lowerDefaultOutput()
     }
     restoreReconnectedDevices()
+  }
+
+  private func shouldResumeDuckingAfterReconnect(matchingCurrentModeOnly: Bool) -> Bool {
+    guard isDucked, let deviceID = coreAudio.defaultOutputDeviceID(), lowerings[deviceID] == nil,
+      let uid = coreAudio.deviceUID(deviceID), let pending = disconnectedChanges[uid]
+    else { return false }
+    guard matchingCurrentModeOnly else { return true }
+    let volumes = coreAudio.outputVolumes(of: deviceID)
+    return volumes.isEmpty || pending[mode(of: volumes)] != nil
   }
 
   private func recoverChanges(
@@ -300,7 +317,7 @@ public final class OutputVolumeDucker: VolumeDucking {
       Task { @MainActor [weak self] in
         guard let self else { return }
         rememberDisconnectedDevices()
-        retryReconnectedDevices()
+        retryReconnectedDevices(matchingCurrentModeOnly: false)
       }
     }
     deviceListListener = listener
