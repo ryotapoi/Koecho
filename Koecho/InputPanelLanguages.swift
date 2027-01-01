@@ -31,14 +31,16 @@ final class InputPanelLanguages {
   func correctUnavailableSelection(
     _ selection: String, using correctLanguage: @MainActor (String) async -> Void
   ) async {
-    if manager.findNormalizedMatch(for: selection, in: locales) == nil,
-      let corrected = manager.correctSelection(currentSelection: selection, items: locales)
-    {
+    guard manager.findNormalizedMatch(for: selection, in: locales) == nil else { return }
+    if let corrected = manager.correctSelection(currentSelection: selection, items: locales) {
       await correctLanguage(corrected)
+    } else if selection == SpeechLocale.haasJapanese {
+      await correctLanguage(manager.correctSelection(currentSelection: selection, items: manager.allLocales) ?? "ja-JP")
     }
   }
 
   static func displayCode(for identifier: String) -> String {
+    if identifier == SpeechLocale.haasJapanese { return "Haas" }
     let code = identifier.replacingOccurrences(of: "_", with: "-")
     return code == "yue-CN" ? "yueCN" : code
   }

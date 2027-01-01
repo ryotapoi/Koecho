@@ -42,6 +42,31 @@ struct SpeechAnalyzerLocaleManagerTests {
     #expect(!manager.isDownloading)
   }
 
+  @Test func installedHaasIsSelectableAndDeletingItFallsBackToAppleJapanese() async throws {
+    let directory = URL.temporaryDirectory.appending(path: "HaasSelectionTests-\(UUID())")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try Data().write(to: directory.appending(path: "ready"))
+    let installation = HaasModelInstallation(
+      directory: directory,
+      download: HaasModelDownload(
+        source: URL(string: "https://haas-test.invalid/")!, files: [], compilationSpace: 0))
+    let models = LocaleModels()
+    let manager = models.manager(haas: installation)
+    let japanese = SpeechLocale.haasJapanese
+
+    #expect(await manager.loadLocales(currentSelection: japanese) == nil)
+    #expect(Set(manager.allLocales.map(\.identifier)) == ["fr_FR", "ja_JP"])
+    #expect(Set(manager.reservedLocales.map(\.identifier)) == ["ja_JP", japanese])
+    #expect(manager.nextSelection(currentSelection: "ja-JP", items: manager.reservedLocales) == japanese)
+    #expect(models.installationRequests.isEmpty)
+
+    try await installation.remove()
+
+    #expect(await manager.refreshReservedList(currentSelection: japanese) == "ja_JP")
+    #expect(manager.reservedLocales.map(\.identifier) == ["ja_JP"])
+  }
+
   @Test func verificationWithoutReservationDoesNotAddLocaleToPicker() async {
     let models = LocaleModels()
     let manager = models.manager()
@@ -478,7 +503,7 @@ private final class LocaleModels {
       localeKey: SpeechLocale.normalizationKey("ja_JP"), after: cache.releaseRevision)
   }
 
-  func manager() -> SpeechAnalyzerLocaleManager {
+  func manager(haas: HaasModelInstallation = .temporary()) -> SpeechAnalyzerLocaleManager {
     SpeechAnalyzerLocaleManager(
       verificationCache: cache,
       dependencies: .init(
@@ -497,7 +522,8 @@ private final class LocaleModels {
           self.installationRequests.append(locale)
           return try await self.installationRequest(locale)
         }
-      )
+      ),
+      haas: haas
     )
   }
 }

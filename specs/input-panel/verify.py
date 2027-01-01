@@ -123,7 +123,7 @@ def verified_jar():
     return path
 
 
-def check(work, jar, label, bounds, *, fault="none", invariants=(), properties=(), witness=None, expected=None):
+def check(work, jar, label, bounds, *, fault="none", invariants=(), properties=(), witness=None, expected=None, haas=False):
     case = work / label
     case.mkdir()
     source = ROOT / f"{MODULE}.tla"
@@ -138,6 +138,7 @@ def check(work, jar, label, bounds, *, fault="none", invariants=(), properties=(
 
     specification = "FairSpec" if properties and not witness else "Spec"
     config = [f"SPECIFICATION {specification}", "CHECK_DEADLOCK FALSE", "CONSTANTS", f'  Fault = "{fault}"']
+    config.append(f"  Haas = {str(haas).upper()}")
     config.extend(f"  {key} = {value}" for key, value in zip(BOUND_NAMES, bounds))
     if invariants:
         config.append("INVARIANTS " + " ".join(invariants))
@@ -198,6 +199,14 @@ def run_suite(work, jar):
     for bounds in SAFETY_BOUNDS:
         check(work, jar, "rules-" + "-".join(map(str, bounds)), bounds, invariants=INVARIANTS)
     check(work, jar, "rules-over-time", PROPERTY_BOUNDS, properties=PROPERTIES)
+    for bounds in SAFETY_BOUNDS:
+        check(work, jar, "haas-rules-" + "-".join(map(str, bounds)), bounds, invariants=INVARIANTS, haas=True)
+    check(work, jar, "haas-rules-over-time", PROPERTY_BOUNDS,
+          properties=(*PROPERTIES, "HaasRejectsPreEditAudio"), haas=True)
+    check(work, jar, "haas-edit-with-queued-audio", SMALL_BOUNDS, witness="HaasEditWithQueuedAudio", haas=True)
+    check(work, jar, "fault-haas-replays-pre-edit-audio", SMALL_BOUNDS, haas=True,
+          fault="haas-replays-pre-edit-audio", properties=("HaasRejectsPreEditAudio",),
+          expected=("action", "HaasRejectsPreEditAudio"))
     for case in FAULTS:
         expect_violation(work, jar, "fault", *case)
     for case in KNOWN_COUNTEREXAMPLES:

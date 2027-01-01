@@ -4,6 +4,12 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## Unreleased
+
+### New features
+
+- Japanese (Haas) is available for on-device voice input. Download the INT8 model in Manage Languages → Other, then select it from the language list.
+
 ## 2.2.13 — 2027-01-01
 
 ### Changes

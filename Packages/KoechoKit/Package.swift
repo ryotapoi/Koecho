@@ -11,9 +11,12 @@ let package = Package(
     .library(name: "KoechoPlatform", targets: ["KoechoPlatform"]),
     .library(name: "KoechoTestSupport", targets: ["KoechoTestSupport"]),
   ],
+  dependencies: [.package(path: "../HaasCoreML")],
   targets: [
     .target(name: "KoechoCore", swiftSettings: strictWarnings),
-    .target(name: "KoechoPlatform", dependencies: ["KoechoCore"], swiftSettings: strictWarnings),
+    .target(name: "KoechoPlatform",
+      dependencies: ["KoechoCore", .product(name: "HaasCoreML", package: "HaasCoreML")],
+      resources: [.copy("Resources/Haas-LICENSE.txt")], swiftSettings: strictWarnings),
     .target(name: "KoechoTestSupport", path: "Tests/KoechoTestSupport", swiftSettings: strictWarnings),
     .testTarget(
       name: "KoechoCoreTests", dependencies: ["KoechoCore", "KoechoTestSupport"], swiftSettings: strictWarnings),

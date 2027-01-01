@@ -14,6 +14,7 @@ Invoke with a hotkey, edit text by voice and keyboard, process it with shell scr
 - Manual replacement: preview candidates at the caret and replace individual occurrences, selected text, or the whole document
 - Built-in text operations: increase or decrease indentation and add block quotes to selected lines without configuring external scripts
 - Script integration: transform text with shell scripts
+- Japanese (Haas) is available for on-device recognition after downloading it in Manage Languages → Other.
 
 ## Requirements
 

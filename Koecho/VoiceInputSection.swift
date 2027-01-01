@@ -173,6 +173,10 @@ func updateSpeechAnalyzerSelection(
 }
 
 struct LanguageManagementSheet: View {
+  enum Category: Hashable {
+    case apple, other
+  }
+
   private enum LanguageOperation: Equatable {
     case downloading
     case releasing
@@ -186,41 +190,40 @@ struct LanguageManagementSheet: View {
 
   @Environment(\.dismiss) private var dismiss
   @State private var operations: [String: LanguageOperation] = [:]
+  @State private var category: Category
+  @State private var showsLicense = false
+  @State private var haasReleaseError: String?
+  @State private var haasReleaseOwner = AsyncOperationOwner()
+  private let preview: PreviewContent?
+
+  struct PreviewContent {
+    let appleLocales: [LocaleItem]
+    let haasState: HaasModelInstallation.State
+  }
+
+  init(
+    selection: Binding<String>, languages: InputPanelLanguages,
+    category: Category = .apple, preview: PreviewContent? = nil
+  ) {
+    _selection = selection
+    self.languages = languages
+    _category = State(initialValue: category)
+    self.preview = preview
+  }
 
   var body: some View {
     NavigationStack {
-      List {
-        ForEach(manager.allLocales) { item in
-          let operation = operations[item.normalizedKey]
-          VStack(alignment: .leading) {
-            HStack {
-              VStack(alignment: .leading) {
-                Text(item.displayName)
-                Text(item.identifier).font(.caption).foregroundStyle(.secondary)
-              }
-              Spacer()
-              if case .downloading = operation {
-                ProgressView().controlSize(.small)
-              } else if item.isReserved || operation == .releasing {
-                Button("Release") {
-                  Task { await releaseLocale(item) }
-                }
-                .buttonStyle(.bordered)
-                .disabled(operation == .releasing)
-              } else {
-                Button("Download") {
-                  Task { await downloadLocale(item) }
-                }
-                .buttonStyle(.borderedProminent)
-              }
-            }
-            if case .downloadFailed(let detail) = operation {
-              speechModelDownloadError(detail)
-            } else if case .releaseFailed = operation {
-              Text("Could not release the language.")
-                .font(.caption).foregroundStyle(.red)
-            }
-          }
+      VStack(spacing: 0) {
+        Picker("Language Source", selection: $category) {
+          Text("Apple Standard").tag(Category.apple)
+          Text("Other").tag(Category.other)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .padding()
+        switch category {
+        case .apple: appleLanguages
+        case .other: otherLanguages
         }
       }
       .navigationTitle("Manage Languages")
@@ -230,8 +233,125 @@ struct LanguageManagementSheet: View {
         }
       }
     }
-    .frame(minWidth: 400, minHeight: 300)
+    .frame(minWidth: 420, minHeight: 300)
+    .sheet(isPresented: $showsLicense) {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Haas license").font(.headline)
+        Text("HaasCoreML and Haas-ja-v1.5-CoreML are licensed under Apache 2.0.")
+        Link("Model distribution", destination: URL(string: "https://huggingface.co/third-intelligence/Haas-ja-v1.5-CoreML")!)
+        ScrollView {
+          Text(verbatim: HaasModelInstallation.license)
+            .font(.system(.caption, design: .monospaced))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Button("Done") { showsLicense = false }
+          .frame(maxWidth: .infinity, alignment: .trailing)
+      }
+      .padding()
+      .frame(width: 560, height: 440)
+    }
   }
+
+  private var appleLanguages: some View {
+    List {
+      ForEach(preview?.appleLocales ?? manager.allLocales) { item in
+        let operation = operations[item.normalizedKey]
+        VStack(alignment: .leading) {
+          HStack {
+            VStack(alignment: .leading) {
+              Text(item.displayName)
+              Text(item.identifier).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if case .downloading = operation {
+              ProgressView().controlSize(.small)
+            } else if item.isReserved || operation == .releasing {
+              Button("Release") {
+                Task { await releaseLocale(item) }
+              }
+              .buttonStyle(.bordered)
+              .disabled(operation == .releasing)
+            } else {
+              Button("Download") {
+                Task { await downloadLocale(item) }
+              }
+              .buttonStyle(.borderedProminent)
+            }
+          }
+          if case .downloadFailed(let detail) = operation {
+            speechModelDownloadError(detail)
+          } else if case .releaseFailed = operation {
+            Text("Could not release the language.")
+              .font(.caption).foregroundStyle(.red)
+          }
+        }
+      }
+    }
+  }
+
+  private var otherLanguages: some View {
+    List {
+      VStack(alignment: .leading, spacing: 8) {
+        let state = preview?.haasState ?? manager.haas.state
+        HStack {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: SpeechAnalyzerLocaleManager.haasJapanese.displayName)
+            Text("About 0.7 GB")
+              .font(.caption).foregroundStyle(.secondary)
+          }
+          Spacer()
+          switch state {
+          case .available, .failed:
+            Button("Download") { Task { await installHaas() } }
+              .buttonStyle(.borderedProminent)
+          case .installed:
+            Button("Delete") { Task { await removeHaas() } }
+              .buttonStyle(.bordered)
+          case .preparing:
+            ProgressView("Preparing speech model…")
+              .controlSize(.small)
+          case .downloading(let progress):
+            Text(progress, format: .percent.precision(.fractionLength(0)))
+              .monospacedDigit().foregroundStyle(.secondary)
+          }
+        }
+        if case .downloading(let progress) = state {
+          ProgressView("Downloading model…", value: progress)
+            .labelsHidden()
+            .accessibilityLabel("Downloading model…")
+        }
+        if case .failed(let detail) = state { speechModelDownloadError(detail) }
+        if let haasReleaseError {
+          Text("Could not delete Haas: \(haasReleaseError)")
+            .font(.caption).foregroundStyle(.red)
+        }
+        Button("Haas license") { showsLicense = true }
+          .buttonStyle(.link)
+      }
+      .padding(.vertical, 4)
+    }
+  }
+
+  private func installHaas() async {
+    haasReleaseError = nil
+    await manager.haas.install()
+    if manager.haas.state == .installed { await correctUnavailableSelection() }
+  }
+
+  private func removeHaas() async {
+    haasReleaseError = nil
+    let token = haasReleaseOwner.begin()
+    do {
+      try await manager.haas.remove()
+      await updateSpeechAnalyzerSelection(selection: $selection) {
+        await manager.refreshReservedList(currentSelection: $0)
+      }
+    } catch {
+      haasReleaseOwner.applyIfCurrent(token) { haasReleaseError = error.localizedDescription }
+    }
+  }
+
 
   func downloadLocale(_ item: LocaleItem) async {
     operations[item.normalizedKey] = .downloading
@@ -368,4 +488,40 @@ private struct AudioInputDeviceSection: View {
   }
   .formStyle(.grouped)
   .frame(width: 450, height: 200)
+}
+
+@MainActor
+private func languageManagementPreview(
+  _ category: LanguageManagementSheet.Category, _ state: HaasModelInstallation.State
+) -> some View {
+  LanguageManagementSheet(
+    selection: .constant("ja-JP"), languages: InputPanelLanguages(), category: category,
+    preview: .init(appleLocales: previewAppleLanguages, haasState: state)
+  )
+  .frame(width: 460, height: 320)
+}
+
+private let previewAppleLanguages = [
+  LocaleItem(identifier: "en-US", displayName: "English", normalizedKey: "en-Latn-US", isReserved: true),
+  LocaleItem(identifier: "fr-FR", displayName: "French", normalizedKey: "fr-Latn-FR", isReserved: false),
+  LocaleItem(identifier: "ja-JP", displayName: "Japanese", normalizedKey: "ja-Jpan-JP", isReserved: true),
+]
+
+#Preview("Manage Apple languages") { languageManagementPreview(.apple, .available) }
+#Preview("Haas available") { languageManagementPreview(.other, .available) }
+#Preview("Haas downloading") { languageManagementPreview(.other, .downloading(0.46)) }
+#Preview("Haas preparing") { languageManagementPreview(.other, .preparing) }
+#Preview("Haas installed") { languageManagementPreview(.other, .installed) }
+#Preview("Haas download failed") {
+  languageManagementPreview(.other, .failed(String(localized: "There is not enough free disk space to install Haas.")))
+}
+
+#Preview("Voice language choices") {
+  let locales = previewAppleLanguages.filter(\.isReserved) + [SpeechAnalyzerLocaleManager.haasJapanese]
+  return Picker("Language", selection: .constant(SpeechLocale.haasJapanese)) {
+    ForEach(locales) { locale in Text(locale.displayLabel).tag(locale.identifier) }
+  }
+  .pickerStyle(.radioGroup)
+  .padding()
+  .frame(width: 360)
 }

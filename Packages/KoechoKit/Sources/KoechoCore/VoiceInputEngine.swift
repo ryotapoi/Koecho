@@ -11,6 +11,7 @@ public enum VoiceInputState: Equatable, Sendable {
 public enum VoiceInputEngineStatus: Sendable, Equatable {
   case requestingMicrophoneAccess
   case downloadingModel
+  case loadingModel
 }
 
 public enum VoiceInputEngineNotice: Sendable, Equatable {
@@ -21,6 +22,7 @@ public enum VoiceInputEngineNotice: Sendable, Equatable {
 public enum VoiceInputEngineError: Error, Sendable, Equatable {
   case microphoneAccessDenied
   case modelDownloadFailed(description: String)
+  case modelLoadFailed(description: String)
   case noAudioInputDevice
   case noCompatibleAudioFormat
   case audioFormatConversionNotSupported
@@ -45,6 +47,11 @@ public protocol TranscriberRestartable: AnyObject {
   var recognitionSessionID: UUID { get }
   @discardableResult
   func restartTranscriber() async -> Bool
+}
+
+@MainActor
+public protocol TranscriberRestartBoundary: AnyObject {
+  func discardAudioBeforeRestart()
 }
 
 @MainActor

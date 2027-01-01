@@ -4,6 +4,12 @@ Koecho の変更履歴です。英語版は [CHANGELOG.md](CHANGELOG.md) を参�
 
 リリース成果物は [GitHub Releases](https://github.com/ryotapoi/Koecho/releases) から入手できます。
 
+## 未リリース
+
+### 新機能
+
+- オンデバイス音声入力に「日本語（Haas）」を追加しました。「言語を管理」→「その他」で INT8 モデルをダウンロードすると、言語一覧から選べます。
+
 ## 2.2.13 — 2027-01-01
 
 ### 変更

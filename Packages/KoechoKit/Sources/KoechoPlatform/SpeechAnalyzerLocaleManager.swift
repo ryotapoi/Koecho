@@ -12,7 +12,7 @@ public struct LocaleItem: Identifiable, Sendable, Equatable {
   public var id: String { identifier }
 
   public var displayLabel: String {
-    "\(displayName) (\(identifier))"
+    identifier == SpeechLocale.haasJapanese ? displayName : "\(displayName) (\(identifier))"
   }
 
   public init(
@@ -32,6 +32,14 @@ public final class SpeechAnalyzerLocaleManager {
     subsystem: Logger.koechoSubsystem, category: "SpeechAnalyzerLocaleManager")
   private let verificationCache: SpeechModelVerificationCache
   private let dependencies: Dependencies
+  public let haas: HaasModelInstallation
+
+  public static var haasJapanese: LocaleItem {
+    LocaleItem(
+      identifier: SpeechLocale.haasJapanese, displayName: String(localized: "Japanese (Haas)"),
+      normalizedKey: SpeechLocale.haasJapanese, isReserved: true
+    )
+  }
 
   struct Dependencies {
     var supportedLocales: @MainActor () async -> [Locale] = {
@@ -85,22 +93,24 @@ public final class SpeechAnalyzerLocaleManager {
     return nil
   }
 
-  public convenience init(initialReservations: [LocaleItem] = []) {
-    self.init(verificationCache: .shared, initialReservations: initialReservations)
+  public convenience init(initialReservations: [LocaleItem] = [], haas: HaasModelInstallation? = nil) {
+    self.init(verificationCache: .shared, initialReservations: initialReservations, haas: haas ?? .temporary())
   }
 
   init(
     verificationCache: SpeechModelVerificationCache,
     dependencies: Dependencies = Dependencies(),
-    initialReservations: [LocaleItem] = []
+    initialReservations: [LocaleItem] = [],
+    haas: HaasModelInstallation = .temporary()
   ) {
     self.verificationCache = verificationCache
     self.dependencies = dependencies
+    self.haas = haas
     reservations = initialReservations
   }
 
   public var reservedLocales: [LocaleItem] {
-    reservations.map { reservation in
+    let apple = reservations.map { reservation in
       guard
         var item = supportedLocales.first(where: {
           $0.normalizedKey == reservation.normalizedKey
@@ -109,6 +119,8 @@ public final class SpeechAnalyzerLocaleManager {
       item.isReserved = true
       return item
     }
+    guard haas.state == .installed else { return apple }
+    return (apple + [Self.haasJapanese]).sorted(by: Self.localeOrder)
   }
 
   public func loadLocales(currentSelection: String) async -> String? {
@@ -119,7 +131,12 @@ public final class SpeechAnalyzerLocaleManager {
     guard !Task.isCancelled else { return nil }
 
     supportedLocales = items
-    let correctedSelection = correctSelection(currentSelection: currentSelection, items: items)
+    let selectable = if currentSelection == SpeechLocale.haasJapanese, haas.state != .installed {
+      reservedLocales.isEmpty ? items : reservedLocales
+    } else {
+      items + (haas.state == .installed ? [Self.haasJapanese] : [])
+    }
+    let correctedSelection = correctSelection(currentSelection: currentSelection, items: selectable)
 
     isLoading = false
 
@@ -140,7 +157,10 @@ public final class SpeechAnalyzerLocaleManager {
     let revision = verificationCache.releaseRevision
     guard await refreshReservations() else { return nil }
 
-    guard !reservations.isEmpty else {
+    guard !reservedLocales.isEmpty else {
+      if currentSelection == SpeechLocale.haasJapanese {
+        return correctSelection(currentSelection: currentSelection, items: allLocales) ?? "ja-JP"
+      }
       let selectionKey = SpeechLocale.normalizationKey(currentSelection)
       if !verificationCache.wasReleased(localeKey: selectionKey, after: revision) {
         await downloadAsset(for: currentSelection, currentSelection: currentSelection)
@@ -167,8 +187,12 @@ public final class SpeechAnalyzerLocaleManager {
     guard !Task.isCancelled, SpeechLocale.normalizationKey(currentSelection) == localeKey
     else { return }
 
-    let isVerified = verificationCache.isVerified(localeKey: localeKey)
     let token = downloadOwner.begin()
+    if identifier == SpeechLocale.haasJapanese {
+      selectionDownload = .idle
+      return
+    }
+    let isVerified = verificationCache.isVerified(localeKey: localeKey)
     selectionDownload = .preparing(showsProgress: !isVerified)
 
     var completion: SelectionDownload = .idle
@@ -251,7 +275,11 @@ public final class SpeechAnalyzerLocaleManager {
         normalizedKey: SpeechLocale.normalizationKey(locale),
         isReserved: isReserved
       )
-    }.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+    }.sorted(by: Self.localeOrder)
+  }
+
+  private nonisolated static func localeOrder(_ left: LocaleItem, _ right: LocaleItem) -> Bool {
+    left.displayName.localizedCaseInsensitiveCompare(right.displayName) == .orderedAscending
   }
 
   private struct ReservationSnapshot {

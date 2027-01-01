@@ -41,6 +41,27 @@
         }
       }
     },
+    "A Haas model file is damaged. Try downloading again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas のモデルファイルが壊れています。もう一度ダウンロードしてください。"
+          }
+        }
+      }
+    },
+    "About 0.7 GB" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約0.7 GB"
+          }
+        }
+      }
+    },
     "Accessibility permission required. Open System Settings > Privacy & Security > Accessibility." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -126,6 +147,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "置換前の文字列を追加"
+          }
+        }
+      }
+    },
+    "Apple Standard" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 標準"
           }
         }
       }
@@ -370,16 +401,6 @@
         }
       }
     },
-    "Could Not Save Previous History Entry" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "前回の履歴を保存できませんでした"
-          }
-        }
-      }
-    },
     "Could not confirm that the paste target application is in front." : {
       "localizations" : {
         "ja" : {
@@ -390,12 +411,32 @@
         }
       }
     },
+    "Could not delete Haas: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas を削除できませんでした：%@"
+          }
+        }
+      }
+    },
     "Could not release the language." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "言語を削除できませんでした。"
+          }
+        }
+      }
+    },
+    "Could Not Save Previous History Entry" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の履歴を保存できませんでした"
           }
         }
       }
@@ -447,6 +488,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "確定時に自動実行するスクリプトを順番に切り替えます"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除"
           }
         }
       }
@@ -645,6 +696,16 @@
         }
       }
     },
+    "Failed to load speech model: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声モデルを読み込めませんでした：%@"
+          }
+        }
+      }
+    },
     "Failed to simulate paste keystroke." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -695,6 +756,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一般"
+          }
+        }
+      }
+    },
+    "Haas license" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas のライセンス"
+          }
+        }
+      }
+    },
+    "HaasCoreML and Haas-ja-v1.5-CoreML are licensed under Apache 2.0." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HaasCoreML と Haas-ja-v1.5-CoreML は Apache 2.0 ライセンスで提供されています。"
           }
         }
       }
@@ -828,6 +909,17 @@
         }
       }
     },
+    "Japanese (Haas)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日本語（Haas）"
+          }
+        }
+      }
+    },
     "Koecho" : {
       "shouldTranslate" : false
     },
@@ -842,22 +934,22 @@
         }
       }
     },
-    "Koecho could not read your history. It is protected and new entries are not being recorded." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Koecho は履歴を読み込めませんでした。ファイルは保護され、新しい履歴は記録されていません。"
-          }
-        }
-      }
-    },
     "Koecho could not read the built-in script registration status and skipped automatic registration." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "組み込みスクリプトの登録状況を読み込めなかったため、自動登録を見送りました。"
+          }
+        }
+      }
+    },
+    "Koecho could not read your history. It is protected and new entries are not being recorded." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koecho は履歴を読み込めませんでした。ファイルは保護され、新しい履歴は記録されていません。"
           }
         }
       }
@@ -879,6 +971,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "言語"
+          }
+        }
+      }
+    },
+    "Language Source" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "言語の提供元"
           }
         }
       }
@@ -1011,6 +1113,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "マイクを「システムデフォルト」に戻しました。設定画面でデバイスを選択してください。"
+          }
+        }
+      }
+    },
+    "Model distribution" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルの配布ページ"
           }
         }
       }
@@ -1196,12 +1308,33 @@
         }
       }
     },
+    "Other" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他"
+          }
+        }
+      }
+    },
     "Paste into the app active when input starts" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "入力開始時のアプリに貼り付ける"
+          }
+        }
+      }
+    },
+    "Paste target application has been terminated." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼り付け先アプリケーションが終了しています。"
           }
         }
       }
@@ -1219,17 +1352,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "貼り付けには許可が必要です。システム設定の「プライバシーとセキュリティ」>「システムとアプリの保護の上書き」で「+」を押し、Koecho を選んで「システム保護を上書き」を選択し、すべての項目で「OK」を押してください。許可を確定したら、もう一度貼り付けをお試しください。\n\n「アプリを選択」で個別に許可しても貼り付けはできません。Koecho が使うのは「このMac、アプリ、および設定を制御」と「すべての読み取りと監視」のみですが、macOS 27.3 ではすべての項目の承認が必要です。"
-          }
-        }
-      }
-    },
-    "Paste target application has been terminated." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "貼り付け先アプリケーションが終了しています。"
           }
         }
       }
@@ -1270,6 +1392,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "準備中"
+          }
+        }
+      }
+    },
+    "Preparing speech model…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声モデルを準備中…"
           }
         }
       }
@@ -2087,6 +2219,17 @@
         }
       }
     },
+    "The Haas download server returned an unexpected response." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas の配布サーバーから予期しない応答が返りました。"
+          }
+        }
+      }
+    },
     "The saved Microphone name was cleared. Select the device again in Settings to restore its name." : {
       "localizations" : {
         "ja" : {
@@ -2103,6 +2246,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "読み込めない履歴は引き続き保護されています。ディスク空き容量を確認してからもう一度お試しください。"
+          }
+        }
+      }
+    },
+    "There is not enough free disk space to install Haas." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas のインストールに必要な空き容量がありません。"
           }
         }
       }

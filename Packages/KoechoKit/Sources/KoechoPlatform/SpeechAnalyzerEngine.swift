@@ -208,7 +208,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     finish(.idle) { delegate?.voiceInput(didUpdateStatus: nil) }
   }
 
-  private static func configureAudioInput(_ deviceUID: String?) throws -> AudioInputConfiguration {
+  static func configureAudioInput(_ deviceUID: String?) throws -> AudioInputConfiguration {
     if let deviceUID {
       if let deviceID = AudioDeviceListing.resolveDeviceID(forUID: deviceUID) {
         return AudioInputConfiguration(

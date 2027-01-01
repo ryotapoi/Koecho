@@ -24,14 +24,21 @@ class VoiceInputVerificationTests(unittest.TestCase):
                 verifier.run_suite(work, Path("unused.jar"))
 
             self.assertEqual(
-                {case.name for case in work.glob("fault-*")},
+                {case.name for case in work.glob("fault-stop-keeps-mic-*")},
                 {"fault-stop-keeps-mic-MicReleased", "fault-stop-keeps-mic-SpeechKept"},
             )
 
-    def test_every_fault_and_witness_in_the_model_is_checked(self):
+    def test_every_fault_and_rule_in_the_model_is_checked(self):
         model = (runner_path.parent / f"{verifier.MODULE}.tla").read_text(encoding="utf-8")
-        cases = (*verifier.FAULTS, *verifier.KNOWN_COUNTEREXAMPLES)
+        with patch.object(verifier, "check") as check:
+            verifier.run_suite(Path("unused"), Path("unused.jar"))
+        options = [call.kwargs for call in check.call_args_list]
+        faults = {case["fault"] for case in options if "fault" in case}
+        detected_rules = {case["expected"][1] for case in options if "fault" in case}
+        checked_rules = {
+            rule for case in options if "fault" not in case
+            for key in ("invariants", "properties") for rule in case.get(key, ())
+        }
 
-        self.assertEqual({case[0] for case in cases}, set(re.findall(r'Fault (?:=|#) "([a-z-]+)"', model)))
-        self.assertEqual(
-            {case[1] for case in cases} | {"TypeOK"}, {*verifier.INVARIANTS, *verifier.PROPERTIES})
+        self.assertEqual(faults, set(re.findall(r'Fault (?:=|#) "([a-z-]+)"', model)))
+        self.assertEqual(detected_rules | {"TypeOK"}, checked_rules)

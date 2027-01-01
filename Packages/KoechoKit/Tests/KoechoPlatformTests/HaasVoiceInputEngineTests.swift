@@ -1,0 +1,89 @@
+import AVFoundation
+import Foundation
+import KoechoCore
+import KoechoTestSupport
+import Testing
+
+@testable import KoechoPlatform
+
+@MainActor
+struct HaasVoiceInputEngineTests {
+  @Test(.timeLimit(.minutes(1)))
+  func editDiscardsOldAudioAndLateResultsButKeepsNewSpeech() async throws {
+    let recognizer = ControlledHaasRecognizer()
+    let microphone = HaasTestMicrophone()
+    let recorder = SpeechResultRecorder()
+    let access = AudioInputExclusiveAccess()
+    let engine = HaasVoiceInputEngine(
+      deviceUID: nil, recognizer: recognizer, audioInputExclusiveAccess: access,
+      dependencies: .init(
+        permissionAction: { .proceed },
+        audioInput: { _ in .init(microphone: microphone, notice: nil) }))
+    engine.delegate = recorder
+    defer { engine.cancel() }
+
+    var sessions = recognizer.sessions.stream.makeAsyncIterator()
+    engine.start()
+    let first = try #require(await sessions.next())
+    let oldDelivery = try #require(microphone.deliver)
+    oldDelivery(try microphone.buffer(0.25))
+    await first.update(HaasUpdate(committed: [], open: "表示済み"))
+    #expect(recorder.volatileTexts == ["表示済み"])
+
+    engine.discardAudioBeforeRestart()
+    oldDelivery(try microphone.buffer(0.5))
+    await first.update(HaasUpdate(committed: ["古い結果"], open: "古い途中結果"))
+    try #require(await engine.restartTranscriber())
+    let second = try #require(await sessions.next())
+    await first.update(HaasUpdate(committed: ["遅れて届いた結果"], open: ""))
+    let newDelivery = try #require(microphone.deliver)
+    newDelivery(try microphone.buffer(0.75))
+    await second.update(HaasUpdate(committed: ["新しい結果"], open: ""))
+
+    #expect(recorder.volatileTexts == ["表示済み"])
+    #expect(recorder.finalTexts == ["新しい結果"])
+    var audio = second.audio.makeAsyncIterator()
+    #expect(await audio.next() == [0.75])
+    #expect(await recognizer.loadCount == 1)
+    engine.cancel()
+    #expect(!access.isInUse)
+    #expect(engine.state == .idle)
+  }
+}
+
+@MainActor
+final class HaasTestMicrophone: SpeechMicrophoneCapturing {
+  let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+  private(set) var deliver: (@Sendable (AVAudioPCMBuffer) -> Void)?
+
+  func start(deliver: @escaping @Sendable (AVAudioPCMBuffer) -> Void) { self.deliver = deliver }
+  func stop() { deliver = nil }
+  func returnHeadsetToPlayback() {}
+
+  func buffer(_ sample: Float) throws -> AVAudioPCMBuffer {
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1))
+    buffer.frameLength = 1
+    buffer.floatChannelData?[0][0] = sample
+    return buffer
+  }
+}
+
+private actor ControlledHaasRecognizer: HaasRecognizing {
+  struct Session: Sendable {
+    let audio: AsyncStream<[Float]>
+    let update: @Sendable (HaasUpdate) async -> Void
+  }
+
+  nonisolated let sessions = AsyncStream.makeStream(of: Session.self)
+  private(set) var loadCount = 0
+  var isLoaded: Bool { loadCount > 0 }
+
+  func load() async throws { loadCount += 1 }
+
+  func transcribe(
+    _ audio: AsyncStream<[Float]>, onUpdate: @escaping @Sendable (HaasUpdate) async -> Void
+  ) async throws {
+    sessions.continuation.yield(Session(audio: audio, update: onUpdate))
+    try await Task.sleep(for: .seconds(30))
+  }
+}

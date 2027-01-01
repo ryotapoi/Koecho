@@ -106,14 +106,15 @@ struct VoiceInputSettingsTests {
     #expect(settings.speechAnalyzerLocale == VoiceInputSettings.systemSpeechAnalyzerLocale())
   }
 
-  @Test func persistsSpeechAnalyzerLocale() {
+  @Test(arguments: ["en-US", SpeechLocale.haasJapanese])
+  func persistsSpeechAnalyzerLocale(_ identifier: String) {
     let defaults = makeDefaults()
 
     let settings = VoiceInputSettings(defaults: defaults)
-    settings.speechAnalyzerLocale = "en-US"
+    settings.speechAnalyzerLocale = identifier
 
     let reloaded = VoiceInputSettings(defaults: defaults)
-    #expect(reloaded.speechAnalyzerLocale == "en-US")
+    #expect(reloaded.speechAnalyzerLocale == identifier)
   }
 
   @Test func systemSpeechAnalyzerLocaleMapping() {

@@ -282,6 +282,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   private func captureCurrentSession() {
     recognition.transition(.protectPreview(sessionID))
+    (engine as? any TranscriberRestartBoundary)?.discardAudioBeforeRestart()
     restartTranscriberTask?.cancel()
   }
 
@@ -462,6 +463,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
           "Microphone access denied. Open System Settings > Privacy & Security > Microphone.")
     case .modelDownloadFailed(let description):
       String(localized: "Failed to download speech model: \(description)")
+    case .modelLoadFailed(let description):
+      String(localized: "Failed to load speech model: \(description)")
     case .noAudioInputDevice:
       String(localized: "No audio input device available.")
     case .noCompatibleAudioFormat:
@@ -485,6 +488,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       String(localized: "Requesting microphone access...")
     case .downloadingModel:
       String(localized: "Downloading speech model...")
+    case .loadingModel:
+      String(localized: "Preparing speech model…")
     }
   }
 
@@ -516,6 +521,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     else { return }
     let id = UUID()
     guard recognition.transition(.requestRestart(id)) else { return }
+    (engine as? any TranscriberRestartBoundary)?.discardAudioBeforeRestart()
     let predecessor = restartTranscriberTask
     restartTranscriberTask = Task { @MainActor [weak self] in
       await predecessor?.value

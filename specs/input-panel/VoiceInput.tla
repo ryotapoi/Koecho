@@ -1,7 +1,7 @@
 ------------------------------ MODULE VoiceInput ------------------------------
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Fault, MaxRounds, MaxWords, MaxOps
+CONSTANTS Fault, MaxRounds, MaxWords, MaxOps, Haas
 VARIABLE s
 
 Words == 1..MaxWords
@@ -35,6 +35,10 @@ Excuse(t, set) ==
      IF w \in set THEN [t.words[w] EXCEPT !.excused = TRUE] ELSE t.words[w]]]
 Unplaced(t) == {w \in Queued(t) \ {t.shown, t.shownPrompt} : t.words[w].body + t.words[w].prompt = 0}
 CutOff(t) == IF Fault = "count-cut-off" THEN t ELSE Excuse(t, Unplaced(t))
+DiscardPreEditAudio(t) ==
+  IF Haas /\ t.engine = "listening" /\ Fault # "haas-replays-pre-edit-audio"
+  THEN [CutOff(t) EXCEPT !.queue = <<>>, !.seen = FALSE]
+  ELSE t
 RetireJob(t) == [t EXCEPT !.old = @ \/ t.job # "none", !.job = "none"]
 
 -------------------------------------------------------------------------------
@@ -87,7 +91,7 @@ CaptureCuttingOff(t) == Capture(CutOff(t))
 RequestRestart(t) ==
   IF Editing(t) /\ t.voice /\ t.stop = "none"
      /\ t.restart = "idle" /\ t.preview # "restarted"
-  THEN [t EXCEPT !.restart = "requested",
+  THEN [DiscardPreEditAudio(t) EXCEPT !.restart = "requested",
                  !.preview = IF Fault = "request-releases-capture" THEN "listening" ELSE @] ELSE t
 
 ResetVoice(t) ==
@@ -200,7 +204,7 @@ OnFailed(t) ==
 
 -------------------------------------------------------------------------------
 Speak(w) ==
-  /\ s.engine = "listening" /\ w = Cardinality(Said(s)) + 1 /\ Len(s.queue) < 2
+  /\ s.engine = "listening" /\ ~(Haas /\ s.restart = "requested") /\ w = Cardinality(Said(s)) + 1 /\ Len(s.queue) < 2
   /\ s' = [s EXCEPT !.queue = Append(@, w),
              !.words[w] = [Silent EXCEPT !.field = Target(s), !.round = s.round,
                              !.excused = s.preview = "captured"]]
@@ -250,7 +254,9 @@ StartRestart ==
   /\ s.restart = "requested" \/ (s.restart = "idle"
        /\ \/ Fault = "retry-while-failed" /\ s.engine = "failed"
           \/ Fault = "retry-while-retryable" /\ s.engine = "retryable")
-  /\ s' = CASE s.engine \in {"listening", "deaf", "retryable"} ->
+  /\ s' = CASE Haas /\ s.engine = "listening" ->
+                 OnActivated([s EXCEPT !.job = "live", !.restart = "running"])
+            [] s.engine \in {"listening", "deaf", "retryable"} ->
                  [CutOff(s) EXCEPT !.engine = "rebuilding", !.queue = <<>>, !.seen = FALSE,
                            !.job = "live", !.restart = "running"]
             [] s.engine = "failed" \/ (Fault = "edit-retries-download" /\ s.engine = "no-model") ->
@@ -449,6 +455,13 @@ RecognizerStep ==
   \/ EndOldRestart
   \/ FinishRestart
   \/ FinishEngineStop
+
+HaasRejectsPreEditAudio ==
+  [][Haas /\ s.engine = "listening" /\ s'.restart = "requested" /\ s.restart # "requested"
+     => s'.queue = <<>>]_s
+
+HaasEditWithQueuedAudio ==
+  Haas /\ s.engine = "listening" /\ s.queue # <<>> /\ EditBody("key") /\ s'.queue = <<>>
 
 Next == PanelStep \/ RecognizerStep
 

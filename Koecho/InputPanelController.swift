@@ -35,9 +35,7 @@ final class InputPanelController {
     selectedTextReader: any SelectedTextReading,
     paster: any Pasting,
     makeScriptRunner: @escaping () -> ScriptRunner,
-    makeEngine: @escaping VoiceEngineFactory = { locale, deviceUID, onModelPrepared in
-      SpeechAnalyzerEngine(locale: locale, deviceUID: deviceUID, onModelPrepared: onModelPrepared)
-    },
+    makeEngine: VoiceEngineFactory? = nil,
     historyStore: HistoryStore,
     ducker: any VolumeDucking,
     languages: InputPanelLanguages = InputPanelLanguages(),
@@ -63,11 +61,16 @@ final class InputPanelController {
       appState: appState,
       makeEngine: {
         let settings = appState.settings.voiceInput
-        return makeEngine(
-          Locale(identifier: settings.speechAnalyzerLocale), settings.audioInputDeviceUID
-        ) {
+        let locale = Locale(identifier: settings.speechAnalyzerLocale)
+        let deviceUID = settings.audioInputDeviceUID
+        let onModelPrepared: @MainActor () -> Void = {
           Task { await languages.manager.refreshReservations() }
         }
+        if let makeEngine { return makeEngine(locale, deviceUID, onModelPrepared) }
+        if settings.speechAnalyzerLocale == SpeechLocale.haasJapanese {
+          return HaasVoiceInputEngine(deviceUID: deviceUID, installation: languages.manager.haas)
+        }
+        return SpeechAnalyzerEngine(locale: locale, deviceUID: deviceUID, onModelPrepared: onModelPrepared)
       }
     )
 

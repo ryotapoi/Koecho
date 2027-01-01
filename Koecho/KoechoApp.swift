@@ -64,7 +64,7 @@ struct KoechoApp: App {
   @State private var panelController: InputPanelController?
   @State private var hotkeyService: HotkeyService?
   @State private var didShowSettingsLoadAlert = false
-  @State private var inputPanelLanguages = InputPanelLanguages()
+  @State private var inputPanelLanguages: InputPanelLanguages
 
   init() {
     self.init(requestAccessibility: Self.requestAccessibility)
@@ -75,6 +75,7 @@ struct KoechoApp: App {
     isHistoryUITest: Bool = isHistoryUITest,
     requestAccessibility: () -> Bool
   ) {
+    _inputPanelLanguages = State(initialValue: Self.makeInputPanelLanguages(startupMode: startupMode))
     let requestsAccessibility =
       switch startupMode {
       case .normal: !isHistoryUITest
@@ -86,6 +87,15 @@ struct KoechoApp: App {
     guard requestsAccessibility else { return }
     let trusted = requestAccessibility()
     logger.info("Accessibility trusted: \(trusted)")
+  }
+
+  private static func makeInputPanelLanguages(startupMode: StartupMode) -> InputPanelLanguages {
+    guard case .normal = startupMode, let identifier = Bundle.main.bundleIdentifier else {
+      return InputPanelLanguages()
+    }
+    let directory = URL.applicationSupportDirectory.appending(path: identifier)
+    let haas = HaasModelInstallation(applicationSupportDirectory: directory)
+    return InputPanelLanguages(manager: SpeechAnalyzerLocaleManager(haas: haas))
   }
 
   static func makeInitialAppState(
