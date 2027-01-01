@@ -21,6 +21,7 @@ struct OutputVolumeDuckerTests {
     var readOnlyElements: [AudioDeviceID: Set<AudioObjectPropertyElement>] = [:]
     var writeFailures: [AudioDeviceID: Set<AudioObjectPropertyElement>] = [:]
     var roundedVolumeForNextWrite: [AudioObjectPropertyElement: Float] = [:]
+    var volumeStep: Float?
     var writes: [(volume: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement)] = []
     var mutedDeviceIDs: Set<AudioDeviceID> = []
     var muteChanges: [Bool] = []
@@ -100,7 +101,8 @@ struct OutputVolumeDuckerTests {
           guard self.volumes[deviceID]?[element] != nil,
             self.writeFailures[deviceID]?.contains(element) != true
           else { return kAudioHardwareBadObjectError }
-          self.volumes[deviceID]?[element] = self.roundedVolumeForNextWrite.removeValue(forKey: element) ?? volume
+          self.volumes[deviceID]?[element] = self.roundedVolumeForNextWrite.removeValue(forKey: element)
+            ?? self.volumeStep.map { (volume / $0).rounded() * $0 } ?? volume
           return kAudioHardwareNoError
         },
         readOutputMute: { self.mutedDeviceIDs.contains($0) },
@@ -541,6 +543,47 @@ struct OutputVolumeDuckerTests {
     }
     #expect(coreAudio.volumes[3] == (inCallMode ? Self.call : Self.playback))
     #expect(coreAudio.volumes[2] == [Self.main: 0.6])
+  }
+
+  @Test(arguments: [false, true])
+  func reconnectUsesRoundingToleranceOnlyWithoutReadback(readBackBeforeDisconnect: Bool) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.deviceUIDs[1] = "output"
+    coreAudio.volumes[1] = [Self.main: 0.75]
+    let ducker = makeDucker(makeSettings(level: 9.0 / 32), coreAudio)
+    let rounded: Float = 5.0 / 16
+    let changedWhileDisconnected: Float = 0.3
+    coreAudio.volumeStep = 1.0 / 16
+    var volumeBeforeDisconnect: Float?
+    coreAudio.onSleep = { duration in
+      if duration == .milliseconds(100) {
+        coreAudio.onSleep = nil
+        volumeBeforeDisconnect = coreAudio.volumes[1]?[Self.main]
+        if !readBackBeforeDisconnect {
+          coreAudio.deviceUIDs[1] = nil
+          coreAudio.volumes[1] = nil
+          coreAudio.defaultOutputDeviceID = nil
+          ducker.handleOutputDeviceChanged()
+        }
+      }
+    }
+    ducker.openPanel()
+    await waitForVolume(ducker)
+    try #require(volumeBeforeDisconnect == rounded)
+    if readBackBeforeDisconnect {
+      coreAudio.deviceUIDs[1] = nil
+      coreAudio.volumes[1] = nil
+      coreAudio.defaultOutputDeviceID = nil
+      ducker.handleOutputDeviceChanged()
+    }
+    ducker.restore()
+
+    coreAudio.deviceUIDs[3] = "output"
+    coreAudio.volumes[3] = [Self.main: readBackBeforeDisconnect ? changedWhileDisconnected : rounded]
+    ducker.handleOutputDeviceChanged()
+    #expect(coreAudio.volumes[3] == [
+      Self.main: readBackBeforeDisconnect ? changedWhileDisconnected : 0.75
+    ])
   }
 
   @Test(arguments: [false, true])

@@ -14,7 +14,10 @@ struct DisconnectedOutputChanges {
     let observed: Float?
 
     func stillMatches(_ current: Float) -> Bool {
-      abs(current - written) < 0.001 || observed.map { abs(current - $0) < 0.001 } == true
+      if let observed {
+        return abs(current - written) < 0.001 || abs(current - observed) < 0.001
+      }
+      return abs(current - written) <= 1.0 / 32
     }
   }
 
