@@ -44,21 +44,19 @@ struct OtherSpeechModelRow<Options: View>: View {
   var body: some View {
     VStack(alignment: .leading) {
       SpeechModelRow(name: name) {
-        HStack(alignment: .firstTextBaseline) {
+        HStack {
           size
             .foregroundStyle(.secondary)
-            .frame(minWidth: 60, alignment: .leading)
           Button(action: showLicense) {
             Text("License").foregroundStyle(Color(nsColor: .linkColor))
           }
           .buttonStyle(.plain)
           .accessibilityAddTraits(.isLink)
-        }
-      } controls: {
-        HStack {
           options()
-          installButton.frame(width: 96, alignment: .trailing)
         }
+        .frame(minHeight: 22)
+      } controls: {
+        installButton
       }
       statusDetail
     }

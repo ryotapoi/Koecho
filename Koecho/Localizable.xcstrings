@@ -800,6 +800,16 @@
         }
       }
     },
+    "Haas Options" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas のオプション"
+          }
+        }
+      }
+    },
     "HaasCoreML and Haas-ja-v1.5-CoreML are licensed under Apache 2.0." : {
       "localizations" : {
         "ja" : {
@@ -1062,6 +1072,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "長い（1.1秒）"
+          }
+        }
+      }
+    },
+    "Longer listens further ahead before deciding." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長いほど、先の音声まで聞いてから文字を決めます。"
           }
         }
       }
@@ -1364,16 +1384,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Option"
-          }
-        }
-      }
-    },
-    "Options…" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オプション…"
           }
         }
       }
@@ -2140,12 +2150,12 @@
         }
       }
     },
-    "Shorter shows text sooner. Longer listens further ahead before deciding." : {
+    "Shorter shows text sooner." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "短いほど早く文字が出ます。長いほど、先の音声まで聞いてから文字を決めます。"
+            "value" : "短いほど早く文字が出ます。"
           }
         }
       }

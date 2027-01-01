@@ -6,11 +6,20 @@ struct HaasOptionsButton: View {
   @State private var isPresented = false
 
   var body: some View {
-    Button("Options…") { isPresented = true }
-      .buttonStyle(.bordered)
-      .popover(isPresented: $isPresented, arrowEdge: .bottom) {
-        HaasLookaheadPicker(selection: $selection)
-      }
+    Button {
+      isPresented = true
+    } label: {
+      Label("Haas Options", systemImage: "gearshape")
+        .labelStyle(.iconOnly)
+        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+        .frame(minWidth: 24, minHeight: 22)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .help("Haas Options")
+    .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+      HaasLookaheadPicker(selection: $selection)
+    }
   }
 }
 
@@ -19,21 +28,31 @@ struct HaasLookaheadPicker: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Picker("Lookahead", selection: $selection) {
-        ForEach(HaasLookahead.allCases, id: \.self) { lookahead in
-          label(for: lookahead).tag(lookahead)
+      HStack {
+        Text("Lookahead")
+          .accessibilityHidden(true)
+        Spacer(minLength: 16)
+        Picker("Lookahead", selection: $selection) {
+          ForEach(HaasLookahead.allCases, id: \.self) { lookahead in
+            label(for: lookahead).tag(lookahead)
+          }
         }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
       }
-      .pickerStyle(.radioGroup)
-      Text("Shorter shows text sooner. Longer listens further ahead before deciding.")
-        .font(.caption)
-        .foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 2) {
+        Text("Shorter shows text sooner.")
+        Text("Longer listens further ahead before deciding.")
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
       Text("Applies the next time Haas starts listening.")
         .font(.caption)
         .foregroundStyle(.secondary)
     }
     .padding(16)
-    .frame(width: 300, alignment: .leading)
+    .fixedSize(horizontal: true, vertical: false)
   }
 
   private func label(for lookahead: HaasLookahead) -> Text {

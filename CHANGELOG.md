@@ -8,7 +8,7 @@ Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi
 
 ### New features
 
-- Japanese (Haas) is available for on-device voice input. Download the INT8 model in Manage Languages → Other, then select it from the language list. Use Options to choose short, standard, or long lookahead for the next listening session.
+- Japanese (Haas) is available for on-device voice input. Download the INT8 model in Manage Languages → Other, then select it from the language list. Use the gear next to License to choose short, standard, or long lookahead for the next listening session.
 
 ## 2.2.13 — 2027-01-01
 
