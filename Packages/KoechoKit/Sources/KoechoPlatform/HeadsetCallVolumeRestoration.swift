@@ -101,7 +101,7 @@ final class HeadsetCallVolumeRestoration {
   func applyWithMainOutputVolume() {
     guard !pending.isEmpty, coreAudio.supportsMainOutputVolume(deviceID) else { return }
     for (element, volume) in pending.volumes {
-      if restoreVolume(volume.target, on: element) {
+      if coreAudio.restoreOutputVolume(volume.target, deviceID: deviceID, element: element) {
         pending.volumes[element] = nil
       }
     }
@@ -123,15 +123,6 @@ final class HeadsetCallVolumeRestoration {
         applyWithMainOutputVolume()
       }
     }
-  }
-
-  private func restoreVolume(_ target: Float, on element: AudioObjectPropertyElement) -> Bool {
-    guard let before = coreAudio.readOutputVolume(deviceID, element) else { return false }
-    if abs(before - target) < 0.001 { return true }
-    guard coreAudio.setOutputVolume(target, deviceID, element) == noErr,
-      let after = coreAudio.readOutputVolume(deviceID, element)
-    else { return false }
-    return after != before && abs(after - target) <= 1.0 / 32
   }
 
   private func finishIfRestored() {

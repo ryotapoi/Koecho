@@ -27,6 +27,7 @@ struct OutputVolumeDuckerTests {
     var mutedDeviceIDs: Set<AudioDeviceID> = []
     var muteChanges: [Bool] = []
     var dropsCallRestorationWrites = false
+    var dropsCallUnmuteWrites = false
     var addedListeners: [OutputVolumeDuckerListenerRegistration] = []
     var removedListeners: [OutputVolumeDuckerListenerRegistration] = []
     var onRemoveListener: (() -> Void)?
@@ -117,7 +118,7 @@ struct OutputVolumeDuckerTests {
         readOutputMute: { self.mutedDeviceIDs.contains($0) },
         setMute: { mute, deviceID in
           self.muteChanges.append(mute)
-          if self.dropsCallRestorationWrites, !mute,
+          if self.dropsCallRestorationWrites || self.dropsCallUnmuteWrites, !mute,
             self.volumes[deviceID]?[OutputVolumeDuckerTests.main] != nil
           { return noErr }
           if mute {
@@ -557,6 +558,99 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[2] == [Self.main: 0.6])
   }
 
+  @Test(arguments: [false, true], [false, true])
+  func headsetReconnectWaitsForSavedVolume(
+    inCallMode: Bool, userChangedVolume: Bool
+  ) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    if inCallMode { coreAudio.switchHeadsetMode() }
+    coreAudio.deviceUIDs[1] = "headset"
+    let ducker = makeDucker(makeSettings(level: 0.3), coreAudio)
+    ducker.openPanel()
+    await waitForVolume(ducker)
+    let lowered = try #require(coreAudio.volumes[1])
+    coreAudio.deviceUIDs[1] = nil
+    coreAudio.volumes[1] = nil
+    coreAudio.defaultOutputDeviceID = nil
+    ducker.handleOutputDeviceChanged()
+    ducker.restore()
+
+    let original = inCallMode ? Self.call : Self.playback
+    let chosen: [AudioObjectPropertyElement: Float] = inCallMode
+      ? [Self.main: 0.43] : [1: 0.42, 2: 0.52]
+    coreAudio.deviceUIDs[3] = "headset"
+    coreAudio.headsetsByMicrophoneUID = [nil: 3]
+    coreAudio.defaultOutputDeviceID = 3
+    coreAudio.volumes[3] = inCallMode ? [Self.main: 0.7] : [1: 0.3, 2: 0.8]
+    let beforeReconnect = coreAudio.writes.count
+    ducker.handleOutputDeviceChanged()
+    #expect(coreAudio.writes.count == beforeReconnect)
+
+    let saved = userChangedVolume ? chosen : lowered
+    coreAudio.volumes[3] = saved
+    coreAudio.notifyDeviceListChanged()
+    if userChangedVolume {
+      try #require(await waitForCondition(timeout: .seconds(2)) {
+        coreAudio.removedListeners.contains { $0.objectID == 3 }
+      })
+      #expect(coreAudio.writes.count == beforeReconnect)
+      #expect(coreAudio.volumes[3] == chosen)
+    } else {
+      try #require(await waitForCondition(timeout: .seconds(2)) {
+        coreAudio.volumes[3] == original
+      })
+    }
+  }
+
+  enum RightChannelOnReconnect: CaseIterable {
+    case previousFadeStep
+    case changedWhileDisconnected
+    case changedAfterSettling
+  }
+
+  @Test(arguments: RightChannelOnReconnect.allCases)
+  func headsetReconnectRestoresBothChannelsAfterTheCallSwitch(
+    rightChannel: RightChannelOnReconnect
+  ) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    coreAudio.volumes[1] = [1: 0.63, 2: 0.63]
+    coreAudio.deviceUIDs[1] = "headset"
+    let ducker = makeDucker(makeSettings(level: 0.3), coreAudio)
+    ducker.openPanel()
+    await ducker.captureWillStart()
+    coreAudio.switchHeadsetModeLater(after: .milliseconds(135))
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    let rightStep = try #require(coreAudio.writes.last { $0.element == 2 && $0.volume > 0.3 })
+    try #require(abs(rightStep.volume - 0.355) < 0.001)
+    try #require(coreAudio.writes.last { $0.element == 2 }?.volume == 0.3)
+    coreAudio.deviceUIDs[1] = nil
+    coreAudio.volumes[1] = nil
+    coreAudio.defaultOutputDeviceID = nil
+    ducker.handleOutputDeviceChanged()
+    ducker.restore()
+
+    coreAudio.deviceUIDs[3] = "headset"
+    coreAudio.headsetsByMicrophoneUID = [nil: 3]
+    coreAudio.defaultOutputDeviceID = 3
+    let changedWhileDisconnected = rightChannel == .changedWhileDisconnected
+    coreAudio.volumes[3] = [1: 0.3, 2: changedWhileDisconnected ? 0.49 : 0.355]
+    if !changedWhileDisconnected { coreAudio.writeFailures[3] = [2] }
+    ducker.handleOutputDeviceChanged()
+    try #require(await waitForCondition(timeout: .seconds(2)) {
+      coreAudio.volumes[3]?[1] == 0.63
+    })
+    if rightChannel == .changedAfterSettling {
+      coreAudio.volumes[3]?[2] = 0.49
+    }
+    coreAudio.writeFailures[3] = nil
+    ducker.handleOutputDeviceChanged()
+    let expectedRight: Float = rightChannel == .previousFadeStep ? 0.63 : 0.49
+    #expect(coreAudio.volumes[3] == [1: 0.63, 2: expectedRight])
+  }
+
   @Test(arguments: [false, true])
   func failedRestoreFadeKeepsOriginalVolumeOnlyForDisconnect(disconnects: Bool) async throws {
     let coreAudio = CoreAudioSpy()
@@ -786,8 +880,15 @@ struct OutputVolumeDuckerTests {
     #expect(retryIntervals.count == 9)
   }
 
-  @Test(arguments: [false, true])
-  func reconnectClearsMuteLeftByKoecho(inCallMode: Bool) async throws {
+  enum ReconnectedMuteMode: CaseIterable {
+    case playback
+    case call
+    case callRejectsUnmute
+  }
+
+  @Test(arguments: ReconnectedMuteMode.allCases)
+  func reconnectClearsMuteLeftByKoecho(mode: ReconnectedMuteMode) async throws {
+    let inCallMode = mode != .playback
     let coreAudio = CoreAudioSpy()
     coreAudio.connectHeadset()
     if inCallMode { coreAudio.switchHeadsetMode() }
@@ -804,13 +905,66 @@ struct OutputVolumeDuckerTests {
     ducker.handleOutputDeviceChanged()
     ducker.restore()
     coreAudio.deviceUIDs[3] = "headset"
+    coreAudio.headsetsByMicrophoneUID = [nil: 3]
+    coreAudio.dropsCallUnmuteWrites = mode == .callRejectsUnmute
+    let muteWritesBeforeReconnect = coreAudio.muteChanges.count
     coreAudio.mutedDeviceIDs = [3]
     coreAudio.volumes[3] = lowered
     coreAudio.notifyDeviceListChanged()
 
+    if mode == .callRejectsUnmute {
+      try #require(await waitForCondition(timeout: .seconds(2)) {
+        coreAudio.volumes[3] == Self.call && coreAudio.muteChanges.count >= muteWritesBeforeReconnect + 4
+      })
+      let retriedAfterLimit = try await waitForCondition(timeout: .milliseconds(100)) {
+        coreAudio.muteChanges.count > muteWritesBeforeReconnect + 4
+      }
+      #expect(!retriedAfterLimit)
+      #expect(coreAudio.mutedDeviceIDs.contains(3))
+      return
+    }
     try #require(
       await waitForCondition(timeout: .seconds(2)) { !coreAudio.mutedDeviceIDs.contains(3) })
     #expect(coreAudio.volumes[3] == (inCallMode ? Self.call : Self.playback))
+  }
+
+  @Test func returningToCallModeAfterReconnectKeepsTheRecordingMuted() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    coreAudio.deviceUIDs[1] = "headset"
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    await startCapture(ducker, coreAudio)
+    try #require(coreAudio.mutedDeviceIDs.contains(1))
+    coreAudio.switchHeadsetMode()
+    let loweredPlayback = try #require(coreAudio.volumes[1])
+    coreAudio.deviceUIDs[1] = nil
+    coreAudio.volumes[1] = nil
+    coreAudio.defaultOutputDeviceID = nil
+    ducker.handleOutputDeviceChanged()
+    ducker.restore()
+
+    coreAudio.headsetsByMicrophoneUID = [nil: 3]
+    coreAudio.deviceUIDs[3] = "headset"
+    coreAudio.defaultOutputDeviceID = 3
+    coreAudio.volumes[3] = loweredPlayback
+    coreAudio.mutedDeviceIDs = [3]
+    ducker.handleOutputDeviceChanged()
+    try #require(await waitForCondition(timeout: .seconds(2)) {
+      coreAudio.volumes[3] == Self.playback && coreAudio.mutedDeviceIDs.isEmpty
+    })
+    ducker.openPanel()
+    await waitForVolume(ducker)
+    await ducker.captureWillStart()
+    coreAudio.volumes[3] = Self.call
+    coreAudio.mutedDeviceIDs = [3]
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    #expect(coreAudio.mutedDeviceIDs.contains(3))
+    ducker.captureWillStop()
+    coreAudio.volumes[3] = Self.playback
+    coreAudio.mutedDeviceIDs = [3]
+    ducker.restore()
+    await waitForVolume(ducker)
   }
 
   @Test(arguments: [false, true])
@@ -879,7 +1033,9 @@ struct OutputVolumeDuckerTests {
     coreAudio.headsetsByMicrophoneUID = [nil: 3]
     coreAudio.defaultOutputDeviceID = 3
     ducker.handleOutputDeviceChanged()
-    try #require(coreAudio.volumes[3] == Self.playback)
+    try #require(await waitForCondition(timeout: .seconds(2)) {
+      coreAudio.volumes[3] == Self.playback
+    })
     try #require(coreAudio.mutedDeviceIDs.isEmpty)
 
     coreAudio.mutedDeviceIDs.insert(3)

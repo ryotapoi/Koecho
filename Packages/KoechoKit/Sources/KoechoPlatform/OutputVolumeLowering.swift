@@ -12,6 +12,12 @@ struct DisconnectedOutputChanges {
     let original: Float
     let written: Float
     let observed: Float?
+    let previousFadeStep: Float?
+
+    func matchesPreviousFadeStep(_ current: Float) -> Bool {
+      guard let previousFadeStep else { return false }
+      return abs(current - previousFadeStep) < 0.001
+    }
 
     func stillMatches(_ current: Float) -> Bool {
       if let observed {
@@ -50,8 +56,10 @@ final class OutputVolumeLowering {
   private let coreAudio: OutputVolumeDuckerCoreAudio
   private var startingModeRestoreVolumes: Volumes
   private var lastWrittenStartingModeVolumes: Volumes = [:]
+  private var previousUnconfirmedChannelFadeVolumes: Volumes = [:]
   private var observedWrittenVolumes: Volumes = [:]
   private let startedWithChannelVolumes: Bool
+  private let isBluetoothOutput: Bool
   private let callVolumeRestoration: HeadsetCallVolumeRestoration
   private let recoverCallVolumes: @MainActor (Bool) -> Volumes
 
@@ -91,6 +99,7 @@ final class OutputVolumeLowering {
     self.callVolumeRestoration = callVolumeRestoration
     self.recoverCallVolumes = recoverCallVolumes
     deviceUID = coreAudio.deviceUID(deviceID)
+    isBluetoothOutput = coreAudio.isBluetoothOutput(deviceID)
     let pendingCallVolumes = coreAudio.supportsMainOutputVolume(deviceID)
       ? callVolumeRestoration.takeVolumesForLowering() : [:]
     let recoveringVolumes = reconnectingVolumes.merging(pendingCallVolumes) { _, original in original }
@@ -164,7 +173,8 @@ final class OutputVolumeLowering {
     for (element, volume) in original {
       guard let last = written[element], last != volume else { continue }
       changes.volumes[element] = .init(
-        original: volume, written: last, observed: observedWrittenVolumes[element])
+        original: volume, written: last, observed: observedWrittenVolumes[element],
+        previousFadeStep: previousUnconfirmedChannelFadeVolumes[element])
     }
     return changes
   }
@@ -253,6 +263,7 @@ final class OutputVolumeLowering {
 
   private func sampleVolumesAndMute() {
     let current = coreAudio.outputVolumes(of: deviceID)
+    for element in current.keys { previousUnconfirmedChannelFadeVolumes[element] = nil }
     settledVolumes.merge(current) { settled, _ in settled }
     observedWrittenVolumes.merge(current) { firstReadback, _ in firstReadback }
     settledMuted = coreAudio.isMuted(deviceID)
@@ -331,9 +342,8 @@ final class OutputVolumeLowering {
   }
 
   private func adjustCallVolumes() {
-    if staysMuted { mute() }
     if startedWithChannelVolumes, hasMainVolume, originalCallVolumes.isEmpty, !userChoseCallVolume {
-      callVolumeRestoration.applyWithMainOutputVolume()
+      if !staysMuted { callVolumeRestoration.applyWithMainOutputVolume() }
       let lowersCallVolume = effect == .lowerThroughHeadsetSwitch
       let reconnectingVolumes = recoverCallVolumes(staysMuted || lowersCallVolume)
       let pendingCallVolumes = lowersCallVolume ? callVolumeRestoration.takeVolumesForLowering() : [:]
@@ -347,7 +357,12 @@ final class OutputVolumeLowering {
         write(loweredCallVolumes)
       }
     }
-    if !staysMuted { unmute() }
+    if staysMuted {
+      mute()
+      if !callVolumeRestoration.ownsMute { callVolumeRestoration.applyWithMainOutputVolume() }
+    } else {
+      unmute()
+    }
   }
 
   private var loweredCallVolumes: Volumes { originalCallVolumes.mapValues { min($0, callLevel) } }
@@ -467,6 +482,7 @@ final class OutputVolumeLowering {
     to target: Volumes, steps: Int, interval: Duration, _ token: AsyncOperationToken,
     progress: (Float) -> Float
   ) async throws -> Set<AudioObjectPropertyElement> {
+    let tracksChannelFade = isBluetoothOutput && startedWithChannelVolumes && isLowered
     let start = coreAudio.outputVolumes(of: deviceID)
     let changes = target.filter { loweredElements.contains($0.key) && start[$0.key] != $0.value }
     guard !changes.isEmpty else { return [] }
@@ -476,18 +492,21 @@ final class OutputVolumeLowering {
       let fraction = progress(Float(step) / Float(steps))
       for (element, volume) in changes {
         let from = start[element] ?? volume
-        _ = setVolume(from + (volume - from) * fraction, on: element)
+        _ = setVolume(
+          from + (volume - from) * fraction, on: element, tracksChannelFade: tracksChannelFade)
       }
     }
     try await pause(interval, token)
-    return headsetSwitchedDuringFade ? [] : write(changes)
+    return headsetSwitchedDuringFade ? [] : write(changes, tracksChannelFade: tracksChannelFade)
   }
 
   @discardableResult
-  private func write(_ volumes: Volumes) -> Set<AudioObjectPropertyElement> {
+  private func write(
+    _ volumes: Volumes, tracksChannelFade: Bool = false
+  ) -> Set<AudioObjectPropertyElement> {
     var failedElements: Set<AudioObjectPropertyElement> = []
     for (element, volume) in volumes {
-      let status = setVolume(volume, on: element)
+      let status = setVolume(volume, on: element, tracksChannelFade: tracksChannelFade)
       if status == noErr {
         logger.info("Set output volume of device \(self.deviceID), element \(element) to \(volume)")
       } else {
@@ -500,12 +519,18 @@ final class OutputVolumeLowering {
     return failedElements
   }
 
-  private func setVolume(_ volume: Float, on element: AudioObjectPropertyElement) -> OSStatus {
+  private func setVolume(
+    _ volume: Float, on element: AudioObjectPropertyElement, tracksChannelFade: Bool
+  ) -> OSStatus {
     let writesStartingMode = isInStartingMode
     let status = coreAudio.setOutputVolume(volume, deviceID, element)
     guard status == noErr else { return status }
     observedWrittenVolumes[element] = nil
     if writesStartingMode {
+      if lastWrittenStartingModeVolumes[element] != volume {
+        previousUnconfirmedChannelFadeVolumes[element] =
+          tracksChannelFade ? lastWrittenStartingModeVolumes[element] : nil
+      }
       lastWrittenStartingModeVolumes[element] = volume
     } else if startedWithChannelVolumes {
       lastWrittenSwitchedCallVolumes[element] = volume
@@ -516,6 +541,12 @@ final class OutputVolumeLowering {
   private func mute() {
     guard !userUnmuted else { return }
     guard !keepsUserMute, leftCurrentModeMuted || !coreAudio.isMuted(deviceID) else { return }
+    if hasMainVolume, callVolumeRestoration.ownsMute, coreAudio.isMuted(deviceID) {
+      isMuted = true
+      leavesCallMuted = true
+      callVolumeRestoration.takeMute()
+      return
+    }
     let status = coreAudio.setMute(true, deviceID)
     guard status == noErr else {
       logger.warning("Failed to mute device \(self.deviceID) (status \(status))")

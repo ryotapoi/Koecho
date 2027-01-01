@@ -45,12 +45,20 @@ public final class OutputVolumeDucker: VolumeDucking {
     var originals: OutputVolumeLowering.Volumes { changes.volumes.mapValues(\.original) }
   }
 
+  private struct ReconnectSettlement {
+    let deviceID: AudioDeviceID
+    var timer: Task<Void, Never>?
+    var owner = AsyncOperationOwner()
+  }
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "OutputVolumeDucker")
+  private static let bluetoothReconnectSettlingTime = Duration.milliseconds(300)
   private static let initialReconnectDelay = Duration.milliseconds(100)
   private static let maximumReconnectDelay = Duration.seconds(2)
   private let settings: VolumeDuckingSettings
   private let voiceInput: VoiceInputSettings
   @ObservationIgnored private let coreAudio: OutputVolumeDuckerCoreAudio
+  @ObservationIgnored private var reconnectSettlements: [String: ReconnectSettlement] = [:]
 
   public private(set) var isDucked = false
 
@@ -88,6 +96,7 @@ public final class OutputVolumeDucker: VolumeDucking {
     cancelMicrophoneObservation?()
     removeOutputDeviceListener()
     reconnectRetry?.cancel()
+    for settlement in reconnectSettlements.values { settlement.timer?.cancel() }
     if let deviceListListener { coreAudio.removePropertyListener(deviceListListener) }
     for listener in reconnectModeListeners.values { coreAudio.removePropertyListener(listener) }
     for lowering in lowerings.values where !lowering.isRestored { lowering.restoreImmediately() }
@@ -211,6 +220,11 @@ public final class OutputVolumeDucker: VolumeDucking {
       pendingDeviceIDs.insert(deviceID)
       observeReconnectMode(deviceID)
     }
+    for (uid, settlement) in reconnectSettlements
+    where disconnectedChanges[uid] == nil || coreAudio.deviceIDForUID(uid) != settlement.deviceID {
+      settlement.timer?.cancel()
+      reconnectSettlements[uid] = nil
+    }
     for (deviceID, listener) in reconnectModeListeners where !pendingDeviceIDs.contains(deviceID) {
       coreAudio.removePropertyListener(listener)
       reconnectModeListeners[deviceID] = nil
@@ -255,26 +269,65 @@ public final class OutputVolumeDucker: VolumeDucking {
     return volumes.isEmpty || pending[mode(of: volumes)] != nil
   }
 
+  private func bluetoothReconnectIsSettled(uid: String, deviceID: AudioDeviceID) -> Bool {
+    guard coreAudio.isBluetoothOutput(deviceID) else { return true }
+    if let current = reconnectSettlements[uid], current.deviceID == deviceID {
+      return current.timer == nil
+    }
+    reconnectSettlements[uid]?.timer?.cancel()
+    let sleep = coreAudio.sleep
+    var settlement = ReconnectSettlement(deviceID: deviceID)
+    let token = settlement.owner.begin()
+    settlement.timer = Task { [weak self] in
+      do { try await sleep(Self.bluetoothReconnectSettlingTime) } catch { return }
+      guard let self, coreAudio.deviceIDForUID(uid) == deviceID else { return }
+      reconnectSettlements[uid]?.owner.applyIfCurrent(token) {
+        reconnectSettlements[uid]?.timer = nil
+        retryReconnectedDevices(matchingCurrentModeOnly: true)
+      }
+    }
+    reconnectSettlements[uid] = settlement
+    return false
+  }
+
   private func recoverChanges(
     uid: String, deviceID: AudioDeviceID, resumingDucking: Bool
   ) -> RecoveredVolumes? {
+    guard disconnectedChanges[uid] != nil, bluetoothReconnectIsSettled(uid: uid, deviceID: deviceID)
+    else { return nil }
     let current = coreAudio.outputVolumes(of: deviceID)
     guard !current.isEmpty else { return nil }
     let mode = mode(of: current)
     guard var changes = disconnectedChanges[uid]?[mode] else { return nil }
-    if changes.shouldUnmute, let isMuted = coreAudio.readOutputMute(deviceID),
-      !isMuted || (coreAudio.setMute(false, deviceID) == noErr
-        && coreAudio.readOutputMute(deviceID) == false)
-    {
-      changes.shouldUnmute = false
+    if changes.shouldUnmute {
+      if mode == .main && coreAudio.isBluetoothOutput(deviceID) {
+        let restoration = callVolumeRestoration(for: deviceID)
+        restoration.wait(toRestore: [:], disconnectedChanges: .init(shouldUnmute: true))
+        if !resumingDucking { restoration.applyWithMainOutputVolume() }
+        changes.shouldUnmute = false
+      } else if let isMuted = coreAudio.readOutputMute(deviceID),
+        !isMuted || (coreAudio.setMute(false, deviceID) == noErr
+          && coreAudio.readOutputMute(deviceID) == false)
+      {
+        changes.shouldUnmute = false
+      }
+    }
+    let hasChannelAtLastWrite = mode == .channels && changes.volumes.contains { element, change in
+      current[element].map { abs($0 - change.written) < 0.001 } == true
     }
     var recovered = DisconnectedOutputChanges()
     for (element, change) in changes.volumes {
       guard let volume = current[element] else { continue }
-      if change.stillMatches(volume) {
+      let matchesPreviousFade = hasChannelAtLastWrite && change.matchesPreviousFadeStep(volume)
+      if change.stillMatches(volume) || matchesPreviousFade {
         if resumingDucking {
           recovered.volumes[element] = change
-        } else if coreAudio.setOutputVolume(change.original, deviceID, element) != noErr {
+        } else if !restoreReconnectedVolume(change.original, deviceID: deviceID, element: element) {
+          if matchesPreviousFade {
+            changes.volumes[element] = .init(
+              original: change.original, written: change.written, observed: volume,
+              previousFadeStep: nil)
+          }
           continue
         }
       }
@@ -283,6 +336,15 @@ public final class OutputVolumeDucker: VolumeDucking {
     disconnectedChanges[uid]?[mode] = changes.isEmpty ? nil : changes
     if disconnectedChanges[uid]?.isEmpty == true { disconnectedChanges[uid] = nil }
     return recovered.isEmpty ? nil : RecoveredVolumes(uid: uid, mode: mode, changes: recovered)
+  }
+
+  private func restoreReconnectedVolume(
+    _ target: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement
+  ) -> Bool {
+    if coreAudio.isBluetoothOutput(deviceID) {
+      return coreAudio.restoreOutputVolume(target, deviceID: deviceID, element: element)
+    }
+    return coreAudio.setOutputVolume(target, deviceID, element) == noErr
   }
 
   private func mode(of volumes: OutputVolumeLowering.Volumes) -> OutputVolumeMode {
@@ -351,6 +413,7 @@ public final class OutputVolumeDucker: VolumeDucking {
     if effect != .lower, existing == nil, isCapturing { return }
     let reconnecting: RecoveredVolumes?
     if existing == nil, let uid = coreAudio.deviceUID(deviceID), disconnectedChanges[uid] != nil {
+      guard bluetoothReconnectIsSettled(uid: uid, deviceID: deviceID) else { return }
       let current = coreAudio.outputVolumes(of: deviceID)
       let pending = disconnectedChanges[uid]?[mode(of: current)]
       let wasMutedByKoecho = pending?.shouldUnmute == true
@@ -362,10 +425,7 @@ public final class OutputVolumeDucker: VolumeDucking {
       if effect != .lower, existing == nil, coreAudio.isMuted(deviceID), !ownsCallMute { return }
       reconnecting = nil
     }
-    let callVolumeRestoration =
-      callVolumeRestorations[deviceID]
-      ?? HeadsetCallVolumeRestoration(deviceID: deviceID, coreAudio: coreAudio)
-    callVolumeRestorations[deviceID] = callVolumeRestoration
+    let callVolumeRestoration = callVolumeRestoration(for: deviceID)
     guard
       let lowering = existing
         ?? OutputVolumeLowering(
@@ -387,6 +447,13 @@ public final class OutputVolumeDucker: VolumeDucking {
     if lowering.deviceUID != nil { observeDeviceList() }
     lowering.lower(to: settings.volumeDuckingLevel, effect: effect)
     if isCapturing { lowering.captureDidStart() }
+  }
+
+  private func callVolumeRestoration(for deviceID: AudioDeviceID) -> HeadsetCallVolumeRestoration {
+    if let restoration = callVolumeRestorations[deviceID] { return restoration }
+    let restoration = HeadsetCallVolumeRestoration(deviceID: deviceID, coreAudio: coreAudio)
+    callVolumeRestorations[deviceID] = restoration
+    return restoration
   }
 
   private func effect(on deviceID: AudioDeviceID) -> OutputVolumeLowering.Effect? {

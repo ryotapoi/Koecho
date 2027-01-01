@@ -20,6 +20,17 @@ struct OutputVolumeDuckerCoreAudio {
   let observeMicrophoneUsage: @MainActor (@escaping @MainActor () -> Void) -> @MainActor () -> Void
   let sleep: @MainActor (Duration) async throws -> Void
 
+  func restoreOutputVolume(
+    _ target: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement
+  ) -> Bool {
+    guard let before = readOutputVolume(deviceID, element) else { return false }
+    if abs(before - target) < 0.001 { return true }
+    guard setOutputVolume(target, deviceID, element) == noErr,
+      let after = readOutputVolume(deviceID, element)
+    else { return false }
+    return after != before && abs(after - target) <= 1.0 / 32
+  }
+
   func isMuted(_ deviceID: AudioDeviceID) -> Bool {
     readOutputMute(deviceID) == true
   }
