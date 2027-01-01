@@ -479,7 +479,8 @@ extension InputPanelControllerTests {
 
   @Test func manualScriptLocksEditorWithAnActiveJapaneseComposition() async throws {
     let engine = MockVoiceInputEngine()
-    let ctx = makeController(makeEngine: { engine })
+    let ducker = MockVolumeDucker()
+    let ctx = makeController(makeEngine: { engine }, ducker: ducker)
     let shortcut = ShortcutKey(modifiers: [.command, .shift], character: "c")!
     let script = Script(name: "Uppercase", scriptPath: "tr a-z A-Z", shortcutKey: shortcut)
     ctx.appState.settings.script.scripts = [script]
@@ -513,6 +514,7 @@ extension InputPanelControllerTests {
     let manual = try #require(ctx.controller.shortcutScriptTask)
     for _ in 0..<100 where engine.state != .stopping { await Task.yield() }
     try #require(engine.state == .stopping)
+    #expect(ducker.restoreCallCount == 0)
     #expect(refusedEditsWhileLocking == 0)
     #expect(!view.isEditable)
     #expect(!view.hasMarkedText())
@@ -522,6 +524,8 @@ extension InputPanelControllerTests {
 
     finishStop.continuation.finish()
     await manual.value
+    #expect(ducker.restoreCallCount == 0)
+    #expect(ducker.duckCallCount == 1)
     #expect(view.isEditable)
     #expect(view.string == "BODY変換中")
     #expect(ctx.appState.inputText == "BODY変換中")

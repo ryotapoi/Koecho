@@ -1835,7 +1835,7 @@ extension InputPanelControllerTests {
     #expect(engine.startCallCount == (voiceEnabled ? 2 : 0))
     #expect(engine.state == (voiceEnabled ? .listening : .idle))
     #expect(ducker.restoreCallCount == 0)
-    #expect(ducker.duckCallCount == (voiceEnabled ? 2 : 0))
+    #expect(ducker.duckCallCount == (voiceEnabled ? 1 : 0))
     if voiceEnabled {
       engine.emitFinal("続き")
       #expect(ctx.appState.inputText == "原稿続き")

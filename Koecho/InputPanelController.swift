@@ -145,7 +145,7 @@ final class InputPanelController {
       pinInitialApplication: appState.settings.paste.pinsApplicationAtInputStart
     )
     appState.voiceReadiness = voiceEnabled ? .preparing : .off
-    lifecycleManager.show(from: openingApplication, duckVolume: voiceEnabled)
+    lifecycleManager.show(from: openingApplication)
     if voiceEnabled { voiceCoordinator.prepareForShow() }
     else { voiceCoordinator.resetState() }
     clearTextView(in: editor.round, startEngine: voiceEnabled)
@@ -251,7 +251,6 @@ final class InputPanelController {
       appState.reportOperationFailure(
         scriptService.scriptErrorMessage(for: error, script: job.script))
       if appState.settings.voiceInput.isVoiceInputEnabled {
-        lifecycleManager.duckVolumeForVoiceInput()
         voiceCoordinator.resumeAfterScript()
       } else {
         voiceCoordinator.finishScriptSpeech()
@@ -284,8 +283,7 @@ final class InputPanelController {
       appState.setInputText(input)
       appState.reportOperationFailure(errorMessage(for: error))
       let voiceEnabled = appState.settings.voiceInput.isVoiceInputEnabled
-      lifecycleManager.duckVolumeForVoiceInput()
-      panel.makeKeyAndOrderFront(nil)
+      lifecycleManager.revealPanel()
       if voiceEnabled { voiceCoordinator.prepareForShow() }
       clearTextView(in: editor.round, startEngine: voiceEnabled)
       logger.error("Paste failed: \(error)")
@@ -343,6 +341,9 @@ final class InputPanelController {
       }
     guard appState.changeRecognition(change) else { return false }
     if appState.inputPanel.isEditing, changesEngine {
+      if case .enabled(let enabled) = change {
+        lifecycleManager.setVoiceInputEnabled(enabled)
+      }
       if voiceInput.isVoiceInputEnabled {
         await voiceCoordinator.switchEngine()
       } else {

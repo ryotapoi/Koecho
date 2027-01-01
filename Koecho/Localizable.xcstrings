@@ -924,12 +924,12 @@
         }
       }
     },
-    "Lower system volume while input panel is open" : {
+    "Lower system volume when voice input is on" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "入力パネルを開いている間、システム音量を下げる"
+            "value" : "音声入力がオンのときにシステム音量を下げる"
           }
         }
       }
@@ -2020,16 +2020,6 @@
         }
       }
     },
-    "System output volume will be lowered to this level (or kept as-is if already lower) while the input panel is visible." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "入力パネルが表示されている間、システムの出力音量がこのレベルまで下がります（すでにこれより低い場合はそのまま維持されます）。"
-          }
-        }
-      }
-    },
     "Tap Mode" : {
       "localizations" : {
         "ja" : {
@@ -2280,6 +2270,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "オフの場合、確定時の最前面のアプリに貼り付けます。"
+          }
+        }
+      }
+    },
+    "While the panel is open and voice input is on, output volume is lowered to this level if it is higher." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力パネルを開いて音声入力がオンの間、出力音量がこのレベルより高ければ下げます。"
           }
         }
       }

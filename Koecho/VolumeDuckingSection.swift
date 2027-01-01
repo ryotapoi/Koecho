@@ -7,7 +7,7 @@ struct VolumeDuckingSection: View {
   var body: some View {
     Section("Volume Ducking") {
       Toggle(
-        "Lower system volume while input panel is open", isOn: $volumeDucking.isVolumeDuckingEnabled
+        "Lower system volume when voice input is on", isOn: $volumeDucking.isVolumeDuckingEnabled
       )
       if volumeDucking.isVolumeDuckingEnabled {
         AudioVolumeSettingsRow(label: Text("Target volume")) {
@@ -25,7 +25,7 @@ struct VolumeDuckingSection: View {
           }
         }
         Text(
-          "System output volume will be lowered to this level (or kept as-is if already lower) while the input panel is visible."
+          "While the panel is open and voice input is on, output volume is lowered to this level if it is higher."
         )
         .font(.caption)
         .foregroundStyle(.secondary)

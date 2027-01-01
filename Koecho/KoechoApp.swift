@@ -276,7 +276,7 @@ struct KoechoApp: App {
     case .isHistoryEnabled: String(localized: "Enable History")
     case .hotkeyConfig:
       [String(localized: "Modifier Key"), String(localized: "Tap Mode")].formatted(.list(type: .and))
-    case .isVolumeDuckingEnabled: String(localized: "Lower system volume while input panel is open")
+    case .isVolumeDuckingEnabled: String(localized: "Lower system volume when voice input is on")
     case .volumeDuckingLevel: String(localized: "Target volume")
     case .keepsVolumeWhileMicrophoneInUse: String(localized: "Don't lower while another app uses a microphone")
     case .headsetDucking: String(localized: "When a Bluetooth headset is both microphone and output")

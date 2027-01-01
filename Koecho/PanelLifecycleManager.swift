@@ -21,7 +21,7 @@ final class PanelLifecycleManager {
     self.panel = panel
   }
 
-  func show(from frontmostApplication: NSRunningApplication?, duckVolume: Bool = true) {
+  func show(from frontmostApplication: NSRunningApplication?) {
     appState.discardScriptUndo()
 
     if let app = frontmostApplication,
@@ -33,10 +33,7 @@ final class PanelLifecycleManager {
     }
     appState.errorMessage = nil
     appState.voiceInputNotice = nil
-    if duckVolume {
-      ducker.duck()
-    }
-    panel.makeKeyAndOrderFront(nil)
+    revealPanel()
   }
 
   func clearState() {
@@ -52,8 +49,13 @@ final class PanelLifecycleManager {
     appState.pendingReplacementPattern = nil
   }
 
-  func duckVolumeForVoiceInput() {
-    if appState.settings.voiceInput.isVoiceInputEnabled { ducker.duck() }
+  func revealPanel() {
+    ducker.openPanel(voiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled)
+    panel.makeKeyAndOrderFront(nil)
+  }
+
+  func setVoiceInputEnabled(_ enabled: Bool) {
+    ducker.setVoiceInputEnabled(enabled)
   }
 
   func finishRestoringVolume() async {

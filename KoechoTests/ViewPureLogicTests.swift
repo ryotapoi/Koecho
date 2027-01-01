@@ -135,7 +135,7 @@ struct ViewPureLogicTests {
     (.historyMaxCount, "Max entries"),
     (.historyRetentionDays, "Retention days"),
     (.hotkeyConfig, "Modifier Key"),
-    (.isVolumeDuckingEnabled, "Lower system volume while input panel is open"),
+    (.isVolumeDuckingEnabled, "Lower system volume when voice input is on"),
     (.volumeDuckingLevel, "Target volume"),
     (.headsetDucking, "When a Bluetooth headset is both microphone and output"),
     (.keepsVolumeWhileMicrophoneInUse, "Don't lower while another app uses a microphone"),

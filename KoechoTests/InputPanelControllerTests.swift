@@ -551,8 +551,26 @@ struct InputPanelControllerTests {
     #expect(ducker.duckCallCount == 0)
   }
 
+  @Test func volumeFollowsVoiceButtonWhilePanelStaysOpen() async {
+    let ducker = MockVolumeDucker()
+    let ctx = makeController(ducker: ducker)
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.controller.showPanel()
+    defer { ctx.controller.cancel() }
+
+    #expect(ducker.duckCallCount == 0)
+    await ctx.controller.toggleVoiceInput()
+    #expect(ducker.duckCallCount == 1)
+    await ctx.controller.toggleVoiceInput()
+    #expect(ducker.restoreCallCount == 1)
+    await ctx.controller.toggleVoiceInput()
+    #expect(ducker.duckCallCount == 2)
+    #expect(ctx.appState.isInputPanelVisible)
+  }
+
   @Test(arguments: [false, true])
   func languageShortcutKeepsVoiceModeAndUsesSelectedEngine(voiceEnabled: Bool) async throws {
+    let ducker = MockVolumeDucker()
     var appState: AppState?
     var engines: [MockVoiceInputEngine] = []
     var locales: [String?] = []
@@ -561,7 +579,7 @@ struct InputPanelControllerTests {
       engines.append(engine)
       locales.append(appState?.settings.voiceInput.speechAnalyzerLocale)
       return engine
-    }, languages: testInputPanelLanguages(reserved: ["ja-JP", "en-US"]))
+    }, ducker: ducker, languages: testInputPanelLanguages(reserved: ["ja-JP", "en-US"]))
     appState = ctx.appState
     defer { ctx.controller.cancel() }
     let key = ShortcutKey(modifiers: [.control], character: "l")!
@@ -576,6 +594,8 @@ struct InputPanelControllerTests {
     await ctx.controller.languageShortcutTask?.value
     #expect(ctx.appState.settings.voiceInput.speechAnalyzerLocale == "en-US")
     #expect(ctx.appState.settings.voiceInput.isVoiceInputEnabled == voiceEnabled)
+    #expect(ducker.duckCallCount == (voiceEnabled ? 1 : 0))
+    #expect(ducker.restoreCallCount == 0)
     if !voiceEnabled {
       #expect(engines.last === oldEngine)
       #expect(oldEngine.state == .idle)

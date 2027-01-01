@@ -10,8 +10,16 @@ final class MockVolumeDucker: VolumeDucking {
   var captureWillStartCallCount = 0
   var captureEvents: [Bool] = []
 
-  func duck() {
-    duckCallCount += 1
+  func openPanel(voiceInputEnabled: Bool) {
+    if voiceInputEnabled { duckCallCount += 1 }
+  }
+
+  func setVoiceInputEnabled(_ enabled: Bool) {
+    if enabled {
+      duckCallCount += 1
+    } else {
+      restoreCallCount += 1
+    }
   }
 
   func restore() {

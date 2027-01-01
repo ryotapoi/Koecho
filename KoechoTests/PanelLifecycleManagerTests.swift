@@ -51,18 +51,20 @@ struct PanelLifecycleManagerTests {
     #expect(appState.inputText == "")
   }
 
-  @Test func showCallsDuckerDuck() {
-    let (manager, _, _, ducker, _) = makeManager()
+  @Test func showWithVoiceEnabledDucksVolume() {
+    let (manager, appState, _, ducker, _) = makeManager()
+    appState.settings.voiceInput.isVoiceInputEnabled = true
 
     manager.show(from: NSRunningApplication.current)
 
     #expect(ducker.duckCallCount == 1)
   }
 
-  @Test func showCanSkipVolumeDucking() {
-    let (manager, _, _, ducker, _) = makeManager()
+  @Test func showWithVoiceDisabledSkipsDucking() {
+    let (manager, appState, _, ducker, _) = makeManager()
 
-    manager.show(from: NSRunningApplication.current, duckVolume: false)
+    appState.settings.voiceInput.isVoiceInputEnabled = false
+    manager.show(from: NSRunningApplication.current)
 
     #expect(ducker.duckCallCount == 0)
   }
