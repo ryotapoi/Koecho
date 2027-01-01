@@ -48,6 +48,7 @@ public final class OutputVolumeDucker: VolumeDucking {
   private struct ReconnectSettlement {
     let deviceID: AudioDeviceID
     var timer: Task<Void, Never>?
+    var captureStartedDuringWait = false
     var owner = AsyncOperationOwner()
   }
 
@@ -172,6 +173,9 @@ public final class OutputVolumeDucker: VolumeDucking {
   public func captureDidStart() {
     rememberDisconnectedDevices()
     isCapturing = true
+    for (uid, settlement) in reconnectSettlements where settlement.timer != nil {
+      reconnectSettlements[uid]?.captureStartedDuringWait = true
+    }
     for lowering in lowerings.values { lowering.captureDidStart() }
   }
 
@@ -287,7 +291,8 @@ public final class OutputVolumeDucker: VolumeDucking {
           shouldResumeDuckingAfterReconnect(matchingCurrentModeOnly: false)
         {
           keepVolumeForMicrophoneUseIfNeeded()
-          lowerDefaultOutput()
+          lowerDefaultOutput(
+            captureStartedDuringReconnect: reconnectSettlements[uid]?.captureStartedDuringWait == true)
         }
         restoreReconnectedDevices()
       }
@@ -402,7 +407,7 @@ public final class OutputVolumeDucker: VolumeDucking {
     for lowering in lowerings.values { lowering.restore() }
   }
 
-  private func lowerDefaultOutput() {
+  private func lowerDefaultOutput(captureStartedDuringReconnect: Bool = false) {
     guard !keepsVolumeUntilPanelCloses else { return }
     lowerings = lowerings.filter { $0.value.tracksDisconnection }
     guard let deviceID = coreAudio.defaultOutputDeviceID() else {
@@ -416,7 +421,9 @@ public final class OutputVolumeDucker: VolumeDucking {
       return
     }
     keepsHeadsetVolume = false
-    if effect != .lower, existing == nil, isCapturing { return }
+    if effect != .lower, existing == nil, isCapturing, !captureStartedDuringReconnect {
+      return
+    }
     let reconnecting: RecoveredVolumes?
     if existing == nil, let uid = coreAudio.deviceUID(deviceID), disconnectedChanges[uid] != nil {
       guard bluetoothReconnectIsSettled(uid: uid, deviceID: deviceID) else { return }
