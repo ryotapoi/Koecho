@@ -4,6 +4,25 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
+## 2.2.13 — 2027-01-01
+
+### Changes
+
+- Custom script output is now used exactly as written, including leading and trailing spaces and line breaks. Commands such as `echo` add a line break at the end, which was previously removed and now stays; use `printf '%s'` to leave it out. Output that contains only spaces or line breaks now counts as success, and only empty output is treated as a failure.
+
+### Improvements
+
+- If you keep the volume while another app uses a microphone, the original volume now also comes back when a call or other microphone use starts after the input panel opens. It is not lowered again until the next time you open the panel.
+- When auto-replacement is on, words that were not yet finalized when you run a manual script are now replaced before they reach the script.
+
+### Bug Fixes
+
+- Fixed an issue where clearing the text while voice input was restarting showed "Listening…" even though speech could not be entered yet.
+- Fixed an issue where setting the volume to zero yourself while the input panel had it lowered could be undone when the panel closed.
+- Fixed an issue where, during a call on a Bluetooth headset, using voice input with another microphone made the other person inaudible at the default 5%.
+- When you choose to mute a Bluetooth headset, unmuting it yourself now brings the sound back in cases where it previously stayed silent. Any volume you set after unmuting stays when the panel closes.
+- Fixed an issue where a mute you had set on a Bluetooth headset could be removed when the input panel closed or when the next call started.
+
 ## 2.2.12 — 2027-01-01
 
 ### New Features
