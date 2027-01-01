@@ -2448,6 +2448,7 @@ extension InputPanelControllerTests {
         shortcutKey: shortcut)
     ]
     view.setSelectedRange(NSRange(location: "before|".utf16.count, length: "after".utf16.count))
+    await ctx.controller.voiceCoordinator.restartTranscriberTask?.value
     engine.delegate?.voiceInput(didUpdateVolatile: "クロード ")
     try #require(view.volatileRange != nil)
     if finalizesBeforeExecution {

@@ -21,7 +21,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   private var isSuppressingCallbacks = false
-  private var selectionStartPosition: Int?
+  private var selectionBeforeDrag: [NSValue]?
   private var markedTextEdit: MarkedTextEdit?
 
   private enum MarkedTextEdit {
@@ -586,16 +586,15 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool
   ) {
     resetCaretReplacementPreview()
-    let previousPosition = selectedRange().location
+    let previousSelection = selectedRanges
     super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
     if !isSuppressingCallbacks {
       if stillSelectingFlag {
-        selectionStartPosition = selectionStartPosition ?? previousPosition
+        selectionBeforeDrag = selectionBeforeDrag ?? previousSelection
       } else {
-        let position = selectedRange().location
-        let moved = position != (selectionStartPosition ?? previousPosition)
-        selectionStartPosition = nil
-        onCursorMoved?(position, moved)
+        let moved = selectedRanges != (selectionBeforeDrag ?? previousSelection)
+        selectionBeforeDrag = nil
+        onCursorMoved?(selectedRange().location, moved)
       }
     }
     if !stillSelectingFlag { refreshCaretReplacementPreview() }

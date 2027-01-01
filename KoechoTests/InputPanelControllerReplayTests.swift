@@ -255,6 +255,45 @@ extension InputPanelControllerTests {
     #expect(engine.restartTranscriberCallCount == restartCount + 1)
   }
 
+  @Test(arguments: [false, true])
+  func extendingSelectionFromSameStartRestartsRecognition(dragging: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    let textView = try #require(findVoiceInputTextView(in: ctx.controller))
+    let coordinator = try #require(ctx.controller.voiceCoordinator)
+    try #require(engine.state == .listening)
+    engine.delegate?.voiceInput(didFinalize: "hello")
+    textView.replaceText("hello", selecting: NSRange(location: 0, length: 0))
+    let restartCount = engine.restartTranscriberCallCount
+    let previousSession = engine.recognitionSessionID
+    let selection = NSRange(location: 0, length: 1)
+
+    if dragging {
+      textView.setSelectedRanges(
+        [NSValue(range: selection)], affinity: .downstream, stillSelecting: true)
+      await coordinator.restartTranscriberTask?.value
+      #expect(engine.restartTranscriberCallCount == restartCount)
+      textView.setSelectedRanges(
+        [NSValue(range: selection)], affinity: .downstream, stillSelecting: false)
+    } else {
+      textView.moveRightAndModifySelection(nil)
+    }
+    try #require(textView.selectedRange() == selection)
+    #expect(ctx.appState.inputText == "hello")
+
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == restartCount + 1)
+    #expect(engine.recognitionSessionID != previousSession)
+    engine.delegate?.voiceInput(didFinalize: "new ")
+    #expect(ctx.appState.inputText == "new hello")
+
+    textView.setSelectedRange(textView.selectedRange())
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == restartCount + 1)
+  }
+
   @Test(arguments: VoiceRecoveryAction.allCases)
   fileprivate func editingRecoversFromRestartPreparationFailure(action: VoiceRecoveryAction)
     async throws
