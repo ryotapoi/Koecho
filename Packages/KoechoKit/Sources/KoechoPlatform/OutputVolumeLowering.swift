@@ -71,7 +71,9 @@ final class OutputVolumeLowering {
   private var settledMuted = false
   private var userUnmuted = false
   private var muteListener: OutputVolumeDuckerListenerRegistration?
+  private var failedFadeRestoration = DisconnectedOutputChanges()
   private(set) var isRestored = false
+  var tracksDisconnection: Bool { !isRestored || !failedFadeRestoration.isEmpty }
   private(set) var transition: Task<Void, Never>?
   private var transitionOwner = AsyncOperationOwner()
 
@@ -135,12 +137,14 @@ final class OutputVolumeLowering {
   func disconnect() -> [OutputVolumeMode: DisconnectedOutputChanges] {
     stopObservingMute()
     cancelTransition()
-    guard !isRestored else { return [:] }
+    let startingMode: OutputVolumeMode = startedInPlaybackMode ? .playback : .call
+    if isRestored {
+      return failedFadeRestoration.isEmpty ? [:] : [startingMode: failedFadeRestoration]
+    }
     let starting = disconnectedChanges(
       original: startingModeRestoreVolumes.filter { loweredElements.contains($0.key) },
       written: lastWrittenStartingModeVolumes,
       shouldUnmute: !userMutedStartingMode && (startedInPlaybackMode ? leavesPlaybackMuted : leavesCallMuted))
-    let startingMode: OutputVolumeMode = startedInPlaybackMode ? .playback : .call
     var changes = [startingMode: starting]
     if startedInPlaybackMode {
       changes[.call] = disconnectedChanges(
@@ -386,9 +390,9 @@ final class OutputVolumeLowering {
       try await recordSettledVolumes(token)
     } else {
       unmute()
-      try await fade(to: startingModeRestoreVolumes, steps: 22, interval: .milliseconds(25), token) {
-        self.effect == .lower ? $0 : $0.squareRoot()
-      }
+      let failedElements = try await fade(
+        to: startingModeRestoreVolumes, steps: 22, interval: .milliseconds(25), token
+      ) { self.effect == .lower ? $0 : $0.squareRoot() }
       transitionOwner.applyIfCurrent(token) {
         if !isInCallMode {
           let callVolumes = startedInPlaybackMode
@@ -399,6 +403,12 @@ final class OutputVolumeLowering {
             disconnectedChanges: disconnectedChanges(
               original: callVolumes, written: lastWrittenStartingModeVolumes,
               shouldUnmute: leavesCallMuted))
+        }
+        if deviceUID != nil, startedInPlaybackMode || isInCallMode {
+          failedFadeRestoration = disconnectedChanges(
+            original: startingModeRestoreVolumes.filter { failedElements.contains($0.key) },
+            written: lastWrittenStartingModeVolumes,
+            shouldUnmute: false)
         }
         isRestored = true
       }
@@ -428,7 +438,7 @@ final class OutputVolumeLowering {
 
   private func fadeDown(_ token: AsyncOperationToken) async throws {
     let steps = effect == .lower ? 16 : 6
-    try await fade(to: loweredVolumes, steps: steps, interval: .milliseconds(20), token) { $0 }
+    _ = try await fade(to: loweredVolumes, steps: steps, interval: .milliseconds(20), token) { $0 }
   }
 
   private var headsetSwitchedDuringFade: Bool {
@@ -438,13 +448,13 @@ final class OutputVolumeLowering {
   private func fade(
     to target: Volumes, steps: Int, interval: Duration, _ token: AsyncOperationToken,
     progress: (Float) -> Float
-  ) async throws {
+  ) async throws -> Set<AudioObjectPropertyElement> {
     let start = coreAudio.outputVolumes(of: deviceID)
     let changes = target.filter { loweredElements.contains($0.key) && start[$0.key] != $0.value }
-    guard !changes.isEmpty else { return }
+    guard !changes.isEmpty else { return [] }
     for step in 1..<steps {
       try await pause(interval, token)
-      if headsetSwitchedDuringFade { return }
+      if headsetSwitchedDuringFade { return [] }
       let fraction = progress(Float(step) / Float(steps))
       for (element, volume) in changes {
         let from = start[element] ?? volume
@@ -452,20 +462,24 @@ final class OutputVolumeLowering {
       }
     }
     try await pause(interval, token)
-    if !headsetSwitchedDuringFade { write(changes) }
+    return headsetSwitchedDuringFade ? [] : write(changes)
   }
 
-  private func write(_ volumes: Volumes) {
+  @discardableResult
+  private func write(_ volumes: Volumes) -> Set<AudioObjectPropertyElement> {
+    var failedElements: Set<AudioObjectPropertyElement> = []
     for (element, volume) in volumes {
       let status = setVolume(volume, on: element)
       if status == noErr {
         logger.info("Set output volume of device \(self.deviceID), element \(element) to \(volume)")
       } else {
+        failedElements.insert(element)
         logger.warning(
           "Failed to set output volume of device \(self.deviceID), element \(element) (status \(status))"
         )
       }
     }
+    return failedElements
   }
 
   private func setVolume(_ volume: Float, on element: AudioObjectPropertyElement) -> OSStatus {

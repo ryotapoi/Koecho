@@ -546,6 +546,55 @@ struct OutputVolumeDuckerTests {
   }
 
   @Test(arguments: [false, true])
+  func failedRestoreFadeKeepsOriginalVolumeOnlyForDisconnect(disconnects: Bool) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.deviceUIDs[1] = "output"
+    coreAudio.volumes[1] = Self.playback
+    let ducker = makeDucker(makeSettings(level: 0.3), coreAudio)
+    ducker.openPanel()
+    await waitForVolume(ducker)
+    try #require(coreAudio.volumes[1] == [1: 0.3, 2: 0.3])
+
+    var elapsed = Duration.zero
+    coreAudio.onSleep = { duration in
+      elapsed += duration
+      if elapsed >= .milliseconds(100) {
+        coreAudio.writeFailures[1] = [1]
+        coreAudio.onSleep = nil
+      }
+    }
+    ducker.restore()
+    await waitForVolume(ducker)
+    let interrupted = try #require(coreAudio.volumes[1]?[1])
+    try #require(interrupted > 0.3 && interrupted < 0.75)
+    #expect(coreAudio.volumes[1]?[2] == 0.7)
+
+    if disconnects {
+      coreAudio.deviceUIDs[1] = nil
+      coreAudio.volumes[1] = nil
+      coreAudio.defaultOutputDeviceID = nil
+      ducker.handleOutputDeviceChanged()
+      coreAudio.deviceUIDs[3] = "output"
+      coreAudio.volumes[3] = [1: interrupted, 2: 0.7]
+      ducker.handleOutputDeviceChanged()
+      #expect(coreAudio.volumes[3] == Self.playback)
+    } else {
+      let writesAfterRestore = coreAudio.writes.count
+      ducker.handleOutputDeviceChanged()
+      await waitForVolume(ducker)
+      #expect(coreAudio.writes.count == writesAfterRestore)
+      coreAudio.volumes[1]?[1] = 0.6
+      coreAudio.writeFailures[1] = nil
+      ducker.openPanel()
+      await waitForVolume(ducker)
+      #expect(coreAudio.volumes[1] == [1: 0.3, 2: 0.3])
+      ducker.restore()
+      await waitForVolume(ducker)
+      #expect(coreAudio.volumes[1] == [1: 0.6, 2: 0.7])
+    }
+  }
+
+  @Test(arguments: [false, true])
   func reconnectUsesRoundingToleranceOnlyWithoutReadback(readBackBeforeDisconnect: Bool) async throws {
     let coreAudio = CoreAudioSpy()
     coreAudio.deviceUIDs[1] = "output"

@@ -310,12 +310,12 @@ public final class OutputVolumeDucker: VolumeDucking {
 
   private func lowerDefaultOutput() {
     guard !keepsVolumeUntilPanelCloses else { return }
-    lowerings = lowerings.filter { !$0.value.isRestored }
+    lowerings = lowerings.filter { $0.value.tracksDisconnection }
     guard let deviceID = coreAudio.defaultOutputDeviceID() else {
       logger.info("No default output device")
       return
     }
-    let existing = lowerings[deviceID]
+    let existing = lowerings[deviceID].flatMap { $0.isRestored ? nil : $0 }
     guard let effect = effect(on: deviceID) else {
       keepsHeadsetVolume = true
       existing?.restore()
