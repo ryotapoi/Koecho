@@ -192,7 +192,7 @@ public final class OutputVolumeDucker: VolumeDucking {
     }
     for (deviceID, restoration) in callVolumeRestorations {
       guard let uid = restoration.deviceUID, coreAudio.deviceIDForUID(uid) != deviceID else { continue }
-      remember(restoration.disconnectedChanges, mode: .call, uid: uid)
+      remember(restoration.disconnectedChanges, mode: .main, uid: uid)
       callVolumeRestorations[deviceID] = nil
     }
   }
@@ -285,7 +285,7 @@ public final class OutputVolumeDucker: VolumeDucking {
   }
 
   private func mode(of volumes: OutputVolumeLowering.Volumes) -> OutputVolumeMode {
-    volumes[kAudioObjectPropertyElementMain] == nil ? .playback : .call
+    volumes[kAudioObjectPropertyElementMain] == nil ? .channels : .main
   }
 
   private func observeReconnectMode(_ deviceID: AudioDeviceID) {

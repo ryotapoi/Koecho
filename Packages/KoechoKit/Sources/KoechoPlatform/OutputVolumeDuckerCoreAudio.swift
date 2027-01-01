@@ -24,7 +24,7 @@ struct OutputVolumeDuckerCoreAudio {
     readOutputMute(deviceID) == true
   }
 
-  func isHeadsetInCallMode(_ deviceID: AudioDeviceID) -> Bool {
+  func supportsMainOutputVolume(_ deviceID: AudioDeviceID) -> Bool {
     supportsOutputVolumeOnElement(deviceID, kAudioObjectPropertyElementMain)
   }
 
@@ -37,7 +37,7 @@ struct OutputVolumeDuckerCoreAudio {
   }
 
   private func outputVolumeElements(of deviceID: AudioDeviceID) -> [AudioObjectPropertyElement] {
-    if supportsOutputVolumeOnElement(deviceID, kAudioObjectPropertyElementMain) {
+    if supportsMainOutputVolume(deviceID) {
       return [kAudioObjectPropertyElementMain]
     }
     let channelCount = outputChannelCount(deviceID)

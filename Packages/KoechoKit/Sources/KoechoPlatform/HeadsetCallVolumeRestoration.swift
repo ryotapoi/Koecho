@@ -57,14 +57,14 @@ final class HeadsetCallVolumeRestoration {
         mElement: kAudioObjectPropertyElementWildcard),
       queue: .main
     ) { [weak self] _, _ in
-      Task { @MainActor [weak self] in self?.applyInCallMode() }
+      Task { @MainActor [weak self] in self?.applyWithMainOutputVolume() }
     }
     self.listener = listener
     coreAudio.addPropertyListener(listener)
   }
 
-  func applyInCallMode() {
-    guard !pending.isEmpty, coreAudio.isHeadsetInCallMode(deviceID) else { return }
+  func applyWithMainOutputVolume() {
+    guard !pending.isEmpty, coreAudio.supportsMainOutputVolume(deviceID) else { return }
     for (element, volume) in pending.volumes {
       guard coreAudio.setOutputVolume(volume.target, deviceID, element) == noErr else { continue }
       pending.volumes[element] = nil
