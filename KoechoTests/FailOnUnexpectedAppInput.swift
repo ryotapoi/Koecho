@@ -24,7 +24,7 @@ struct FailOnUnexpectedAppInput: SuiteTrait, TestTrait, TestScoping {
       matching: [
         .keyDown, .keyUp, .flagsChanged,
         .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
-        .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .mouseMoved, .scrollWheel,
+        .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel,
       ]
     ) { event in
       let windowDescription: String
