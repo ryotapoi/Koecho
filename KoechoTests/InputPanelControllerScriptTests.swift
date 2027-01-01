@@ -944,8 +944,8 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "hello")
   }
 
-  @Test(arguments: [" \t\n", " \toutput\n\n"])
-  func autoRunPastesExactOutput(expected: String) async throws {
+  @Test(arguments: [(" \t\n", false), (" \toutput\n\n", true)])
+  func autoRunPastesExactOutputAndRecordsVisibleText(expected: String, recordsHistory: Bool) async throws {
     let script = Script(name: "Output", scriptPath: "printf '%s' '\(expected)'")
     let ctx = makeController()
     ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
@@ -957,11 +957,14 @@ extension InputPanelControllerTests {
     await ctx.controller.confirm()?.value
 
     #expect(ctx.paster.pastedTexts == [expected])
+    #expect(ctx.historyStore.entries.map(\.text) == (recordsHistory ? [expected] : []))
     #expect(ctx.appState.errorMessage == nil)
   }
 
-  @Test(arguments: [(" \tbody\n\n", false), (" \tbody\n\n", true), (" \t\n", false)])
-  func manualOutputPastesExactlyUntilEdited(output: String, editBeforeConfirm: Bool) async throws {
+  @Test(arguments: [(" \tbody\n\n", false, true), (" \tbody\n\n", true, true), (" \t\n", false, false)])
+  func manualOutputPastesExactlyUntilEdited(
+    output: String, editBeforeConfirm: Bool, recordsHistory: Bool
+  ) async throws {
     let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "u"))
     let script = Script(name: "Output", scriptPath: "printf '%s' '\(output)'", shortcutKey: shortcut)
     let ctx = makeController()
@@ -988,7 +991,9 @@ extension InputPanelControllerTests {
 
     await ctx.controller.confirm()?.value
 
-    #expect(ctx.paster.pastedTexts.last == (editBeforeConfirm ? "edited" : output))
+    let expected = editBeforeConfirm ? "edited" : output
+    #expect(ctx.paster.pastedTexts.last == expected)
+    #expect(ctx.historyStore.entries.map(\.text) == (recordsHistory ? [expected] : []))
     #expect(ctx.appState.errorMessage == nil)
   }
 

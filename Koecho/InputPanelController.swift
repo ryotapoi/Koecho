@@ -269,7 +269,9 @@ final class InputPanelController {
         pasteDelay: appState.settings.paste.pasteDelay)
       let destination = appState.advanceInputPanel(.finishPaste(paste.id, succeeded: true))
       guard destination != nil else { return }
-      historyStore.add(text: paste.output, settings: appState.settings.history)
+      if !paste.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        historyStore.add(text: paste.output, settings: appState.settings.history)
+      }
       logger.info("Paste completed successfully")
       if case .deferredOpen = destination { showPanel() }
     } catch {
