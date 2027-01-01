@@ -994,6 +994,34 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.mutedDeviceIDs.isEmpty)
   }
 
+  @Test(arguments: [HeadsetDucking.mute, .lower])
+  func headsetMutedByTheUserStaysMutedWhenCallModePrecedesMicrophoneSelection(
+    headset: HeadsetDucking
+  ) async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset(microphoneUID: "headset-microphone")
+    coreAudio.mutedDeviceIDs = [1]
+    let voiceInput = makeVoiceInput(microphoneUID: "built-in")
+    let ducker = makeDucker(makeSettings(headset: headset), coreAudio, voiceInput: voiceInput)
+    ducker.duck()
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+
+    coreAudio.switchHeadsetMode()
+    ducker.captureWillStop()
+    voiceInput.audioInputDeviceUID = "headset-microphone"
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    ducker.captureWillStop()
+    ducker.restore()
+    coreAudio.switchHeadsetModeLater()
+    await waitForVolume(ducker)
+
+    #expect(coreAudio.volumes[1] == Self.playback)
+    #expect(coreAudio.mutedDeviceIDs == [1])
+  }
+
   @Test(arguments: [(0, 0), (0.05, 0.07), (0.3, 0.3)] as [(Float, Float)])
   func ongoingCallStaysAudibleWithAnotherMicrophone(level: Float, callVolume: Float) async {
     let settings = makeSettings(level: level)

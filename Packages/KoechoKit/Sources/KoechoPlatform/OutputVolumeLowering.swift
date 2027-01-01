@@ -68,11 +68,11 @@ final class OutputVolumeLowering {
     guard isLowered, effect != self.effect else { return }
     noticeUnmuteByUser()
     keepVolumesChosenByUser()
-    if isInStartingMode, !isMuted { userMutedStartingMode = coreAudio.isMuted(deviceID) }
     apply(effect)
   }
 
   private func apply(_ effect: Effect) {
+    if isInStartingMode, !isMuted { userMutedStartingMode = coreAudio.isMuted(deviceID) }
     self.effect = effect
     if staysMuted { observeMute() } else { stopObservingMute() }
     loweredElements.formUnion(originalVolumes.filter { $0.value > floor }.keys)
