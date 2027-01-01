@@ -50,6 +50,12 @@ public final class OutputVolumeDucker: VolumeDucking {
   @ObservationIgnored private var lowerings: [AudioDeviceID: OutputVolumeLowering] = [:]
   @ObservationIgnored private var callVolumeRestorations:
     [AudioDeviceID: HeadsetCallVolumeRestoration] = [:]
+  @ObservationIgnored private var disconnectedChanges: [String: [OutputVolumeMode: DisconnectedOutputChanges]] = [:]
+  @ObservationIgnored private var deviceListListener: OutputVolumeDuckerListenerRegistration?
+  @ObservationIgnored private var reconnectModeListeners:
+    [AudioDeviceID: OutputVolumeDuckerListenerRegistration] = [:]
+  @ObservationIgnored private var reconnectRetry: Task<Void, Never>?
+  @ObservationIgnored private var reconnectRetryOwner = AsyncOperationOwner()
   @ObservationIgnored private var defaultOutputDeviceListener:
     OutputVolumeDuckerListenerRegistration?
 
@@ -69,6 +75,9 @@ public final class OutputVolumeDucker: VolumeDucking {
   isolated deinit {
     cancelMicrophoneObservation?()
     removeOutputDeviceListener()
+    reconnectRetry?.cancel()
+    if let deviceListListener { coreAudio.removePropertyListener(deviceListListener) }
+    for listener in reconnectModeListeners.values { coreAudio.removePropertyListener(listener) }
     for lowering in lowerings.values where !lowering.isRestored { lowering.restoreImmediately() }
   }
 
@@ -77,8 +86,7 @@ public final class OutputVolumeDucker: VolumeDucking {
 
     installOutputDeviceListener()
     isDucked = true
-    keepVolumeForMicrophoneUseIfNeeded()
-    lowerDefaultOutput()
+    handleOutputDeviceChanged()
     if settings.keepsVolumeWhileMicrophoneInUse {
       cancelMicrophoneObservation = coreAudio.observeMicrophoneUsage { [weak self] in
         self?.keepVolumeForMicrophoneUseIfNeeded()
@@ -95,7 +103,9 @@ public final class OutputVolumeDucker: VolumeDucking {
     isDucked = false
     keepsVolumeUntilRestore = false
     isCapturing = false
+    rememberDisconnectedDevices()
     for lowering in lowerings.values { lowering.restore() }
+    restoreReconnectedDevices()
   }
 
   public func finishRestoring() async {
@@ -108,6 +118,7 @@ public final class OutputVolumeDucker: VolumeDucking {
   }
 
   public func captureWillStart() async {
+    rememberDisconnectedDevices()
     keepVolumeForMicrophoneUseIfNeeded()
     if isDucked, !keepsVolumeUntilRestore, let deviceID = coreAudio.defaultOutputDeviceID() {
       if let effect = effect(on: deviceID), !keepsHeadsetVolume {
@@ -120,22 +131,153 @@ public final class OutputVolumeDucker: VolumeDucking {
   }
 
   public func captureDidStart() {
+    rememberDisconnectedDevices()
     isCapturing = true
     for lowering in lowerings.values { lowering.captureDidStart() }
   }
 
   public func captureWillStop() {
+    rememberDisconnectedDevices()
     isCapturing = false
     for lowering in lowerings.values { lowering.captureWillStop() }
   }
 
   func handleOutputDeviceChanged() {
-    guard isDucked else { return }
+    rememberDisconnectedDevices()
+    if isDucked {
+      keepVolumeForMicrophoneUseIfNeeded()
+      let current = coreAudio.defaultOutputDeviceID()
+      for (deviceID, lowering) in lowerings where deviceID != current { lowering.restore() }
+      lowerDefaultOutput()
+    }
+    restoreReconnectedDevices()
+  }
 
-    keepVolumeForMicrophoneUseIfNeeded()
-    let current = coreAudio.defaultOutputDeviceID()
-    for (deviceID, lowering) in lowerings where deviceID != current { lowering.restore() }
-    lowerDefaultOutput()
+  private func rememberDisconnectedDevices() {
+    for (deviceID, lowering) in lowerings {
+      guard let uid = lowering.deviceUID, coreAudio.deviceIDForUID(uid) != deviceID else { continue }
+      let changes = lowering.disconnect()
+      for (mode, change) in changes { remember(change, mode: mode, uid: uid) }
+      lowerings[deviceID] = nil
+    }
+    for (deviceID, restoration) in callVolumeRestorations {
+      guard let uid = restoration.deviceUID, coreAudio.deviceIDForUID(uid) != deviceID else { continue }
+      remember(restoration.disconnectedChanges, mode: .call, uid: uid)
+      callVolumeRestorations[deviceID] = nil
+    }
+  }
+
+  private func remember(_ changes: DisconnectedOutputChanges, mode: OutputVolumeMode, uid: String) {
+    guard !changes.isEmpty else { return }
+    disconnectedChanges[uid, default: [:]][mode, default: .init()].merge(changes)
+  }
+
+  private func restoreReconnectedDevices() {
+    var pendingDeviceIDs: Set<AudioDeviceID> = []
+    var needsRetry = false
+    for uid in Array(disconnectedChanges.keys) {
+      guard let deviceID = coreAudio.deviceIDForUID(uid) else { continue }
+      _ = recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: false)
+      guard let pending = disconnectedChanges[uid] else { continue }
+      pendingDeviceIDs.insert(deviceID)
+      observeReconnectMode(deviceID)
+      let volumes = coreAudio.outputVolumes(of: deviceID)
+      needsRetry = needsRetry || volumes.isEmpty || pending[mode(of: volumes)] != nil
+    }
+    for (deviceID, listener) in reconnectModeListeners where !pendingDeviceIDs.contains(deviceID) {
+      coreAudio.removePropertyListener(listener)
+      reconnectModeListeners[deviceID] = nil
+    }
+    guard needsRetry, reconnectRetry == nil else { return }
+    let sleep = coreAudio.sleep
+    let token = reconnectRetryOwner.begin()
+    reconnectRetry = Task { [weak self] in
+      do { try await sleep(.milliseconds(100)) } catch { return }
+      guard let self else { return }
+      reconnectRetryOwner.applyIfCurrent(token) {
+        reconnectRetry = nil
+        retryReconnectedDevices()
+      }
+    }
+  }
+
+  private func retryReconnectedDevices() {
+    if isDucked, let current = coreAudio.defaultOutputDeviceID(), lowerings[current] == nil,
+      let uid = coreAudio.deviceUID(current), disconnectedChanges[uid] != nil
+    {
+      keepVolumeForMicrophoneUseIfNeeded()
+      lowerDefaultOutput()
+    }
+    restoreReconnectedDevices()
+  }
+
+  private func recoverChanges(
+    uid: String, deviceID: AudioDeviceID, resumingDucking: Bool
+  ) -> OutputVolumeLowering.Volumes {
+    let current = coreAudio.outputVolumes(of: deviceID)
+    guard !current.isEmpty else { return [:] }
+    let mode = mode(of: current)
+    guard var changes = disconnectedChanges[uid]?[mode] else { return [:] }
+    if changes.shouldUnmute, let isMuted = coreAudio.readOutputMute(deviceID),
+      !isMuted || coreAudio.setMute(false, deviceID) == noErr
+    {
+      changes.shouldUnmute = false
+    }
+    var originals: OutputVolumeLowering.Volumes = [:]
+    for (element, change) in changes.volumes {
+      guard let volume = current[element] else { continue }
+      if change.stillMatches(volume) {
+        if resumingDucking {
+          originals[element] = change.original
+        } else if coreAudio.setOutputVolume(change.original, deviceID, element) != noErr {
+          continue
+        }
+      }
+      changes.volumes[element] = nil
+    }
+    disconnectedChanges[uid]?[mode] = changes.isEmpty ? nil : changes
+    if disconnectedChanges[uid]?.isEmpty == true { disconnectedChanges[uid] = nil }
+    return originals
+  }
+
+  private func mode(of volumes: OutputVolumeLowering.Volumes) -> OutputVolumeMode {
+    volumes[kAudioObjectPropertyElementMain] == nil ? .playback : .call
+  }
+
+  private func observeReconnectMode(_ deviceID: AudioDeviceID) {
+    guard reconnectModeListeners[deviceID] == nil else { return }
+    let listener = OutputVolumeDuckerListenerRegistration(
+      objectID: deviceID,
+      address: AudioObjectPropertyAddress(
+        mSelector: kAudioObjectPropertySelectorWildcard,
+        mScope: kAudioObjectPropertyScopeWildcard,
+        mElement: kAudioObjectPropertyElementWildcard),
+      queue: .main
+    ) { [weak self] _, _ in
+      Task { @MainActor [weak self] in self?.retryReconnectedDevices() }
+    }
+    reconnectModeListeners[deviceID] = listener
+    coreAudio.addPropertyListener(listener)
+  }
+
+  private func observeDeviceList() {
+    guard deviceListListener == nil else { return }
+    let listener = OutputVolumeDuckerListenerRegistration(
+      objectID: AudioObjectID(kAudioObjectSystemObject),
+      address: AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDevices,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain),
+      queue: .main
+    ) { [weak self] _, _ in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        rememberDisconnectedDevices()
+        retryReconnectedDevices()
+      }
+    }
+    deviceListListener = listener
+    coreAudio.addPropertyListener(listener)
   }
 
   private func keepVolumeForMicrophoneUseIfNeeded() {
@@ -161,8 +303,17 @@ public final class OutputVolumeDucker: VolumeDucking {
       return
     }
     keepsHeadsetVolume = false
-    if effect != .lower, existing == nil {
-      guard !isCapturing, !coreAudio.isMuted(deviceID) else { return }
+    if effect != .lower, existing == nil, isCapturing { return }
+    let reconnectingVolumes: OutputVolumeLowering.Volumes
+    if existing == nil, let uid = coreAudio.deviceUID(deviceID), disconnectedChanges[uid] != nil {
+      let current = coreAudio.outputVolumes(of: deviceID)
+      let pending = disconnectedChanges[uid]?[mode(of: current)]
+      let wasMutedByKoecho = pending?.shouldUnmute == true
+      if effect != .lower, coreAudio.isMuted(deviceID), !wasMutedByKoecho { return }
+      reconnectingVolumes = recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: true)
+    } else {
+      if effect != .lower, existing == nil, coreAudio.isMuted(deviceID) { return }
+      reconnectingVolumes = [:]
     }
     let callVolumeRestoration =
       callVolumeRestorations[deviceID]
@@ -171,12 +322,18 @@ public final class OutputVolumeDucker: VolumeDucking {
     guard
       let lowering = existing
         ?? OutputVolumeLowering(
-          deviceID: deviceID, coreAudio: coreAudio, callVolumeRestoration: callVolumeRestoration)
+          deviceID: deviceID, coreAudio: coreAudio, callVolumeRestoration: callVolumeRestoration,
+          reconnectingVolumes: reconnectingVolumes,
+          recoverCallVolumes: { [weak self] resumingDucking in
+            guard let self, let uid = coreAudio.deviceUID(deviceID) else { return [:] }
+            return recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: resumingDucking)
+          })
     else {
       logger.info("Output device does not support volume control")
       return
     }
     lowerings[deviceID] = lowering
+    if lowering.deviceUID != nil { observeDeviceList() }
     lowering.lower(to: settings.volumeDuckingLevel, effect: effect)
     if isCapturing { lowering.captureDidStart() }
   }

@@ -2,6 +2,33 @@ import CoreAudio
 import KoechoCore
 import os
 
+enum OutputVolumeMode {
+  case playback
+  case call
+}
+
+struct DisconnectedOutputChanges {
+  struct Volume {
+    let original: Float
+    let written: Float
+    let observed: Float?
+
+    func stillMatches(_ current: Float) -> Bool {
+      abs(current - written) < 0.001 || observed.map { abs(current - $0) < 0.001 } == true
+    }
+  }
+
+  var volumes: [AudioObjectPropertyElement: Volume] = [:]
+  var shouldUnmute = false
+
+  var isEmpty: Bool { volumes.isEmpty && !shouldUnmute }
+
+  mutating func merge(_ newer: Self) {
+    volumes.merge(newer.volumes) { _, latest in latest }
+    shouldUnmute = shouldUnmute || newer.shouldUnmute
+  }
+}
+
 @MainActor
 final class OutputVolumeLowering {
   typealias Volumes = [AudioObjectPropertyElement: Float]
@@ -16,11 +43,14 @@ final class OutputVolumeLowering {
   private static let lowestAudibleCallVolume: Float = 0.07
 
   private let deviceID: AudioDeviceID
+  let deviceUID: String?
   private let coreAudio: OutputVolumeDuckerCoreAudio
   private var startingModeRestoreVolumes: Volumes
   private var lastWrittenStartingModeVolumes: Volumes = [:]
+  private var observedWrittenVolumes: Volumes = [:]
   private let startedInPlaybackMode: Bool
   private let callVolumeRestoration: HeadsetCallVolumeRestoration
+  private let recoverCallVolumes: @MainActor (Bool) -> Volumes
 
   private var level: Float = 1
   private var effect = Effect.lower
@@ -44,7 +74,9 @@ final class OutputVolumeLowering {
 
   init?(
     deviceID: AudioDeviceID, coreAudio: OutputVolumeDuckerCoreAudio,
-    callVolumeRestoration: HeadsetCallVolumeRestoration
+    callVolumeRestoration: HeadsetCallVolumeRestoration,
+    reconnectingVolumes: Volumes,
+    recoverCallVolumes: @escaping @MainActor (Bool) -> Volumes
   ) {
     callVolumeRestoration.applyInCallMode()
     let volumes = coreAudio.outputVolumes(of: deviceID)
@@ -52,7 +84,11 @@ final class OutputVolumeLowering {
     self.deviceID = deviceID
     self.coreAudio = coreAudio
     self.callVolumeRestoration = callVolumeRestoration
-    startingModeRestoreVolumes = volumes
+    self.recoverCallVolumes = recoverCallVolumes
+    deviceUID = coreAudio.deviceUID(deviceID)
+    startingModeRestoreVolumes = volumes.merging(reconnectingVolumes) { _, original in original }
+    lastWrittenStartingModeVolumes = volumes.filter { reconnectingVolumes[$0.key] != nil }
+    loweredElements = Set(reconnectingVolumes.keys)
     startedInPlaybackMode = !coreAudio.isHeadsetInCallMode(deviceID)
   }
 
@@ -91,6 +127,36 @@ final class OutputVolumeLowering {
     endCapture()
     keepVolumesChosenByUser()
     beginTransition { try await $0.settle($1) }
+  }
+
+  func disconnect() -> [OutputVolumeMode: DisconnectedOutputChanges] {
+    stopObservingMute()
+    cancelTransition()
+    guard !isRestored else { return [:] }
+    let starting = disconnectedChanges(
+      original: startingModeRestoreVolumes.filter { loweredElements.contains($0.key) },
+      written: lastWrittenStartingModeVolumes,
+      shouldUnmute: !userMutedStartingMode && (startedInPlaybackMode ? leavesPlaybackMuted : leavesCallMuted))
+    let startingMode: OutputVolumeMode = startedInPlaybackMode ? .playback : .call
+    var changes = [startingMode: starting]
+    if startedInPlaybackMode {
+      changes[.call] = disconnectedChanges(
+        original: originalCallVolumes, written: lastWrittenSwitchedCallVolumes,
+        shouldUnmute: leavesCallMuted)
+    }
+    return changes.filter { !$0.value.isEmpty }
+  }
+
+  private func disconnectedChanges(
+    original: Volumes, written: Volumes, shouldUnmute: Bool
+  ) -> DisconnectedOutputChanges {
+    var changes = DisconnectedOutputChanges(shouldUnmute: shouldUnmute)
+    for (element, volume) in original {
+      guard let last = written[element], last != volume else { continue }
+      changes.volumes[element] = .init(
+        original: volume, written: last, observed: observedWrittenVolumes[element])
+    }
+    return changes
   }
 
   func restoreImmediately() {
@@ -174,7 +240,9 @@ final class OutputVolumeLowering {
   }
 
   private func sampleVolumesAndMute() {
-    settledVolumes.merge(coreAudio.outputVolumes(of: deviceID)) { settled, _ in settled }
+    let current = coreAudio.outputVolumes(of: deviceID)
+    settledVolumes.merge(current) { settled, _ in settled }
+    observedWrittenVolumes.merge(current) { _, latest in latest }
     settledMuted = coreAudio.isMuted(deviceID)
   }
 
@@ -246,18 +314,20 @@ final class OutputVolumeLowering {
   }
 
   private func adjustCallVolumes() {
-    guard !staysMuted else {
-      mute()
-      return
-    }
-    if effect == .lowerThroughHeadsetSwitch, startedInPlaybackMode, isInCallMode,
-      originalCallVolumes.isEmpty, !userChoseCallVolume
-    {
+    if startedInPlaybackMode, isInCallMode, originalCallVolumes.isEmpty, !userChoseCallVolume {
       callVolumeRestoration.applyInCallMode()
-      originalCallVolumes = coreAudio.outputVolumes(of: deviceID)
-      write(loweredCallVolumes)
+      let lowersCallVolume = effect == .lowerThroughHeadsetSwitch
+      let reconnectingVolumes = recoverCallVolumes(staysMuted || lowersCallVolume)
+      let current = coreAudio.outputVolumes(of: deviceID)
+      if staysMuted {
+        originalCallVolumes = reconnectingVolumes
+        lastWrittenSwitchedCallVolumes = current.filter { reconnectingVolumes[$0.key] != nil }
+      } else if lowersCallVolume {
+        originalCallVolumes = current.merging(reconnectingVolumes) { _, original in original }
+        write(loweredCallVolumes)
+      }
     }
-    unmute()
+    if staysMuted { mute() } else { unmute() }
   }
 
   private var loweredCallVolumes: Volumes { originalCallVolumes.mapValues { min($0, callLevel) } }
@@ -318,10 +388,14 @@ final class OutputVolumeLowering {
       }
       transitionOwner.applyIfCurrent(token) {
         if !isInCallMode {
+          let callVolumes = startedInPlaybackMode
+            ? [:] : startingModeRestoreVolumes.filter { loweredElements.contains($0.key) }
           callVolumeRestoration.wait(
-            toRestore: startedInPlaybackMode
-              ? [:] : startingModeRestoreVolumes.filter { loweredElements.contains($0.key) },
-            unmuting: leavesCallMuted)
+            toRestore: callVolumes,
+            unmuting: leavesCallMuted,
+            disconnectedChanges: disconnectedChanges(
+              original: callVolumes, written: lastWrittenStartingModeVolumes,
+              shouldUnmute: leavesCallMuted))
         }
         isRestored = true
       }
@@ -395,6 +469,7 @@ final class OutputVolumeLowering {
     let writesStartingMode = isInStartingMode
     let status = coreAudio.setOutputVolume(volume, deviceID, element)
     guard status == noErr else { return status }
+    observedWrittenVolumes[element] = nil
     if writesStartingMode {
       lastWrittenStartingModeVolumes[element] = volume
     } else if startedInPlaybackMode {
@@ -421,11 +496,14 @@ final class OutputVolumeLowering {
     guard isMuted || (callMode ? leavesCallMuted : userUnmuted && leavesPlaybackMuted)
     else { return }
     isMuted = false
-    if callMode { leavesCallMuted = false } else { leavesPlaybackMuted = false }
     if keepsUserMute { return }
     let status = coreAudio.setMute(false, deviceID)
     if status != noErr {
       logger.warning("Failed to unmute device \(self.deviceID) (status \(status))")
+    } else if callMode {
+      leavesCallMuted = false
+    } else {
+      leavesPlaybackMuted = false
     }
   }
 }

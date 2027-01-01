@@ -4,11 +4,13 @@ import CoreAudio
 @MainActor
 struct OutputVolumeDuckerCoreAudio {
   let defaultOutputDeviceID: @MainActor () -> AudioDeviceID?
+  let deviceUID: @MainActor (AudioDeviceID) -> String?
+  let deviceIDForUID: @MainActor (String) -> AudioDeviceID?
   let outputChannelCount: @MainActor (AudioDeviceID) -> UInt32
   let supportsOutputVolumeOnElement: @MainActor (AudioDeviceID, AudioObjectPropertyElement) -> Bool
   let readOutputVolume: @MainActor (AudioDeviceID, AudioObjectPropertyElement) -> Float?
   let setOutputVolume: @MainActor (Float, AudioDeviceID, AudioObjectPropertyElement) -> OSStatus
-  let isMuted: @MainActor (AudioDeviceID) -> Bool
+  let readOutputMute: @MainActor (AudioDeviceID) -> Bool?
   let setMute: @MainActor (Bool, AudioDeviceID) -> OSStatus
   let addPropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
   let removePropertyListener: @MainActor (OutputVolumeDuckerListenerRegistration) -> Void
@@ -17,6 +19,10 @@ struct OutputVolumeDuckerCoreAudio {
   let isMicrophoneActiveInAnotherProcess: @MainActor () -> Bool
   let observeMicrophoneUsage: @MainActor (@escaping @MainActor () -> Void) -> @MainActor () -> Void
   let sleep: @MainActor (Duration) async throws -> Void
+
+  func isMuted(_ deviceID: AudioDeviceID) -> Bool {
+    readOutputMute(deviceID) == true
+  }
 
   func isHeadsetInCallMode(_ deviceID: AudioDeviceID) -> Bool {
     supportsOutputVolumeOnElement(deviceID, kAudioObjectPropertyElementMain)
@@ -43,6 +49,8 @@ struct OutputVolumeDuckerCoreAudio {
 extension OutputVolumeDuckerCoreAudio {
   static let live = OutputVolumeDuckerCoreAudio(
     defaultOutputDeviceID: readDefaultOutputDeviceID,
+    deviceUID: AudioDeviceListing.deviceUID(for:),
+    deviceIDForUID: AudioDeviceListing.resolveDeviceID(forUID:),
     outputChannelCount: readOutputChannelCount,
     supportsOutputVolumeOnElement: { deviceID, element in
       var address = outputAddress(kAudioDevicePropertyVolumeScalar, element: element)
@@ -65,12 +73,13 @@ extension OutputVolumeDuckerCoreAudio {
       return AudioObjectSetPropertyData(
         deviceID, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
     },
-    isMuted: { deviceID in
+    readOutputMute: { deviceID in
       var address = outputAddress(kAudioDevicePropertyMute)
       var value: UInt32 = 0
       var size = UInt32(MemoryLayout<UInt32>.size)
-      return AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &value) == noErr
-        && value != 0
+      guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &value) == noErr
+      else { return nil }
+      return value != 0
     },
     setMute: { mute, deviceID in
       var address = outputAddress(kAudioDevicePropertyMute)
