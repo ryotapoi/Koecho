@@ -1905,6 +1905,25 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[2] == [Self.main: 0.05])
   }
 
+  @Test func enablingVoiceDucksAfterCallThatBeganAndEndedWithVoiceOff() async {
+    let settings = makeSettings(level: 0.3)
+    settings.keepsVolumeWhileMicrophoneInUse = true
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes[1] = [Self.main: 0.8]
+    let ducker = makeDucker(settings, coreAudio)
+
+    ducker.openPanel(voiceInputEnabled: false)
+    coreAudio.anotherProcessUsesMicrophone = true
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.8])
+    coreAudio.anotherProcessUsesMicrophone = false
+    #expect(coreAudio.writes.isEmpty)
+
+    ducker.setVoiceInputEnabled(true)
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.3])
+  }
+
   @Test(arguments: [false, true])
   func voiceToggleAfterAnotherAppUsesTheMicrophoneKeepsVolumeUntilReopen(
     callAtOpen: Bool
