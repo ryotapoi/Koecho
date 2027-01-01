@@ -800,6 +800,48 @@ struct OutputVolumeDuckerTests {
   }
 
   @Test(arguments: [HeadsetDucking.lower, .mute])
+  func userUnmuteDoesNotReapplyDuckingWithPendingCallRestoration(headset: HeadsetDucking) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    coreAudio.deviceUIDs[1] = "headset"
+    let ducker = makeDucker(makeSettings(level: 0.3, headset: headset), coreAudio)
+    await startCapture(ducker, coreAudio)
+    coreAudio.switchHeadsetMode()
+    let loweredPlayback = try #require(coreAudio.volumes[1])
+    let mutedInPlayback = coreAudio.mutedDeviceIDs.contains(1)
+    coreAudio.deviceUIDs[1] = nil
+    coreAudio.volumes[1] = nil
+    coreAudio.defaultOutputDeviceID = nil
+    ducker.handleOutputDeviceChanged()
+    ducker.restore()
+
+    coreAudio.deviceUIDs[3] = "headset"
+    coreAudio.volumes[3] = loweredPlayback
+    coreAudio.mutedDeviceIDs = mutedInPlayback ? [3] : []
+    coreAudio.headsetsByMicrophoneUID = [nil: 3]
+    coreAudio.defaultOutputDeviceID = 3
+    ducker.handleOutputDeviceChanged()
+    try #require(coreAudio.volumes[3] == Self.playback)
+    try #require(coreAudio.mutedDeviceIDs.isEmpty)
+
+    coreAudio.mutedDeviceIDs.insert(3)
+    ducker.openPanel()
+    await waitForVolume(ducker)
+    let listener = try #require(coreAudio.addedListeners.last { $0.objectID == 3 })
+    coreAudio.mutedDeviceIDs.remove(3)
+    var observedUnmute = false
+    coreAudio.onVolumeRead = { deviceID in
+      if deviceID == 3 { observedUnmute = true }
+    }
+    withUnsafePointer(to: listener.address) { listener.block(1, $0) }
+    try #require(await waitForCondition(timeout: .seconds(2)) { observedUnmute })
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[3] == Self.playback)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+    ducker.restore()
+  }
+
+  @Test(arguments: [HeadsetDucking.lower, .mute])
   func reconnectRestoresPlaybackAndThenCallMode(headset: HeadsetDucking) async throws {
     let coreAudio = CoreAudioSpy()
     coreAudio.connectHeadset()

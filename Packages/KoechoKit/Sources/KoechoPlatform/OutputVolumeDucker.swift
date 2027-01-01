@@ -281,7 +281,7 @@ public final class OutputVolumeDucker: VolumeDucking {
         mElement: kAudioObjectPropertyElementWildcard),
       queue: .main
     ) { [weak self] _, _ in
-      Task { @MainActor [weak self] in self?.retryReconnectedDevices() }
+      Task { @MainActor [weak self] in self?.restoreReconnectedDevices() }
     }
     reconnectModeListeners[deviceID] = listener
     coreAudio.addPropertyListener(listener)
