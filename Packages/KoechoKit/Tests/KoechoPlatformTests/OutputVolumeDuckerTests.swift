@@ -46,6 +46,17 @@ struct OutputVolumeDuckerTests {
       isMutedInOtherMode = wasMuted
     }
 
+    func unmuteHeadset() {
+      mutedDeviceIDs.remove(1)
+      for listener in addedListeners
+      where listener.objectID == 1
+        && listener.address.mSelector == kAudioDevicePropertyMute
+        && !removedListeners.contains(where: { $0 === listener })
+      {
+        withUnsafePointer(to: listener.address) { listener.block(1, $0) }
+      }
+    }
+
     func switchHeadsetModeLater(
       after delay: Duration = .milliseconds(550), beforeSwitch: @escaping () -> Void = {}
     ) {
@@ -678,6 +689,73 @@ struct OutputVolumeDuckerTests {
     await waitForVolume(ducker)
     #expect(coreAudio.volumes[1] == Self.playback)
 
+    await startCapture(ducker, coreAudio)
+    #expect(coreAudio.mutedDeviceIDs == [1])
+  }
+
+  @Test func userUnmuteRestoresVolumeWhenThePanelOpenedDuringAnotherCall() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    coreAudio.switchHeadsetMode()
+    coreAudio.anotherProcessUsesMicrophone = true
+    let settings = makeSettings(headset: .mute)
+    settings.keepsVolumeWhileMicrophoneInUse = false
+    let ducker = makeDucker(settings, coreAudio)
+    ducker.duck()
+    await waitForVolume(ducker)
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    #expect(coreAudio.volumes[1] == [Self.main: 0])
+    #expect(coreAudio.mutedDeviceIDs == [1])
+
+    coreAudio.muteChanges.removeAll()
+    coreAudio.unmuteHeadset()
+    #expect(try await waitForCondition(timeout: .seconds(1)) { coreAudio.volumes[1] == Self.call })
+    ducker.captureWillStop()
+    await waitForVolume(ducker)
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    #expect(coreAudio.volumes[1] == Self.call)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+    #expect(!coreAudio.muteChanges.contains(true))
+
+    ducker.restore()
+    await waitForVolume(ducker)
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.mutedDeviceIDs == [1])
+  }
+
+  @Test func userUnmuteRestoresVolumeWithVoiceInputOffWhileThePanelStaysOpen() async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    await startCapture(ducker, coreAudio)
+    ducker.captureWillStop()
+    coreAudio.switchHeadsetModeLater()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [1: 0, 2: 0])
+    #expect(coreAudio.mutedDeviceIDs == [1])
+
+    coreAudio.muteChanges.removeAll()
+    coreAudio.unmuteHeadset()
+    #expect(
+      try await waitForCondition(timeout: .seconds(1)) { coreAudio.volumes[1] == Self.playback })
+    await ducker.captureWillStart()
+    coreAudio.switchHeadsetModeLater()
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.call)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+    ducker.captureWillStop()
+    coreAudio.switchHeadsetModeLater()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == Self.playback)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+    #expect(!coreAudio.muteChanges.contains(true))
+
+    ducker.restore()
+    await waitForVolume(ducker)
     await startCapture(ducker, coreAudio)
     #expect(coreAudio.mutedDeviceIDs == [1])
   }

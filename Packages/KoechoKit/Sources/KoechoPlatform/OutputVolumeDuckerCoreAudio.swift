@@ -99,7 +99,7 @@ extension OutputVolumeDuckerCoreAudio {
     sleep: { try await Task.sleep(for: $0) }
   )
 
-  private static func outputAddress(
+  static func outputAddress(
     _ selector: AudioObjectPropertySelector,
     element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain
   ) -> AudioObjectPropertyAddress {

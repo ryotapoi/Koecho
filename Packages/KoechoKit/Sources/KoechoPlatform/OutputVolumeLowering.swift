@@ -29,11 +29,13 @@ final class OutputVolumeLowering {
   private var isMuted = false
   private var userMutedStartingMode = false
   private var leavesCallMuted = false
+  private var leavesPlaybackMuted = false
   private var originalCallVolumes: Volumes = [:]
   private var settledVolumes: Volumes = [:]
   private var userChoseCallVolume = false
   private var settledMuted = false
   private var userUnmuted = false
+  private var muteListener: OutputVolumeDuckerListenerRegistration?
   private(set) var isRestored = false
   private(set) var transition: Task<Void, Never>?
   private var transitionOwner = AsyncOperationOwner()
@@ -64,6 +66,7 @@ final class OutputVolumeLowering {
 
   func change(to effect: Effect) {
     guard isLowered, effect != self.effect else { return }
+    noticeUnmuteByUser()
     keepVolumesChosenByUser()
     if isInStartingMode, !isMuted { userMutedStartingMode = coreAudio.isMuted(deviceID) }
     apply(effect)
@@ -71,12 +74,15 @@ final class OutputVolumeLowering {
 
   private func apply(_ effect: Effect) {
     self.effect = effect
+    if staysMuted { observeMute() } else { stopObservingMute() }
     loweredElements.formUnion(originalVolumes.filter { $0.value > floor }.keys)
     beginTransition { try await $0.settle($1) }
   }
 
   func restore() {
     guard isLowered else { return }
+    noticeUnmuteByUser()
+    stopObservingMute()
     isLowered = false
     endCapture()
     keepVolumesChosenByUser()
@@ -84,6 +90,7 @@ final class OutputVolumeLowering {
   }
 
   func restoreImmediately() {
+    stopObservingMute()
     cancelTransition()
     endCapture()
     keepVolumesChosenByUser()
@@ -153,12 +160,41 @@ final class OutputVolumeLowering {
   }
 
   private func noticeUnmuteByUser() {
-    guard isMuted, settledMuted, !coreAudio.isMuted(deviceID),
-      coreAudio.outputVolumes(of: deviceID).keys.allSatisfy({ settledVolumes[$0] != nil })
+    guard isLowered, staysMuted, isMuted, settledMuted, !coreAudio.isMuted(deviceID) else { return }
+    let currentVolumes = coreAudio.outputVolumes(of: deviceID)
+    guard !currentVolumes.isEmpty,
+      currentVolumes.keys.allSatisfy({ settledVolumes[$0] != nil })
     else { return }
     userUnmuted = true
     isMuted = false
-    if isInCallMode { leavesCallMuted = false }
+    if isInCallMode { leavesCallMuted = false } else { leavesPlaybackMuted = false }
+    if isInStartingMode {
+      write(
+        originalVolumes.filter { element, _ in
+          loweredElements.contains(element) && currentVolumes[element] == 0
+            && settledVolumes[element] == 0
+        })
+    }
+    stopObservingMute()
+  }
+
+  private func observeMute() {
+    guard muteListener == nil else { return }
+    let listener = OutputVolumeDuckerListenerRegistration(
+      objectID: deviceID,
+      address: OutputVolumeDuckerCoreAudio.outputAddress(kAudioDevicePropertyMute),
+      queue: .main
+    ) { [weak self] _, _ in
+      Task { @MainActor [weak self] in self?.noticeUnmuteByUser() }
+    }
+    muteListener = listener
+    coreAudio.addPropertyListener(listener)
+  }
+
+  private func stopObservingMute() {
+    guard let muteListener else { return }
+    self.muteListener = nil
+    coreAudio.removePropertyListener(muteListener)
   }
 
   private func volumeChosenByUser(
@@ -328,6 +364,7 @@ final class OutputVolumeLowering {
   }
 
   private func mute() {
+    guard !userUnmuted else { return }
     if isInCallMode { callVolumeRestoration.applyInCallMode() }
     guard !keepsUserMute else { return }
     let status = coreAudio.setMute(true, deviceID)
@@ -336,13 +373,15 @@ final class OutputVolumeLowering {
       return
     }
     isMuted = true
-    if isInCallMode { leavesCallMuted = true }
+    if isInCallMode { leavesCallMuted = true } else { leavesPlaybackMuted = true }
   }
 
   private func unmute() {
-    guard isMuted || (leavesCallMuted && isInCallMode) else { return }
+    let callMode = isInCallMode
+    guard isMuted || (callMode ? leavesCallMuted : userUnmuted && leavesPlaybackMuted)
+    else { return }
     isMuted = false
-    if isInCallMode { leavesCallMuted = false }
+    if callMode { leavesCallMuted = false } else { leavesPlaybackMuted = false }
     if keepsUserMute { return }
     let status = coreAudio.setMute(false, deviceID)
     if status != noErr {
