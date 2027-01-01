@@ -38,7 +38,7 @@ struct InputPanelStateTests {
 
   private func restoredInput(_ state: InputPanelState?) -> String? {
     guard case .editing(let editor) = state else { return nil }
-    return editor.restoredScriptInput
+    return editor.preservedConfirmationInput
   }
 
   @Test
@@ -127,9 +127,9 @@ struct InputPanelStateTests {
     let state = try editorRestoring(restored)
     #expect(restoredInput(state) == restored)
 
-    #expect(restoredInput(advance(state, .discardRestoredInput(ifChangedTo: restored))) == restored)
+    #expect(restoredInput(advance(state, .discardPreservedConfirmationInput(ifChangedTo: restored))) == restored)
     #expect(
-      restoredInput(advance(state, .discardRestoredInput(ifChangedTo: canonicallyEqual))) == nil)
+      restoredInput(advance(state, .discardPreservedConfirmationInput(ifChangedTo: canonicallyEqual))) == nil)
   }
 }
 
@@ -180,7 +180,7 @@ extension InputPanelStateTests {
     var id: UUID
     var round: UUID
     var target: ObjectIdentifier
-    var inputBeforeScript: String?
+    var preservedRetryInput: String?
     var output: String
     var openRequested = false
   }
@@ -240,8 +240,8 @@ extension InputPanelStateTests {
       [
         .openWithHotkey(newRound), .hotkeyDuringPaste, .openDeferred(newRound),
         .edit, .markJapanese, .deleteSpeech,
-        .discardRestoredInput(ifChangedTo: nil), .discardRestoredInput(ifChangedTo: input),
-        .discardRestoredInput(ifChangedTo: output), .selectScript, .changeRecognition, .noTarget,
+        .discardPreservedConfirmationInput(ifChangedTo: nil), .discardPreservedConfirmationInput(ifChangedTo: input),
+        .discardPreservedConfirmationInput(ifChangedTo: output), .selectScript, .changeRecognition, .noTarget,
         .speak, .deliverSpeech, .showPrompt(prompted), .showPrompt(plain), .closePrompt,
         manualAction(plain), manualAction(prompted), manualAction(otherPrompt), manualAction(builtin),
         .finishManualStop(id, input: input, context: context), .finishManualStop(oldID, input: input, context: context),
@@ -310,16 +310,21 @@ extension InputPanelStateTests {
           state: .auto(AutoSnapshot(id: id, round: round, prompt: prompt, target: targetID, script: plain, input: input)),
           path: open + promptPath + [confirmAction(plain, prompt == nil ? .textEditor : .prompt)] + collect))
       }
+      let preservedPaste = restore + [confirmAction(nil, .textEditor)] + collect
       let scriptedPaste = open + [confirmAction(plain, .textEditor)] + collect + [.finishAuto(id, output: output)]
       for openRequested in [false, true] {
         let request: [InputPanelState.Action] = openRequested ? [.hotkeyDuringPaste] : []
         rows.append(Scenario(
           state: .pasting(PasteSnapshot(
-            id: id, round: round, target: targetID, inputBeforeScript: nil, output: input, openRequested: openRequested)),
+            id: id, round: round, target: targetID, preservedRetryInput: nil, output: input, openRequested: openRequested)),
           path: plainPaste + request))
         rows.append(Scenario(
           state: .pasting(PasteSnapshot(
-            id: id, round: round, target: targetID, inputBeforeScript: input, output: output, openRequested: openRequested)),
+            id: id, round: round, target: targetID, preservedRetryInput: input, output: input, openRequested: openRequested)),
+          path: preservedPaste + request))
+        rows.append(Scenario(
+          state: .pasting(PasteSnapshot(
+            id: id, round: round, target: targetID, preservedRetryInput: input, output: output, openRequested: openRequested)),
           path: scriptedPaste + request))
       }
       return rows
@@ -333,9 +338,9 @@ extension InputPanelStateTests {
       case .edit: .edit
       case .markJapanese: .markJapanese
       case .deleteSpeech: .deleteSpeech
-      case .discardRestoredInput(nil): .discardWithoutText
-      case .discardRestoredInput(input): .discardSameText
-      case .discardRestoredInput: .discardChangedText
+      case .discardPreservedConfirmationInput(nil): .discardWithoutText
+      case .discardPreservedConfirmationInput(input): .discardSameText
+      case .discardPreservedConfirmationInput: .discardChangedText
       case .selectScript: .selectScript
       case .changeRecognition: .changeRecognition
       case .noTarget: .noTarget
@@ -396,13 +401,12 @@ extension InputPanelStateTests {
           .deliverSpeech: .accepted, .escape: .advanced(.closed),
         ]
       case .manual(let job):
-        let cleared = EditorSnapshot(round: job.editor.round)
         var failed = job.editor
-        if job.input != input { failed.restoredInput = nil }
+        if job.editor.restoredInput != job.input { failed.restoredInput = nil }
         return [
           .finishManualUnchanged: .advanced(.editing(EditorSnapshot(
-            round: cleared.round, restoredInput: job.editor.restoredInput))),
-          .finishManualChanged: .advanced(.editing(cleared)),
+            round: job.editor.round, restoredInput: input))),
+          .finishManualChanged: .advanced(.editing(EditorSnapshot(round: job.editor.round, restoredInput: output))),
           .failManual: .advanced(.editing(failed)),
           .escape: .advanced(.closed),
         ]
@@ -419,20 +423,22 @@ extension InputPanelStateTests {
           collected = .auto(AutoSnapshot(id: id, round: attempt.editor.round, prompt: attempt.editor.prompt,
             target: attempt.target, script: script, input: input))
         } else {
-          collected = .pasting(PasteSnapshot(id: id, round: attempt.editor.round, target: attempt.target, output: input))
+          let preserved = attempt.editor.restoredInput == input ? input : nil
+          collected = .pasting(PasteSnapshot(id: id, round: attempt.editor.round, target: attempt.target,
+            preservedRetryInput: preserved, output: input))
         }
         return [.collect: .advanced(collected), .collectEmpty: .advanced(.closed), .escape: .advanced(.closed)]
       case .auto(let job):
         return [
           .finishAuto: .advanced(.pasting(PasteSnapshot(
-            id: id, round: job.round, target: job.target, inputBeforeScript: job.input, output: output))),
+            id: id, round: job.round, target: job.target, preservedRetryInput: job.input, output: output))),
           .failAuto: .advanced(.editing(EditorSnapshot(round: job.round, prompt: job.prompt, restoredInput: job.input))),
           .escape: .advanced(.closed),
         ]
       case .pasting(let paste):
         var accepted: [Probe: Reception] = [
           .finishPaste: .advanced(paste.openRequested ? .deferredOpen : .closed),
-          .failPaste: .advanced(.editing(EditorSnapshot(round: paste.round, restoredInput: paste.inputBeforeScript))),
+          .failPaste: .advanced(.editing(EditorSnapshot(round: paste.round, restoredInput: paste.preservedRetryInput))),
         ]
         if !paste.openRequested {
           var requested = paste
@@ -480,7 +486,7 @@ extension InputPanelStateTests {
 
   private func snapshot(_ state: InputPanelState) -> PanelSnapshot {
     func editor(_ value: InputPanelState.Editor) -> EditorSnapshot {
-      EditorSnapshot(round: value.round.id, prompt: value.round.prompt, restoredInput: value.restoredScriptInput)
+      EditorSnapshot(round: value.round.id, prompt: value.round.prompt, restoredInput: value.preservedConfirmationInput)
     }
     func manual(_ job: InputPanelState.Manual) -> ManualSnapshot {
       ManualSnapshot(id: job.id, editor: editor(job.editor), script: job.script, input: job.input,
@@ -507,10 +513,10 @@ extension InputPanelStateTests {
       let input: String?
       switch paste.body {
       case .plain: input = nil
-      case .scripted(let original, _): input = original
+      case .preserved(let original), .scripted(let original, _): input = original
       }
       return .pasting(PasteSnapshot(id: paste.id, round: paste.roundID, target: ObjectIdentifier(paste.target),
-        inputBeforeScript: input, output: paste.output, openRequested: paste.openRequested))
+        preservedRetryInput: input, output: paste.output, openRequested: paste.openRequested))
     }
   }
 

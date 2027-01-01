@@ -588,7 +588,7 @@ extension InputPanelControllerTests {
   }
 
   @Test func cmdShiftShortcutExecutesScript() async throws {
-    let scriptPath = try makeScript("echo 'cmd-shift output'")
+    let scriptPath = try makeScript("printf '%s' 'cmd-shift output'")
     let cmdShiftC = ShortcutKey(modifiers: [.command, .shift], character: "c")!
     let script = Script(name: "CmdShift", scriptPath: scriptPath, shortcutKey: cmdShiftC)
     let ctx = makeController()
@@ -944,18 +944,80 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.inputText == "hello")
   }
 
-  @Test func whitespaceAutoRunOutputDoesNotReplaceLastContent() async throws {
-    let script = Script(name: "Whitespace", scriptPath: "printf ' \\n'")
+  @Test(arguments: [" \t\n", " \toutput\n\n"])
+  func autoRunPastesExactOutput(expected: String) async throws {
+    let script = Script(name: "Output", scriptPath: "printf '%s' '\(expected)'")
     let ctx = makeController()
-    ctx.appState.retainLastContent("previous")
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
     ctx.appState.settings.script.scripts = [script]
     ctx.appState.settings.script.autoRunScriptId = script.id
     ctx.controller.showPanel()
-    ctx.appState.setInputText("hello")
+    ctx.appState.setInputText("draft")
+
     await ctx.controller.confirm()?.value
-    #expect(ctx.appState.lastContent == "previous")
-    #expect(ctx.paster.pastedTexts.isEmpty)
-    #expect(ctx.appState.errorMessage != nil)
+
+    #expect(ctx.paster.pastedTexts == [expected])
+    #expect(ctx.appState.errorMessage == nil)
+  }
+
+  @Test(arguments: [(" \tbody\n\n", false), (" \tbody\n\n", true), (" \t\n", false)])
+  func manualOutputPastesExactlyUntilEdited(output: String, editBeforeConfirm: Bool) async throws {
+    let shortcut = try #require(ShortcutKey(modifiers: [.control], character: "u"))
+    let script = Script(name: "Output", scriptPath: "printf '%s' '\(output)'", shortcutKey: shortcut)
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.script.scripts = [script]
+    ctx.controller.showPanel()
+    await Task.yield()
+    let editor = try #require(findVoiceInputTextView(in: ctx.controller))
+    editor.insertText("draft", replacementRange: editor.selectedRange())
+
+    try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    #expect(editor.string == output)
+    #expect(ctx.appState.inputText == output)
+    if editBeforeConfirm {
+      editor.insertText(" edited \n", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    } else {
+      ctx.paster.errorToThrow = ClipboardPasterError.failedToCreateCGEvent
+      await ctx.controller.confirm()?.value
+      #expect(ctx.appState.inputText == output)
+      #expect(ctx.appState.errorMessage != nil)
+      ctx.paster.errorToThrow = nil
+    }
+
+    await ctx.controller.confirm()?.value
+
+    #expect(ctx.paster.pastedTexts.last == (editBeforeConfirm ? "edited" : output))
+    #expect(ctx.appState.errorMessage == nil)
+  }
+
+  @Test func successiveManualRunsReceiveExactOutputAndUndoRestoresIt() async throws {
+    let firstShortcut = try #require(ShortcutKey(modifiers: [.control], character: "u"))
+    let secondShortcut = try #require(ShortcutKey(modifiers: [.control], character: "i"))
+    let output = " \t\n"
+    let first = Script(name: "Whitespace", scriptPath: "printf '%s' '\(output)'", shortcutKey: firstShortcut)
+    let second = Script(name: "Wrap", scriptPath: "printf '['; cat; printf ']'", shortcutKey: secondShortcut)
+    let ctx = makeController()
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = false
+    ctx.appState.settings.script.scripts = [first, second]
+    ctx.controller.showPanel()
+    await Task.yield()
+    let editor = try #require(findVoiceInputTextView(in: ctx.controller))
+    editor.insertText("draft", replacementRange: editor.selectedRange())
+
+    try #require(ctx.controller.panel.onShortcutKey?(firstShortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    #expect(editor.string == output)
+
+    try #require(ctx.controller.panel.onShortcutKey?(secondShortcut) == true)
+    await ctx.controller.shortcutScriptTask?.value
+    #expect(editor.string == "[\(output)]")
+
+    ctx.controller.undoLastScript()
+    #expect(editor.string == output)
+    #expect(ctx.appState.inputText == output)
+    #expect(ctx.appState.scriptUndoText == nil)
   }
 
   @Test func cancelDuringAutoRun() async throws {
@@ -1020,7 +1082,7 @@ extension InputPanelControllerTests {
     #expect(ctx.appState.settings.voiceInput.isVoiceInputEnabled)
 
     ctx.appState.settings.replacement.replacementRules = []
-    let scriptPath = try makeScript("echo 'script output'")
+    let scriptPath = try makeScript("printf '%s' 'script output'")
     ctx.appState.settings.script.scripts = [
       Script(name: "Voice Collision", scriptPath: scriptPath, shortcutKey: key)
     ]

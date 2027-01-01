@@ -272,7 +272,7 @@ extension InputPanelControllerTests {
   @Test func wholeDocumentShortcutFallsThroughToScriptOnlyWhenRulesAreEmpty() async throws {
     let key = ShortcutKey(modifiers: [.command, .shift], character: "r")!
     let ctx = makeController()
-    ctx.appState.settings.script.scripts = [Script(name: "All", scriptPath: try makeScript("echo 'script output'"), shortcutKey: key)]
+    ctx.appState.settings.script.scripts = [Script(name: "All", scriptPath: try makeScript("printf '%s' 'script output'"), shortcutKey: key)]
     ctx.controller.showPanel()
     let view = try #require(findVoiceInputTextView(in: ctx.controller))
     ctx.appState.settings.replacement.replacementRules = [ReplacementRule(pattern: "a", replacement: "long")]
@@ -288,7 +288,7 @@ extension InputPanelControllerTests {
   }
 
   @Test func shortcutRFallsBackToScriptWhenNoRules() async throws {
-    let scriptPath = try makeScript("echo 'script output'")
+    let scriptPath = try makeScript("printf '%s' 'script output'")
     let cmdR = ShortcutKey(modifiers: [.command], character: "r")!
     let script = Script(name: "R Script", scriptPath: scriptPath, shortcutKey: cmdR)
     let ctx = makeController()
@@ -349,7 +349,7 @@ extension InputPanelControllerTests {
   }
 
   @Test func nilShortcutKeyDisablesShortcut() async throws {
-    let scriptPath = try makeScript("echo 'script output'")
+    let scriptPath = try makeScript("printf '%s' 'script output'")
     let cmdR = ShortcutKey(modifiers: [.command], character: "r")!
     let script = Script(name: "R Script", scriptPath: scriptPath, shortcutKey: cmdR)
     let ctx = makeController()

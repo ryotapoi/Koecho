@@ -15,14 +15,14 @@ nonisolated struct ScriptRunnerTests {
     return path
   }
 
-  @Test func trimsWhitespace() async throws {
-    let path = try makeScript("echo '  trimmed  '")
+  @Test func preservesOutputWhitespace() async throws {
+    let path = try makeScript("echo '  output  '")
     defer { try? FileManager.default.removeItem(atPath: path) }
 
     let runner = ScriptRunner()
     let result = try await runner.run(command: .init(configuredText: path), input: "")
 
-    #expect(result.output == "trimmed")
+    #expect(result.output == "  output  \n")
   }
 
   @Test func capturesStderr() async throws {
@@ -32,7 +32,7 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
     let result = try await runner.run(command: .init(configuredText: path), input: "")
 
-    #expect(result.output == "output")
+    #expect(result.output == "output\n")
     #expect(result.stderr == "debug info")
   }
 
@@ -122,7 +122,7 @@ nonisolated struct ScriptRunnerTests {
     )
     let expected = (0..<20000).map(String.init).joined(separator: "\n")
 
-    #expect(result.output == expected)
+    #expect(result.output == expected + "\n")
     #expect(result.stderr == expected)
   }
 
@@ -183,7 +183,7 @@ nonisolated struct ScriptRunnerTests {
     )
     let result = try await runner.run(command: .init(configuredText: path), input: "", context: context)
 
-    #expect(result.output == "selected text|10|22|make it better")
+    #expect(result.output == "selected text|10|22|make it better\n")
   }
 
   @Test func doesNotLeakTCCVariables() throws {
@@ -275,14 +275,9 @@ nonisolated struct ScriptRunnerTests {
   }
 
   @Test func whitespaceOnlyOutput() async throws {
-    let path = try makeScript("echo '   '")
-    defer { try? FileManager.default.removeItem(atPath: path) }
-
     let runner = ScriptRunner()
-
-    await #expect(throws: ScriptRunnerError.emptyOutput) {
-      try await runner.run(command: .init(configuredText: path), input: "")
-    }
+    let result = try await runner.run(command: .init(configuredText: "echo '   '"), input: "")
+    #expect(result.output == "   \n")
   }
 
   @Test func cancellationBeforeLaunchDoesNotRunCommand() async throws {
@@ -472,7 +467,7 @@ nonisolated struct ScriptRunnerTests {
     // pwd -P resolves /var → /private/var, but FileManager does not
     let tmpDir = FileManager.default.temporaryDirectory.path
     #expect(
-      result.output == tmpDir || result.output == "/private" + tmpDir
+      result.output == tmpDir + "\n" || result.output == "/private" + tmpDir + "\n"
     )
   }
 
@@ -491,7 +486,7 @@ nonisolated struct ScriptRunnerTests {
     let runner = ScriptRunner()
     let result = try await runner.run(command: .init(configuredText: "'\(path)' arg1 arg2"), input: "")
 
-    #expect(result.output == "args: arg1 arg2")
+    #expect(result.output == "args: arg1 arg2\n")
   }
 }
 

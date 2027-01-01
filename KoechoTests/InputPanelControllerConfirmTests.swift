@@ -1931,7 +1931,7 @@ extension InputPanelControllerTests {
   }
 
   @Test(arguments: ManualRetry.allCases)
-  func retryKeepsRestoredInputOnlyWhenManualScriptLeavesBodyUnchanged(
+  func retryUsesManualOutputOrRestoredInputWhenManualScriptFails(
     manualRetry: ManualRetry
   ) async throws {
     let reader = MockSelectedTextReader()
@@ -1941,7 +1941,7 @@ extension InputPanelControllerTests {
     let command = switch manualRetry {
     case .failure: "exit 7"
     case .unchanged: "cat"
-    case .changed: "printf 'draft!changed'"
+    case .changed: "printf ' draft!changed\\n'"
     }
     let manual = Script(name: "Manual", scriptPath: command, shortcutKey: shortcut)
     let auto = Script(name: "Copy", scriptPath: "cat")
@@ -1964,13 +1964,13 @@ extension InputPanelControllerTests {
     try #require(ctx.controller.panel.onShortcutKey?(shortcut) == true)
     let manualRun = try #require(ctx.controller.shortcutScriptTask)
     await manualRun.value
-    #expect(textView.finalizedString == (manualRetry == .changed ? "draft!changed" : "draft!"))
+    let expected = manualRetry == .changed ? " draft!changed\n" : "draft!"
+    #expect(textView.finalizedString == expected)
     #expect((ctx.appState.errorMessage != nil) == (manualRetry == .failure))
 
     ctx.paster.errorToThrow = nil
     let retry = try #require(ctx.controller.confirm())
     await retry.value
-    let expected = manualRetry == .changed ? "draft!!changed" : "draft!"
     #expect(ctx.paster.pastedTexts == [expected])
     #expect(ctx.historyStore.entries.map(\.text) == [expected])
   }

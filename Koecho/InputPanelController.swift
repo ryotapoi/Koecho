@@ -200,8 +200,8 @@ final class InputPanelController {
       rawText = appState.inputText
     }
     let input: String
-    if let restored = attempt.editor.restoredScriptInput, rawText.utf8.elementsEqual(restored.utf8) {
-      input = restored
+    if let preserved = attempt.editor.preservedConfirmationInput, rawText.utf8.elementsEqual(preserved.utf8) {
+      input = preserved
     } else {
       let replacedText = appState.settings.replacement.isAutoReplacementEnabled
         ? replacementService.applyRules(to: rawText) : rawText
@@ -278,7 +278,7 @@ final class InputPanelController {
       ) else { return }
       paster.restoreClipboard()
       guard !isQuitting else { return }
-      let input = editor.restoredScriptInput ?? paste.output
+      let input = editor.preservedConfirmationInput ?? paste.output
       appState.setInputText(input)
       appState.reportOperationFailure(errorMessage(for: error))
       let voiceEnabled = appState.settings.voiceInput.isVoiceInputEnabled
@@ -372,7 +372,7 @@ final class InputPanelController {
   }
 
   func handleTextChanged(_ text: String) {
-    guard appState.advanceInputPanel(.discardRestoredInput(ifChangedTo: nil)) != nil else { return }
+    guard appState.advanceInputPanel(.discardPreservedConfirmationInput(ifChangedTo: nil)) != nil else { return }
     if let textView, !textView.hasMarkedText() {
       appState.setInputText(text)
     } else if textView?.hasMarkedText() == true {
@@ -535,7 +535,7 @@ final class InputPanelController {
     }
     view.onDisplayTextChanged = { [weak self, weak view] in
       guard let self, let view else { return }
-      self.appState.advanceInputPanel(.discardRestoredInput(ifChangedTo: view.finalizedString))
+      self.appState.advanceInputPanel(.discardPreservedConfirmationInput(ifChangedTo: view.finalizedString))
       self.replacementService.refreshCandidates()
     }
     view.onCursorMoved = { [weak self] position, didMove in

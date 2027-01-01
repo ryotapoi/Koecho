@@ -113,14 +113,13 @@ public nonisolated final class ScriptRunner: Sendable {
             return
           }
 
-          let stdoutString = String(data: stdoutData ?? Data(), encoding: .utf8) ?? ""
+          let output = String(data: stdoutData ?? Data(), encoding: .utf8) ?? ""
           let stderrString = Self.diagnostic(from: stderrData ?? Data())
           if completion.exitCode != 0 {
             continuation.resume(throwing: ScriptRunnerError.nonZeroExit(
               code: completion.exitCode, stderr: stderrString))
             return
           }
-          let output = stdoutString.trimmingCharacters(in: .whitespacesAndNewlines)
           if output.isEmpty {
             continuation.resume(throwing: ScriptRunnerError.emptyOutput)
           } else {

@@ -196,7 +196,7 @@ struct ScriptExecutionServiceTests {
 
   @Test func executeWithPromptIncludesVolatilePromptText() async throws {
     let (service, appState, _, _) = makeService(inputText: "hello")
-    let script = Script(name: "Test", scriptPath: "echo \"$KOECHO_PROMPT\"", requiresPrompt: true)
+    let script = Script(name: "Test", scriptPath: "printf '%s' \"$KOECHO_PROMPT\"", requiresPrompt: true)
 
     await service.execute(script)
     #expect(appState.promptScript == script)
@@ -392,7 +392,7 @@ struct ScriptExecutionServiceTests {
 
   @Test func runAutoScriptPassesEmptySelection() async throws {
     let scriptPath = try makeScript(
-      "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
+      "printf '%s' \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
     )
     defer { try? FileManager.default.removeItem(atPath: scriptPath) }
 
@@ -444,7 +444,7 @@ struct ScriptExecutionServiceTests {
 
   @Test func executePassesPanelSelection() async throws {
     let scriptPath = try makeScript(
-      "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END prompt=$KOECHO_PROMPT\""
+      "printf '%s' \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END prompt=$KOECHO_PROMPT\""
     )
     defer { try? FileManager.default.removeItem(atPath: scriptPath) }
 
@@ -465,7 +465,7 @@ struct ScriptExecutionServiceTests {
   ])
   func executePassesSelectionInUTF16Units(range: NSRange, expected: String) async throws {
     let scriptPath = try makeScript(
-      "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
+      "printf '%s' \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
     )
     defer { try? FileManager.default.removeItem(atPath: scriptPath) }
 
@@ -481,7 +481,7 @@ struct ScriptExecutionServiceTests {
 
   @Test func executeWithNoSelectionPassesCursorPosition() async throws {
     let scriptPath = try makeScript(
-      "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
+      "printf '%s' \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
     )
     defer { try? FileManager.default.removeItem(atPath: scriptPath) }
 
@@ -497,7 +497,7 @@ struct ScriptExecutionServiceTests {
 
   @Test func executeWithNilTextViewPassesZeros() async throws {
     let scriptPath = try makeScript(
-      "echo \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
+      "printf '%s' \"sel=$KOECHO_SELECTION start=$KOECHO_SELECTION_START end=$KOECHO_SELECTION_END\""
     )
     defer { try? FileManager.default.removeItem(atPath: scriptPath) }
 

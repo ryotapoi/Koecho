@@ -18,7 +18,7 @@ public enum InputPanelState {
 
   public struct Editor {
     public fileprivate(set) var round: Round
-    public fileprivate(set) var restoredScriptInput: String?
+    public fileprivate(set) var preservedConfirmationInput: String?
   }
 
   public struct ManualStart {
@@ -60,6 +60,7 @@ public enum InputPanelState {
   public struct Paste {
     public enum Body {
       case plain(String)
+      case preserved(String)
       case scripted(input: String, output: String)
     }
 
@@ -71,7 +72,7 @@ public enum InputPanelState {
 
     public var output: String {
       switch body {
-      case .plain(let text), .scripted(_, let text): text
+      case .plain(let text), .preserved(let text), .scripted(_, let text): text
       }
     }
   }
@@ -93,7 +94,7 @@ public enum InputPanelState {
     case edit
     case markJapanese
     case deleteSpeech
-    case discardRestoredInput(ifChangedTo: String?)
+    case discardPreservedConfirmationInput(ifChangedTo: String?)
     case selectScript
     case changeRecognition
     case noTarget
@@ -133,10 +134,10 @@ public enum InputPanelState {
       return .accepted
     case (.speak, .stopping(let attempt)) where attempt.script == nil:
       return .accepted
-    case (.discardRestoredInput(let current), .editing(var editor)):
-      guard let restored = editor.restoredScriptInput,
+    case (.discardPreservedConfirmationInput(let current), .editing(var editor)):
+      guard let restored = editor.preservedConfirmationInput,
         current?.utf8.elementsEqual(restored.utf8) != true else { return .accepted }
-      editor.restoredScriptInput = nil
+      editor.preservedConfirmationInput = nil
       return .advanced(.editing(editor))
     case (.showPrompt(let script), .editing(var editor)) where editor.round.prompt == nil && script.requiresPrompt:
       editor.round.prompt = script
@@ -157,9 +158,11 @@ public enum InputPanelState {
         id: id, editor: start.editor, script: start.script, input: input, context: context)))
     case (.finishManual(let id, let output), .manual(let job)) where job.id == id:
       var editor = job.editor
-      if output != nil { editor.round.prompt = nil }
-      if editor.restoredScriptInput?.utf8.elementsEqual((output ?? job.input).utf8) != true {
-        editor.restoredScriptInput = nil
+      if let output {
+        editor.round.prompt = nil
+        editor.preservedConfirmationInput = output
+      } else if editor.preservedConfirmationInput?.utf8.elementsEqual(job.input.utf8) != true {
+        editor.preservedConfirmationInput = nil
       }
       return .advanced(.editing(editor))
     case (.confirm(let id, let target, let script, let speechTarget), .editing(let editor)):
@@ -173,22 +176,28 @@ public enum InputPanelState {
         return .advanced(.auto(Auto(
           id: id, round: attempt.editor.round, target: attempt.target, script: script, input: input)))
       }
+      let body: Paste.Body
+      if attempt.editor.preservedConfirmationInput?.utf8.elementsEqual(input.utf8) == true {
+        body = .preserved(input)
+      } else {
+        body = .plain(input)
+      }
       return .advanced(.pasting(Paste(
-        id: id, roundID: attempt.editor.round.id, target: attempt.target, body: .plain(input))))
+        id: id, roundID: attempt.editor.round.id, target: attempt.target, body: body)))
     case (.finishAuto(let id, let output), .auto(let job)) where job.id == id:
       if let output {
         return .advanced(.pasting(Paste(
           id: id, roundID: job.round.id, target: job.target, body: .scripted(input: job.input, output: output))))
       }
-      return .advanced(.editing(Editor(round: job.round, restoredScriptInput: job.input)))
+      return .advanced(.editing(Editor(round: job.round, preservedConfirmationInput: job.input)))
     case (.finishPaste(let id, let succeeded), .pasting(let paste)) where paste.id == id:
       if succeeded { return .advanced(paste.openRequested ? .deferredOpen : .closed) }
       let restored: String?
       switch paste.body {
       case .plain: restored = nil
-      case .scripted(let input, _): restored = input
+      case .preserved(let input), .scripted(let input, _): restored = input
       }
-      return .advanced(.editing(Editor(round: Round(id: paste.roundID), restoredScriptInput: restored)))
+      return .advanced(.editing(Editor(round: Round(id: paste.roundID), preservedConfirmationInput: restored)))
     case (.escape, .manualStopping), (.escape, .manual),
       (.escape, .stopping), (.escape, .stopped), (.escape, .auto):
       return .advanced(.closed)
