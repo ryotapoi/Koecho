@@ -203,8 +203,9 @@ final class OutputVolumeLowering {
       return
     }
     guard !hasMainVolume else {
+      let callLayoutIsNew = settledVolumes[kAudioObjectPropertyElementMain] == nil
       adjustCallVolumes()
-      beginTransition { try await $0.recordSettledVolumes($1) }
+      beginTransition { try await $0.recordSettledVolumes($1, afterCallSwitch: callLayoutIsNew) }
       return
     }
     keepVolumesChosenByUser()
@@ -218,7 +219,7 @@ final class OutputVolumeLowering {
       if !lowering.hasMainVolume { try await lowering.recordSettledVolumes(token) }
       while !lowering.hasMainVolume { try await lowering.pause(.milliseconds(200), token) }
       lowering.adjustCallVolumes()
-      try await lowering.recordSettledVolumes(token)
+      try await lowering.recordSettledVolumes(token, afterCallSwitch: true)
     }
   }
 
@@ -254,9 +255,14 @@ final class OutputVolumeLowering {
     }
   }
 
-  private func recordSettledVolumes(_ token: AsyncOperationToken) async throws {
+  private func recordSettledVolumes(
+    _ token: AsyncOperationToken, afterCallSwitch: Bool = false
+  ) async throws {
     try await pause(.milliseconds(100), token)
     transitionOwner.applyIfCurrent(token) {
+      if afterCallSwitch, isBluetoothOutput, hasMainVolume, staysMuted, !coreAudio.isMuted(deviceID) {
+        mute()
+      }
       sampleVolumesAndMute()
     }
   }

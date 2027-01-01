@@ -70,6 +70,7 @@ struct OutputVolumeDuckerTests {
           guard elapsed >= muteDelay else { return }
           self.setHeadsetMute(storedMute)
           self.onSleep = nil
+          self.notifyHeadsetMuteChanged()
         }
       })
     }
@@ -79,7 +80,11 @@ struct OutputVolumeDuckerTests {
     }
 
     func unmuteHeadset() {
-      mutedDeviceIDs.remove(1)
+      setHeadsetMute(false)
+      notifyHeadsetMuteChanged()
+    }
+
+    private func notifyHeadsetMuteChanged() {
       for listener in addedListeners
       where listener.objectID == 1
         && listener.address.mSelector == kAudioDevicePropertyMute
@@ -2115,6 +2120,31 @@ struct OutputVolumeDuckerTests {
     #expect(
       try await waitForCondition(timeout: .seconds(2)) { coreAudio.mutedDeviceIDs.isEmpty })
     #expect(coreAudio.volumes[1] == Self.call)
+  }
+
+  @Test(arguments: [0, 20, 40])
+  func mutingRecoversFromTheSavedCallMuteAndKeepsALaterUserUnmute(muteDelay: Int) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    ducker.openPanel()
+    await ducker.captureWillStart()
+    coreAudio.switchHeadsetModeWithStoredMute(
+      after: .milliseconds(340), muteDelay: .milliseconds(muteDelay))
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    try #require(coreAudio.volumes[1]?[Self.main] != nil)
+    try #require(coreAudio.onSleep == nil)
+    try #require(coreAudio.mutedDeviceIDs == [1])
+
+    let writesBeforeUnmute = coreAudio.muteChanges.count
+    coreAudio.unmuteHeadset()
+    ducker.captureWillStop()
+    await ducker.captureWillStart()
+    ducker.captureDidStart()
+    await waitForVolume(ducker)
+    #expect(coreAudio.mutedDeviceIDs.isEmpty)
+    #expect(coreAudio.muteChanges.dropFirst(writesBeforeUnmute).allSatisfy { !$0 })
   }
 
   @Test(arguments: [0, 20, 40])
