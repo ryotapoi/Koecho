@@ -17,7 +17,8 @@ final class OutputVolumeLowering {
 
   private let deviceID: AudioDeviceID
   private let coreAudio: OutputVolumeDuckerCoreAudio
-  private var originalVolumes: Volumes
+  private var startingModeRestoreVolumes: Volumes
+  private var lastWrittenStartingModeVolumes: Volumes = [:]
   private let startedInPlaybackMode: Bool
   private let callVolumeRestoration: HeadsetCallVolumeRestoration
 
@@ -31,6 +32,7 @@ final class OutputVolumeLowering {
   private var leavesCallMuted = false
   private var leavesPlaybackMuted = false
   private var originalCallVolumes: Volumes = [:]
+  private var lastWrittenSwitchedCallVolumes: Volumes = [:]
   private var settledVolumes: Volumes = [:]
   private var userChoseCallVolume = false
   private var settledMuted = false
@@ -50,7 +52,7 @@ final class OutputVolumeLowering {
     self.deviceID = deviceID
     self.coreAudio = coreAudio
     self.callVolumeRestoration = callVolumeRestoration
-    originalVolumes = volumes
+    startingModeRestoreVolumes = volumes
     startedInPlaybackMode = !coreAudio.isHeadsetInCallMode(deviceID)
   }
 
@@ -75,7 +77,7 @@ final class OutputVolumeLowering {
     if isInStartingMode, !isMuted { userMutedStartingMode = coreAudio.isMuted(deviceID) }
     self.effect = effect
     if staysMuted { observeMute() } else { stopObservingMute() }
-    loweredElements.formUnion(originalVolumes.filter { $0.value > floor }.keys)
+    loweredElements.formUnion(startingModeRestoreVolumes.filter { $0.value > floor }.keys)
     beginTransition { try await $0.settle($1) }
   }
 
@@ -94,7 +96,7 @@ final class OutputVolumeLowering {
     cancelTransition()
     endCapture()
     keepVolumesChosenByUser()
-    write(originalVolumes.filter { loweredElements.contains($0.key) })
+    write(startingModeRestoreVolumes.filter { loweredElements.contains($0.key) })
     unmute()
     isRestored = true
   }
@@ -146,7 +148,7 @@ final class OutputVolumeLowering {
   }
   private var staysMuted: Bool { effect == .muteThroughHeadsetSwitch && !userUnmuted }
   private var callLevel: Float { level > 0 ? max(level, Self.lowestAudibleCallVolume) : 0 }
-  private var loweredVolumes: Volumes { originalVolumes.mapValues { min($0, floor) } }
+  private var loweredVolumes: Volumes { startingModeRestoreVolumes.mapValues { min($0, floor) } }
   private var isInCallMode: Bool { coreAudio.isHeadsetInCallMode(deviceID) }
   private var isInStartingMode: Bool { isInCallMode != startedInPlaybackMode }
   private var keepsUserMute: Bool { userMutedStartingMode && isInStartingMode }
@@ -170,7 +172,7 @@ final class OutputVolumeLowering {
     if isInCallMode { leavesCallMuted = false } else { leavesPlaybackMuted = false }
     if isInStartingMode {
       write(
-        originalVolumes.filter { element, _ in
+        startingModeRestoreVolumes.filter { element, _ in
           loweredElements.contains(element) && currentVolumes[element] == 0
             && settledVolumes[element] == 0
         })
@@ -210,10 +212,10 @@ final class OutputVolumeLowering {
 
   private func keepVolumesChosenByUser() {
     for element in loweredElements {
-      guard let written = loweredVolumes[element],
+      guard let written = lastWrittenStartingModeVolumes[element],
         let chosen = volumeChosenByUser(on: element, insteadOf: written)
       else { continue }
-      originalVolumes[element] = chosen
+      startingModeRestoreVolumes[element] = chosen
       loweredElements.remove(element)
     }
     settledVolumes = [:]
@@ -241,12 +243,15 @@ final class OutputVolumeLowering {
     isCapturing = false
     guard !originalCallVolumes.isEmpty else { return }
     let volumesToRestore = originalCallVolumes.filter { element, _ in
-      loweredCallVolumes[element].flatMap { volumeChosenByUser(on: element, insteadOf: $0) } == nil
+      lastWrittenSwitchedCallVolumes[element].flatMap {
+        volumeChosenByUser(on: element, insteadOf: $0)
+      } == nil
     }
     userChoseCallVolume = volumesToRestore.count < originalCallVolumes.count
     mute()
     write(volumesToRestore)
     originalCallVolumes = [:]
+    lastWrittenSwitchedCallVolumes = [:]
   }
 
   private func beginTransition(
@@ -285,14 +290,14 @@ final class OutputVolumeLowering {
       try await recordSettledVolumes(token)
     } else {
       unmute()
-      try await fade(to: originalVolumes, steps: 22, interval: .milliseconds(25), token) {
+      try await fade(to: startingModeRestoreVolumes, steps: 22, interval: .milliseconds(25), token) {
         self.effect == .lower ? $0 : $0.squareRoot()
       }
       transitionOwner.applyIfCurrent(token) {
         if !isInCallMode {
           callVolumeRestoration.wait(
             toRestore: startedInPlaybackMode
-              ? [:] : originalVolumes.filter { loweredElements.contains($0.key) },
+              ? [:] : startingModeRestoreVolumes.filter { loweredElements.contains($0.key) },
             unmuting: leavesCallMuted)
         }
         isRestored = true
@@ -343,7 +348,7 @@ final class OutputVolumeLowering {
       let fraction = progress(Float(step) / Float(steps))
       for (element, volume) in changes {
         let from = start[element] ?? volume
-        _ = coreAudio.setOutputVolume(from + (volume - from) * fraction, deviceID, element)
+        _ = setVolume(from + (volume - from) * fraction, on: element)
       }
     }
     try await pause(interval, token)
@@ -352,7 +357,7 @@ final class OutputVolumeLowering {
 
   private func write(_ volumes: Volumes) {
     for (element, volume) in volumes {
-      let status = coreAudio.setOutputVolume(volume, deviceID, element)
+      let status = setVolume(volume, on: element)
       if status == noErr {
         logger.info("Set output volume of device \(self.deviceID), element \(element) to \(volume)")
       } else {
@@ -361,6 +366,18 @@ final class OutputVolumeLowering {
         )
       }
     }
+  }
+
+  private func setVolume(_ volume: Float, on element: AudioObjectPropertyElement) -> OSStatus {
+    let writesStartingMode = isInStartingMode
+    let status = coreAudio.setOutputVolume(volume, deviceID, element)
+    guard status == noErr else { return status }
+    if writesStartingMode {
+      lastWrittenStartingModeVolumes[element] = volume
+    } else if startedInPlaybackMode {
+      lastWrittenSwitchedCallVolumes[element] = volume
+    }
+    return status
   }
 
   private func mute() {

@@ -674,6 +674,27 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[1] == Self.playback)
   }
 
+  @Test func unmuteBeforeHeadsetSwitchWithVolumeNearOpeningVolume() async {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.connectHeadset()
+    let ducker = makeDucker(makeSettings(headset: .mute), coreAudio)
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [1: 0, 2: 0])
+    #expect(coreAudio.mutedDeviceIDs == [1])
+    coreAudio.mutedDeviceIDs.remove(1)
+    coreAudio.volumes[1]?[1] = 0.77
+
+    ducker.captureDidStart()
+    coreAudio.switchHeadsetModeLater()
+    await waitForVolume(ducker)
+    ducker.captureWillStop()
+    ducker.restore()
+    coreAudio.switchHeadsetMode()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1]?[1] == 0.77)
+  }
+
   @Test func headsetUnmutedByTheUserDuringCaptureStaysAudibleUntilThePanelReopens() async {
     let coreAudio = CoreAudioSpy()
     coreAudio.connectHeadset()

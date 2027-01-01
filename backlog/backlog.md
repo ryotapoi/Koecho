@@ -45,7 +45,7 @@
 
   Koecho が実際に消音したときだけ解除を予約し、利用者の消音が次の通話でも残ると、テストで確かめたら完了とする。
 
-- [ ] 音量の記録を、何の値か名前と持ち方で分かるようにする
+- [x] 音量の記録を、何の値か名前と持ち方で分かるようにする
 
   `volumeChosenByUser(on:insteadOf:)` に渡す「書いた値」は、今の状態から計算し直した値で、消音の解除に気付いた直後は一度も書いていない値になる。`originalVolumes` も、再生用と通話用のどちらの値か名前から分からない。[音量を下げる処理](../Packages/KoechoKit/Sources/KoechoPlatform/OutputVolumeLowering.swift)
 
