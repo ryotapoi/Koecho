@@ -19,7 +19,10 @@ struct HaasOptionsButton: View {
     .help("Haas Options")
     .popover(isPresented: $isPresented, arrowEdge: .bottom) {
       HaasLookaheadPicker(selection: $selection)
+        .font(.body)
     }
+    .padding(.horizontal, -6)
+    .padding(.vertical, -4)
   }
 }
 

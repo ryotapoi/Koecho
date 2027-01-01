@@ -54,7 +54,6 @@ struct OtherSpeechModelRow<Options: View>: View {
           .accessibilityAddTraits(.isLink)
           options()
         }
-        .frame(minHeight: 22)
       } controls: {
         installButton
       }
