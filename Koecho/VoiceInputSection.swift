@@ -26,6 +26,7 @@ struct VoiceInputSection: View {
   var languageSection: SpeechAnalyzerLanguageSection {
     SpeechAnalyzerLanguageSection(
       selection: speechAnalyzerLocale,
+      voiceInput: voiceInput,
       isSelectionDisabled: !appState.inputPanel.canChangeRecognition,
       languages: languages
     )
@@ -55,6 +56,7 @@ struct VoiceInputSection: View {
 
 struct SpeechAnalyzerLanguageSection: View {
   @Binding var selection: String
+  let voiceInput: VoiceInputSettings
   let isSelectionDisabled: Bool
   let languages: InputPanelLanguages
 
@@ -131,8 +133,10 @@ struct SpeechAnalyzerLanguageSection: View {
         }
       }
     ) {
+      @Bindable var voiceInput = voiceInput
       LanguageManagementSheet(
         selection: $selection,
+        haasLookahead: $voiceInput.haasLookahead,
         languages: languages
       )
     }
@@ -185,6 +189,7 @@ struct LanguageManagementSheet: View {
   }
 
   @Binding var selection: String
+  @Binding var haasLookahead: HaasLookahead
   let languages: InputPanelLanguages
   private var manager: SpeechAnalyzerLocaleManager { languages.manager }
 
@@ -192,20 +197,22 @@ struct LanguageManagementSheet: View {
   @State private var operations: [String: LanguageOperation] = [:]
   @State private var category: Category
   @State private var showsLicense = false
-  @State private var haasReleaseError: String?
-  @State private var haasReleaseOwner = AsyncOperationOwner()
+  @State private var haasDeleteError: String?
+  @State private var haasDeleteOwner = AsyncOperationOwner()
   private let preview: PreviewContent?
 
   struct PreviewContent {
     let appleLocales: [LocaleItem]
-    let haasState: HaasModelInstallation.State
+    let haasState: SpeechModelStatus
+    var showsSecondModel = false
   }
 
   init(
-    selection: Binding<String>, languages: InputPanelLanguages,
+    selection: Binding<String>, haasLookahead: Binding<HaasLookahead>, languages: InputPanelLanguages,
     category: Category = .apple, preview: PreviewContent? = nil
   ) {
     _selection = selection
+    _haasLookahead = haasLookahead
     self.languages = languages
     _category = State(initialValue: category)
     self.preview = preview
@@ -258,12 +265,9 @@ struct LanguageManagementSheet: View {
       ForEach(preview?.appleLocales ?? manager.allLocales) { item in
         let operation = operations[item.normalizedKey]
         VStack(alignment: .leading) {
-          HStack {
-            VStack(alignment: .leading) {
-              Text(item.displayName)
-              Text(item.identifier).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
+          SpeechModelRow(name: item.displayName) {
+            Text(item.identifier).foregroundStyle(.secondary)
+          } controls: {
             if case .downloading = operation {
               ProgressView().controlSize(.small)
             } else if item.isReserved || operation == .releasing {
@@ -292,63 +296,51 @@ struct LanguageManagementSheet: View {
 
   private var otherLanguages: some View {
     List {
-      VStack(alignment: .leading, spacing: 8) {
-        let state = preview?.haasState ?? manager.haas.state
-        HStack {
-          VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: SpeechAnalyzerLocaleManager.haasJapanese.displayName)
-            Text("About 0.7 GB")
-              .font(.caption).foregroundStyle(.secondary)
-          }
-          Spacer()
-          switch state {
-          case .available, .failed:
-            Button("Download") { Task { await installHaas() } }
-              .buttonStyle(.borderedProminent)
-          case .installed:
-            Button("Delete") { Task { await removeHaas() } }
-              .buttonStyle(.bordered)
-          case .preparing:
-            ProgressView("Preparing speech model…")
-              .controlSize(.small)
-          case .downloading(let progress):
-            Text(progress, format: .percent.precision(.fractionLength(0)))
-              .monospacedDigit().foregroundStyle(.secondary)
-          }
-        }
-        if case .downloading(let progress) = state {
-          ProgressView("Downloading model…", value: progress)
-            .labelsHidden()
-            .accessibilityLabel("Downloading model…")
-        }
-        if case .failed(let detail) = state { speechModelDownloadError(detail) }
-        if let haasReleaseError {
-          Text("Could not delete Haas: \(haasReleaseError)")
-            .font(.caption).foregroundStyle(.red)
-        }
-        Button("Haas license") { showsLicense = true }
-          .buttonStyle(.link)
+      OtherSpeechModelRow(
+        name: SpeechAnalyzerLocaleManager.haasJapanese.displayName,
+        size: Text("About 0.7 GB"),
+        status: preview?.haasState ?? haasStatus,
+        showLicense: { showsLicense = true },
+        download: { Task { await installHaas() } },
+        delete: { Task { await removeHaas() } }
+      ) {
+        HaasOptionsButton(selection: $haasLookahead)
       }
-      .padding(.vertical, 4)
+      if preview?.showsSecondModel == true {
+        OtherSpeechModelRow(
+          name: String(localized: "Example Model"), size: Text(verbatim: "320 MB"), status: .available,
+          showLicense: {}, download: {}, delete: {}
+        ) { EmptyView() }
+      }
+    }
+  }
+
+  private var haasStatus: SpeechModelStatus {
+    switch manager.haas.state {
+    case .available: .available
+    case .downloading(let progress): .downloading(progress)
+    case .preparing: .preparing
+    case .installed: .installed(deleteError: haasDeleteError)
+    case .failed(let detail): .downloadFailed(detail)
     }
   }
 
   private func installHaas() async {
-    haasReleaseError = nil
+    haasDeleteError = nil
     await manager.haas.install()
     if manager.haas.state == .installed { await correctUnavailableSelection() }
   }
 
   private func removeHaas() async {
-    haasReleaseError = nil
-    let token = haasReleaseOwner.begin()
+    haasDeleteError = nil
+    let token = haasDeleteOwner.begin()
     do {
       try await manager.haas.remove()
       await updateSpeechAnalyzerSelection(selection: $selection) {
         await manager.refreshReservedList(currentSelection: $0)
       }
     } catch {
-      haasReleaseOwner.applyIfCurrent(token) { haasReleaseError = error.localizedDescription }
+      haasDeleteOwner.applyIfCurrent(token) { haasDeleteError = error.localizedDescription }
     }
   }
 
@@ -492,11 +484,12 @@ private struct AudioInputDeviceSection: View {
 
 @MainActor
 private func languageManagementPreview(
-  _ category: LanguageManagementSheet.Category, _ state: HaasModelInstallation.State
+  _ category: LanguageManagementSheet.Category, _ state: SpeechModelStatus, showsSecondModel: Bool = false
 ) -> some View {
   LanguageManagementSheet(
-    selection: .constant("ja-JP"), languages: InputPanelLanguages(), category: category,
-    preview: .init(appleLocales: previewAppleLanguages, haasState: state)
+    selection: .constant("ja-JP"), haasLookahead: .constant(HaasLookahead.standard),
+    languages: InputPanelLanguages(), category: category,
+    preview: .init(appleLocales: previewAppleLanguages, haasState: state, showsSecondModel: showsSecondModel)
   )
   .frame(width: 460, height: 320)
 }
@@ -511,9 +504,18 @@ private let previewAppleLanguages = [
 #Preview("Haas available") { languageManagementPreview(.other, .available) }
 #Preview("Haas downloading") { languageManagementPreview(.other, .downloading(0.46)) }
 #Preview("Haas preparing") { languageManagementPreview(.other, .preparing) }
-#Preview("Haas installed") { languageManagementPreview(.other, .installed) }
+#Preview("Haas installed") { languageManagementPreview(.other, .installed(deleteError: nil)) }
 #Preview("Haas download failed") {
-  languageManagementPreview(.other, .failed(String(localized: "There is not enough free disk space to install Haas.")))
+  languageManagementPreview(
+    .other, .downloadFailed(String(localized: "There is not enough free disk space to install Haas."))
+  )
+}
+
+#Preview("Haas delete failed") {
+  languageManagementPreview(.other, .installed(deleteError: String(localized: "Permission denied.")))
+}
+#Preview("Two speech models") {
+  languageManagementPreview(.other, .installed(deleteError: nil), showsSecondModel: true)
 }
 
 #Preview("Voice language choices") {

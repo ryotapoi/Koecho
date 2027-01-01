@@ -15,7 +15,8 @@ struct HaasVoiceInputEngineTests {
     let recorder = SpeechResultRecorder()
     let access = AudioInputExclusiveAccess()
     let engine = HaasVoiceInputEngine(
-      deviceUID: nil, recognizer: recognizer, audioInputExclusiveAccess: access,
+      deviceUID: nil, recognizer: recognizer, settings: VoiceInputSettings(defaults: TemporaryDefaultsSuite().open()),
+      audioInputExclusiveAccess: access,
       dependencies: .init(
         permissionAction: { .proceed },
         audioInput: { _ in .init(microphone: microphone, notice: nil) }))
@@ -49,6 +50,39 @@ struct HaasVoiceInputEngineTests {
     #expect(!access.isInUse)
     #expect(engine.state == .idle)
   }
+
+  @Test(.timeLimit(.minutes(1)))
+  func changedLookaheadAppliesToTheNextSessionUsingTheSameRecognizer() async throws {
+    let settings = VoiceInputSettings(defaults: TemporaryDefaultsSuite().open())
+    let recorder = SpeechResultRecorder()
+    let recognizer = ControlledHaasRecognizer()
+    let microphone = HaasTestMicrophone()
+    let engine = HaasVoiceInputEngine(
+      deviceUID: nil, recognizer: recognizer, settings: settings,
+      audioInputExclusiveAccess: AudioInputExclusiveAccess(),
+      dependencies: .init(
+        permissionAction: { .proceed },
+        audioInput: { _ in .init(microphone: microphone, notice: nil) }))
+    defer { engine.cancel() }
+
+    var sessions = recognizer.sessions.stream.makeAsyncIterator()
+    engine.start()
+    let first = try #require(await sessions.next())
+    #expect(first.lookahead == .standard)
+    engine.delegate = recorder
+    settings.haasLookahead = .short
+    await first.update(HaasUpdate(committed: [], open: "現在の聞き取り"))
+    #expect(recorder.volatileTexts == ["現在の聞き取り"])
+
+    try #require(await engine.restartTranscriber())
+    #expect(await sessions.next()?.lookahead == .short)
+    #expect(await recognizer.loadCount == 1)
+
+    engine.cancel()
+    settings.haasLookahead = .long
+    engine.start()
+    #expect(await sessions.next()?.lookahead == .long)
+  }
 }
 
 @MainActor
@@ -71,6 +105,7 @@ final class HaasTestMicrophone: SpeechMicrophoneCapturing {
 private actor ControlledHaasRecognizer: HaasRecognizing {
   struct Session: Sendable {
     let audio: AsyncStream<[Float]>
+    let lookahead: HaasLookahead
     let update: @Sendable (HaasUpdate) async -> Void
   }
 
@@ -81,9 +116,9 @@ private actor ControlledHaasRecognizer: HaasRecognizing {
   func load() async throws { loadCount += 1 }
 
   func transcribe(
-    _ audio: AsyncStream<[Float]>, onUpdate: @escaping @Sendable (HaasUpdate) async -> Void
+    _ audio: AsyncStream<[Float]>, lookahead: HaasLookahead, onUpdate: @escaping @Sendable (HaasUpdate) async -> Void
   ) async throws {
-    sessions.continuation.yield(Session(audio: audio, update: onUpdate))
+    sessions.continuation.yield(Session(audio: audio, lookahead: lookahead, update: onUpdate))
     try await Task.sleep(for: .seconds(30))
   }
 }

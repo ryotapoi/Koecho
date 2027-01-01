@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import os
 
+public enum HaasLookahead: String, CaseIterable, Sendable {
+  case short, standard, long
+}
+
 @MainActor @Observable
 public final class VoiceInputSettings {
   private let defaults: UserDefaults
@@ -44,6 +48,15 @@ public final class VoiceInputSettings {
     }
   }
 
+  private var _haasLookahead: HaasLookahead
+  public var haasLookahead: HaasLookahead {
+    get { _haasLookahead }
+    set {
+      _haasLookahead = newValue
+      save()
+    }
+  }
+
   private var _audioInputDeviceUID: String?
   public var audioInputDeviceUID: String? {
     get { _audioInputDeviceUID }
@@ -77,6 +90,7 @@ public final class VoiceInputSettings {
     } ?? true
     _speechAnalyzerLocale = reader.read(.speechAnalyzerLocale) { $0 as? String }
       ?? Self.systemSpeechAnalyzerLocale()
+    _haasLookahead = reader.read(.haasLookahead) { ($0 as? String).flatMap(HaasLookahead.init(rawValue:)) } ?? .standard
     _audioInputDeviceUID = reader.read(.audioInputDeviceUID) { $0 as? String }
     _audioInputDeviceName = reader.read(.audioInputDeviceName) { $0 as? String }
     loadFailures = reader.failures
@@ -134,6 +148,7 @@ public final class VoiceInputSettings {
     }
     defaults.set(_isVoiceInputEnabled ? "on" : "off", forKey: SettingsKey.voiceInputMode.rawValue)
     defaults.set(_speechAnalyzerLocale, forKey: SettingsKey.speechAnalyzerLocale.rawValue)
+    defaults.set(_haasLookahead.rawValue, forKey: SettingsKey.haasLookahead.rawValue)
     if let uid = _audioInputDeviceUID {
       defaults.set(uid, forKey: SettingsKey.audioInputDeviceUID.rawValue)
     } else {

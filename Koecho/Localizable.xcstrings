@@ -161,6 +161,16 @@
         }
       }
     },
+    "Applies the next time Haas starts listening." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次の聞き取りから反映されます。"
+          }
+        }
+      }
+    },
     "Arrows" : {
       "localizations" : {
         "ja" : {
@@ -411,12 +421,12 @@
         }
       }
     },
-    "Could not delete Haas: %@" : {
+    "Could not delete the model: %@" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Haas を削除できませんでした：%@"
+            "value" : "モデルを削除できませんでした：%@"
           }
         }
       }
@@ -685,6 +695,16 @@
         }
       }
     },
+    "Example Model" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サンプルモデル"
+          }
+        }
+      }
+    },
     "Failed to download speech model: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -766,6 +786,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Haas のライセンス"
+          }
+        }
+      }
+    },
+    "Haas Lookahead" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haas の先読み"
           }
         }
       }
@@ -996,6 +1026,16 @@
         }
       }
     },
+    "License" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライセンス"
+          }
+        }
+      }
+    },
     "Listening…" : {
       "localizations" : {
         "ja" : {
@@ -1012,6 +1052,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "言語を読み込み中…"
+          }
+        }
+      }
+    },
+    "Long (1.1 sec)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長い（1.1秒）"
+          }
+        }
+      }
+    },
+    "Lookahead" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先読み"
           }
         }
       }
@@ -1308,6 +1368,16 @@
         }
       }
     },
+    "Options…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オプション…"
+          }
+        }
+      }
+    },
     "Other" : {
       "localizations" : {
         "ja" : {
@@ -1362,6 +1432,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "パターン"
+          }
+        }
+      }
+    },
+    "Permission denied." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセス権がありません。"
           }
         }
       }
@@ -2030,6 +2110,16 @@
         }
       }
     },
+    "Short (0.56 sec)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短い（0.56秒）"
+          }
+        }
+      }
+    },
     "Shortcut Key" : {
       "localizations" : {
         "ja" : {
@@ -2046,6 +2136,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ショートカット"
+          }
+        }
+      }
+    },
+    "Shorter shows text sooner. Longer listens further ahead before deciding." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短いほど早く文字が出ます。長いほど、先の音声まで聞いてから文字を決めます。"
           }
         }
       }
@@ -2108,6 +2208,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音声認識の再開が時間内に完了しませんでした。"
+          }
+        }
+      }
+    },
+    "Standard (0.8 sec)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準（0.8秒）"
           }
         }
       }

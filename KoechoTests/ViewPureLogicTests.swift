@@ -141,6 +141,7 @@ struct ViewPureLogicTests {
     (.keepsVolumeWhileMicrophoneInUse, "Don't lower while another app uses a microphone"),
     (.voiceInputMode, "Enable voice input"),
     (.speechAnalyzerLocale, "Language"),
+    (.haasLookahead, "Haas Lookahead"),
     (.audioInputDeviceUID, "Microphone was reset to System Default"),
     (.audioInputDeviceName, "The saved Microphone name was cleared"),
   ])

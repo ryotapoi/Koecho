@@ -101,6 +101,26 @@ struct VoiceInputSettingsTests {
     #expect(defaults.string(forKey: "voiceInputMode") == "off")
   }
 
+  @Test(arguments: HaasLookahead.allCases)
+  func haasLookaheadDefaultsToStandardAndRoundTrips(_ lookahead: HaasLookahead) {
+    let defaults = makeDefaults()
+    let settings = VoiceInputSettings(defaults: defaults)
+    #expect(settings.haasLookahead == .standard)
+    #expect(!settings.loadFailures.contains(.haasLookahead))
+    settings.haasLookahead = lookahead
+    #expect(VoiceInputSettings(defaults: defaults).haasLookahead == lookahead)
+  }
+
+  @Test(arguments: [false, true])
+  func invalidHaasLookaheadResetsToStandard(wrongType: Bool) {
+    let defaults = makeDefaults()
+    defaults.set(wrongType ? 42 as Any : "unknown", forKey: "haasLookahead")
+    let settings = VoiceInputSettings(defaults: defaults)
+    #expect(settings.haasLookahead == .standard)
+    #expect(settings.loadFailures.contains(.haasLookahead))
+    #expect(defaults.string(forKey: "haasLookahead") == "standard")
+  }
+
   @Test func defaultSpeechAnalyzerLocale() {
     let settings = VoiceInputSettings(defaults: makeDefaults())
     #expect(settings.speechAnalyzerLocale == VoiceInputSettings.systemSpeechAnalyzerLocale())

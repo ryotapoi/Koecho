@@ -68,7 +68,7 @@ final class InputPanelController {
         }
         if let makeEngine { return makeEngine(locale, deviceUID, onModelPrepared) }
         if settings.speechAnalyzerLocale == SpeechLocale.haasJapanese {
-          return HaasVoiceInputEngine(deviceUID: deviceUID, installation: languages.manager.haas)
+          return HaasVoiceInputEngine(deviceUID: deviceUID, installation: languages.manager.haas, settings: settings)
         }
         return SpeechAnalyzerEngine(locale: locale, deviceUID: deviceUID, onModelPrepared: onModelPrepared)
       }

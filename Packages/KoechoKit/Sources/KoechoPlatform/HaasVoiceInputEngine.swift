@@ -10,6 +10,7 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
   private let deviceUID: String?
   private let audioInputExclusiveAccess: AudioInputExclusiveAccess
   private let recognizer: any HaasRecognizing
+  private let settings: VoiceInputSettings
   private let dependencies: Dependencies
   public private(set) var state: VoiceInputState = .idle
   public private(set) var recognitionSessionID = UUID()
@@ -36,18 +37,20 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
       SpeechAnalyzerEngine.configureAudioInput
   }
 
-  public convenience init(deviceUID: String?, installation: HaasModelInstallation) {
+  public convenience init(deviceUID: String?, installation: HaasModelInstallation, settings: VoiceInputSettings) {
     self.init(
-      deviceUID: deviceUID, recognizer: installation.recognizer,
+      deviceUID: deviceUID, recognizer: installation.recognizer, settings: settings,
       audioInputExclusiveAccess: .shared, dependencies: Dependencies())
   }
 
   init(
-    deviceUID: String?, recognizer: any HaasRecognizing, audioInputExclusiveAccess: AudioInputExclusiveAccess,
+    deviceUID: String?, recognizer: any HaasRecognizing, settings: VoiceInputSettings,
+    audioInputExclusiveAccess: AudioInputExclusiveAccess,
     dependencies: Dependencies
   ) {
     self.deviceUID = deviceUID
     self.recognizer = recognizer
+    self.settings = settings
     self.audioInputExclusiveAccess = audioInputExclusiveAccess
     self.dependencies = dependencies
   }
@@ -206,7 +209,8 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
     hasReportedAudioConversionFailure = false
     samples = continuation
     try microphone.start(deliver: deliver)
-    startTranscription(stream, token: token, resultToken: resultToken)
+    let lookahead = settings.haasLookahead
+    startTranscription(stream, lookahead: lookahead, token: token, resultToken: resultToken)
   }
 
   private func audioDelivery(
@@ -242,13 +246,13 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
   }
 
   private func startTranscription(
-    _ stream: AsyncStream<[Float]>, token: AsyncOperationToken, resultToken: AsyncOperationToken
+    _ stream: AsyncStream<[Float]>, lookahead: HaasLookahead, token: AsyncOperationToken, resultToken: AsyncOperationToken
   ) {
     let recognizer = recognizer
     transcriptionTask = Task { @MainActor [weak self] in
       let failure: VoiceInputEngineError
       do {
-        try await recognizer.transcribe(stream) { [weak self] update in
+        try await recognizer.transcribe(stream, lookahead: lookahead) { [weak self] update in
           await self?.receive(update, resultToken)
         }
         failure = .recognitionEnded

@@ -215,6 +215,9 @@ struct SettingsTests {
       let locale = VoiceInputSettings.systemSpeechAnalyzerLocale()
       #expect(settings.voiceInput.speechAnalyzerLocale == locale)
       try expectStored(locale as NSString)
+    case .haasLookahead:
+      #expect(settings.voiceInput.haasLookahead == .standard)
+      try expectStored("standard" as NSString)
     case .audioInputDeviceUID:
       #expect(settings.voiceInput.audioInputDeviceUID == nil)
       #expect(stored == nil)

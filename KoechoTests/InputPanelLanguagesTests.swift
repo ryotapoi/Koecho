@@ -489,7 +489,9 @@ extension InputPanelLanguagesTests {
     operation: (AnyObject) async throws -> Void
   ) async throws {
     let host = NSHostingView(
-      rootView: LanguageManagementSheet(selection: selection, languages: languages)
+      rootView: LanguageManagementSheet(
+        selection: selection, haasLookahead: .constant(HaasLookahead.standard), languages: languages
+      )
         .environment(\.accessibilityEnabled, true)
         .environment(\.locale, Locale(identifier: "en_US"))
     )

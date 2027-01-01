@@ -292,6 +292,7 @@ struct KoechoApp: App {
     case .headsetDucking: String(localized: "When a Bluetooth headset is both microphone and output")
     case .voiceInputMode: String(localized: "Enable voice input")
     case .speechAnalyzerLocale: String(localized: "Language")
+    case .haasLookahead: String(localized: "Haas Lookahead")
     case .scripts, .builtinScriptsRegistered, .replacementRules, .autoRunScriptId, .autoRunShortcut, .nextLanguageShortcut,
       .voiceInputShortcut, .historyMaxCount, .historyRetentionDays, .audioInputDeviceUID, .audioInputDeviceName:
       nil

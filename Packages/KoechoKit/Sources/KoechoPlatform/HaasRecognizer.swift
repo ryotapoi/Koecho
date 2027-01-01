@@ -21,14 +21,21 @@ protocol HaasRecognizing: Actor {
   var isLoaded: Bool { get }
   func load() async throws
   func transcribe(
-    _ audio: AsyncStream<[Float]>, onUpdate: @escaping @Sendable (HaasUpdate) async -> Void
+    _ audio: AsyncStream<[Float]>, lookahead: HaasLookahead, onUpdate: @escaping @Sendable (HaasUpdate) async -> Void
   ) async throws
 }
 
-actor HaasRecognizer: HaasRecognizing {
-  private static let chunk = 2
-  private static let right = 12
+private extension HaasLookahead {
+  var frames: (chunk: Int, right: Int) {
+    switch self {
+    case .short: (1, 6)
+    case .standard: (2, 8)
+    case .long: (2, 12)
+    }
+  }
+}
 
+actor HaasRecognizer: HaasRecognizing {
   private struct Model: @unchecked Sendable {
     let transcriber: HaasTranscriber
   }
@@ -62,7 +69,7 @@ actor HaasRecognizer: HaasRecognizing {
   }
 
   func transcribe(
-    _ audio: AsyncStream<[Float]>, onUpdate: @escaping @Sendable (HaasUpdate) async -> Void
+    _ audio: AsyncStream<[Float]>, lookahead: HaasLookahead, onUpdate: @escaping @Sendable (HaasUpdate) async -> Void
   ) async throws {
     try Task.checkCancellation()
     let loading = loading ?? startLoading()
@@ -71,7 +78,7 @@ actor HaasRecognizer: HaasRecognizing {
       let model = try await loading.value
       _ = await previous?.result
       try Task.checkCancellation()
-      try await Self.run(model, audio: audio, onUpdate: onUpdate)
+      try await Self.run(model, audio: audio, lookahead: lookahead, onUpdate: onUpdate)
     }
     lastSession = session
     try await withTaskCancellationHandler {
@@ -85,7 +92,10 @@ actor HaasRecognizer: HaasRecognizing {
     _ = loadOwner.begin()
     let task = Task { [directory] in
       let transcriber = try await HaasTranscriber.load(directory: directory, computeUnits: .cpuAndNeuralEngine)
-      try await transcriber.prepare(streaming: true, chunk: Self.chunk, right: Self.right)
+      for lookahead in HaasLookahead.allCases {
+        let frames = lookahead.frames
+        try await transcriber.prepare(streaming: true, chunk: frames.chunk, right: frames.right)
+      }
       return Model(transcriber: transcriber)
     }
     loading = task
@@ -93,10 +103,12 @@ actor HaasRecognizer: HaasRecognizing {
   }
 
   private static func run(
-    _ model: Model, audio: AsyncStream<[Float]>, onUpdate: @Sendable (HaasUpdate) async -> Void
+    _ model: Model, audio: AsyncStream<[Float]>, lookahead: HaasLookahead,
+    onUpdate: @Sendable (HaasUpdate) async -> Void
   ) async throws {
+    let frames = lookahead.frames
     let live = try LiveSession(
-      transcriber: model.transcriber, method: .stream, chunk: chunk, right: right, mode: "verbatim")
+      transcriber: model.transcriber, method: .stream, chunk: frames.chunk, right: frames.right, mode: "verbatim")
     var committedCount = 0
     var open = ""
 

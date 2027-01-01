@@ -23,6 +23,7 @@ public enum SettingsKey: String, CaseIterable, Hashable, Sendable {
   case keepsVolumeWhileMicrophoneInUse
   case voiceInputMode
   case speechAnalyzerLocale
+  case haasLookahead
   case audioInputDeviceUID
   case audioInputDeviceName
   case builtinScriptsRegistered
