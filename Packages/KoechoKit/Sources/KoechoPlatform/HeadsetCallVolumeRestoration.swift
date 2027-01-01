@@ -2,13 +2,30 @@ import CoreAudio
 
 @MainActor
 final class HeadsetCallVolumeRestoration {
+  private struct PendingVolume {
+    let target: Float
+    let disconnectedChange: DisconnectedOutputChanges.Volume?
+  }
+
+  private struct PendingRestoration {
+    var volumes: [AudioObjectPropertyElement: PendingVolume] = [:]
+    var shouldUnmute = false
+
+    var isEmpty: Bool { volumes.isEmpty && !shouldUnmute }
+
+    var disconnectedChanges: DisconnectedOutputChanges {
+      DisconnectedOutputChanges(
+        volumes: volumes.compactMapValues(\.disconnectedChange), shouldUnmute: shouldUnmute)
+    }
+  }
+
   private let deviceID: AudioDeviceID
   let deviceUID: String?
   private let coreAudio: OutputVolumeDuckerCoreAudio
-  private var volumes: [AudioObjectPropertyElement: Float] = [:]
-  private var isUnmuting = false
-  private(set) var disconnectedChanges = DisconnectedOutputChanges()
+  private var pending = PendingRestoration()
   private var listener: OutputVolumeDuckerListenerRegistration?
+
+  var disconnectedChanges: DisconnectedOutputChanges { pending.disconnectedChanges }
 
   init(deviceID: AudioDeviceID, coreAudio: OutputVolumeDuckerCoreAudio) {
     self.deviceID = deviceID
@@ -21,13 +38,17 @@ final class HeadsetCallVolumeRestoration {
   }
 
   func wait(
-    toRestore volumes: [AudioObjectPropertyElement: Float], unmuting: Bool,
+    toRestore volumes: [AudioObjectPropertyElement: Float],
     disconnectedChanges: DisconnectedOutputChanges
   ) {
-    self.disconnectedChanges.merge(disconnectedChanges)
-    self.volumes.merge(volumes) { $1 }
-    isUnmuting = isUnmuting || unmuting
-    guard isWaiting, listener == nil else { return }
+    for (element, volume) in volumes {
+      let disconnectedChange = disconnectedChanges.volumes[element]
+        ?? pending.volumes[element]?.disconnectedChange
+      pending.volumes[element] = PendingVolume(
+        target: volume, disconnectedChange: disconnectedChange)
+    }
+    pending.shouldUnmute = pending.shouldUnmute || disconnectedChanges.shouldUnmute
+    guard !pending.isEmpty, listener == nil else { return }
     let listener = OutputVolumeDuckerListenerRegistration(
       objectID: deviceID,
       address: AudioObjectPropertyAddress(
@@ -43,20 +64,16 @@ final class HeadsetCallVolumeRestoration {
   }
 
   func applyInCallMode() {
-    guard isWaiting, coreAudio.isHeadsetInCallMode(deviceID) else { return }
-    for (element, volume) in volumes {
-      guard coreAudio.setOutputVolume(volume, deviceID, element) == noErr else { continue }
-      volumes[element] = nil
-      disconnectedChanges.volumes[element] = nil
+    guard !pending.isEmpty, coreAudio.isHeadsetInCallMode(deviceID) else { return }
+    for (element, volume) in pending.volumes {
+      guard coreAudio.setOutputVolume(volume.target, deviceID, element) == noErr else { continue }
+      pending.volumes[element] = nil
     }
-    if isUnmuting, coreAudio.setMute(false, deviceID) == noErr {
-      isUnmuting = false
-      disconnectedChanges.shouldUnmute = false
+    if pending.shouldUnmute, coreAudio.setMute(false, deviceID) == noErr {
+      pending.shouldUnmute = false
     }
-    if !isWaiting { removeListener() }
+    if pending.isEmpty { removeListener() }
   }
-
-  private var isWaiting: Bool { !volumes.isEmpty || isUnmuting }
 
   private func removeListener() {
     guard let listener else { return }

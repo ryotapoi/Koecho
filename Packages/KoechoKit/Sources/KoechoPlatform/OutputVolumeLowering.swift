@@ -399,7 +399,6 @@ final class OutputVolumeLowering {
             ? [:] : startingModeRestoreVolumes.filter { loweredElements.contains($0.key) }
           callVolumeRestoration.wait(
             toRestore: callVolumes,
-            unmuting: leavesCallMuted,
             disconnectedChanges: disconnectedChanges(
               original: callVolumes, written: lastWrittenStartingModeVolumes,
               shouldUnmute: leavesCallMuted))
