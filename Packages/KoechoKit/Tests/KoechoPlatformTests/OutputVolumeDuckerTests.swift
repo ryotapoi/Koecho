@@ -1417,25 +1417,31 @@ struct OutputVolumeDuckerTests {
   }
 
   @Test(arguments: [false, true])
-  func callKeepsVolumeOnlyWhenEnabled(keepsVolume: Bool) async {
+  func callAlreadyInProgressKeepsVolumeUntilNextOpen(keepsVolume: Bool) async {
     let settings = makeSettings()
     settings.keepsVolumeWhileMicrophoneInUse = keepsVolume
     let coreAudio = CoreAudioSpy()
     coreAudio.anotherProcessUsesMicrophone = true
-    coreAudio.volumes[1] = [Self.main: 0.8]
+    coreAudio.volumes = [1: [Self.main: 0.8], 2: [Self.main: 0.6]]
     let ducker = makeDucker(settings, coreAudio)
 
     ducker.duck()
     await waitForVolume(ducker)
     #expect(coreAudio.volumes[1] == [Self.main: keepsVolume ? 0.8 : 0.05])
-    ducker.restore()
-    await waitForVolume(ducker)
-    #expect(coreAudio.volumes[1] == [Self.main: 0.8])
 
     coreAudio.anotherProcessUsesMicrophone = false
+    coreAudio.defaultOutputDeviceID = 2
+    ducker.handleOutputDeviceChanged()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.8])
+    #expect(coreAudio.volumes[2] == [Self.main: keepsVolume ? 0.6 : 0.05])
+
+    ducker.restore()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[2] == [Self.main: 0.6])
     ducker.duck()
     await waitForVolume(ducker)
-    #expect(coreAudio.volumes[1] == [Self.main: 0.05])
+    #expect(coreAudio.volumes[2] == [Self.main: 0.05])
   }
 
   @Test(arguments: [HeadsetDucking.mute, .lower])

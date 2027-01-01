@@ -45,7 +45,7 @@ public final class OutputVolumeDucker: VolumeDucking {
 
   @ObservationIgnored private var isCapturing = false
   @ObservationIgnored private var keepsHeadsetVolume = false
-  @ObservationIgnored private var restoredForMicrophoneUse = false
+  @ObservationIgnored private var keepsVolumeUntilRestore = false
   @ObservationIgnored private var cancelMicrophoneObservation: (@MainActor () -> Void)?
   @ObservationIgnored private var lowerings: [AudioDeviceID: OutputVolumeLowering] = [:]
   @ObservationIgnored private var callVolumeRestorations:
@@ -77,10 +77,11 @@ public final class OutputVolumeDucker: VolumeDucking {
 
     installOutputDeviceListener()
     isDucked = true
+    keepVolumeForMicrophoneUseIfNeeded()
     lowerDefaultOutput()
     if settings.keepsVolumeWhileMicrophoneInUse {
       cancelMicrophoneObservation = coreAudio.observeMicrophoneUsage { [weak self] in
-        self?.restoreForMicrophoneUseIfNeeded()
+        self?.keepVolumeForMicrophoneUseIfNeeded()
       }
     }
   }
@@ -92,7 +93,7 @@ public final class OutputVolumeDucker: VolumeDucking {
     cancelMicrophoneObservation = nil
     removeOutputDeviceListener()
     isDucked = false
-    restoredForMicrophoneUse = false
+    keepsVolumeUntilRestore = false
     isCapturing = false
     for lowering in lowerings.values { lowering.restore() }
   }
@@ -107,8 +108,8 @@ public final class OutputVolumeDucker: VolumeDucking {
   }
 
   public func captureWillStart() async {
-    restoreForMicrophoneUseIfNeeded()
-    if isDucked, !restoredForMicrophoneUse, let deviceID = coreAudio.defaultOutputDeviceID() {
+    keepVolumeForMicrophoneUseIfNeeded()
+    if isDucked, !keepsVolumeUntilRestore, let deviceID = coreAudio.defaultOutputDeviceID() {
       if let effect = effect(on: deviceID), !keepsHeadsetVolume {
         lowerings[deviceID]?.change(to: effect)
       } else {
@@ -131,23 +132,23 @@ public final class OutputVolumeDucker: VolumeDucking {
   func handleOutputDeviceChanged() {
     guard isDucked else { return }
 
-    restoreForMicrophoneUseIfNeeded()
+    keepVolumeForMicrophoneUseIfNeeded()
     let current = coreAudio.defaultOutputDeviceID()
     for (deviceID, lowering) in lowerings where deviceID != current { lowering.restore() }
     lowerDefaultOutput()
   }
 
-  private func restoreForMicrophoneUseIfNeeded() {
-    guard isDucked, !restoredForMicrophoneUse, settings.keepsVolumeWhileMicrophoneInUse,
-      lowerings.values.contains(where: \.isLowered), coreAudio.isMicrophoneActiveInAnotherProcess()
+  private func keepVolumeForMicrophoneUseIfNeeded() {
+    guard isDucked, !keepsVolumeUntilRestore, settings.keepsVolumeWhileMicrophoneInUse,
+      coreAudio.isMicrophoneActiveInAnotherProcess()
     else { return }
 
-    restoredForMicrophoneUse = true
+    keepsVolumeUntilRestore = true
     for lowering in lowerings.values { lowering.restore() }
   }
 
   private func lowerDefaultOutput() {
-    guard !restoredForMicrophoneUse else { return }
+    guard !keepsVolumeUntilRestore else { return }
     lowerings = lowerings.filter { !$0.value.isRestored }
     guard let deviceID = coreAudio.defaultOutputDeviceID() else {
       logger.info("No default output device")
@@ -160,11 +161,6 @@ public final class OutputVolumeDucker: VolumeDucking {
       return
     }
     keepsHeadsetVolume = false
-    if settings.keepsVolumeWhileMicrophoneInUse, coreAudio.isMicrophoneActiveInAnotherProcess() {
-      logger.info("Kept output volume because another process is using a microphone")
-      return
-    }
-
     if effect != .lower, existing == nil {
       guard !isCapturing, !coreAudio.isMuted(deviceID) else { return }
     }
