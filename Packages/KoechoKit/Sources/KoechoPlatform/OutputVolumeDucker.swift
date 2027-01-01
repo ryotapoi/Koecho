@@ -37,6 +37,14 @@ final class OutputVolumeDuckerListenerRegistration {
 
 @MainActor @Observable
 public final class OutputVolumeDucker: VolumeDucking {
+  private struct RecoveredVolumes {
+    let uid: String
+    let mode: OutputVolumeMode
+    let changes: DisconnectedOutputChanges
+
+    var originals: OutputVolumeLowering.Volumes { changes.volumes.mapValues(\.original) }
+  }
+
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "OutputVolumeDucker")
   private let settings: VolumeDuckingSettings
   private let voiceInput: VoiceInputSettings
@@ -232,22 +240,22 @@ public final class OutputVolumeDucker: VolumeDucking {
 
   private func recoverChanges(
     uid: String, deviceID: AudioDeviceID, resumingDucking: Bool
-  ) -> OutputVolumeLowering.Volumes {
+  ) -> RecoveredVolumes? {
     let current = coreAudio.outputVolumes(of: deviceID)
-    guard !current.isEmpty else { return [:] }
+    guard !current.isEmpty else { return nil }
     let mode = mode(of: current)
-    guard var changes = disconnectedChanges[uid]?[mode] else { return [:] }
+    guard var changes = disconnectedChanges[uid]?[mode] else { return nil }
     if changes.shouldUnmute, let isMuted = coreAudio.readOutputMute(deviceID),
       !isMuted || coreAudio.setMute(false, deviceID) == noErr
     {
       changes.shouldUnmute = false
     }
-    var originals: OutputVolumeLowering.Volumes = [:]
+    var recovered = DisconnectedOutputChanges()
     for (element, change) in changes.volumes {
       guard let volume = current[element] else { continue }
       if change.stillMatches(volume) {
         if resumingDucking {
-          originals[element] = change.original
+          recovered.volumes[element] = change
         } else if coreAudio.setOutputVolume(change.original, deviceID, element) != noErr {
           continue
         }
@@ -256,7 +264,7 @@ public final class OutputVolumeDucker: VolumeDucking {
     }
     disconnectedChanges[uid]?[mode] = changes.isEmpty ? nil : changes
     if disconnectedChanges[uid]?.isEmpty == true { disconnectedChanges[uid] = nil }
-    return originals
+    return recovered.isEmpty ? nil : RecoveredVolumes(uid: uid, mode: mode, changes: recovered)
   }
 
   private func mode(of volumes: OutputVolumeLowering.Volumes) -> OutputVolumeMode {
@@ -323,16 +331,16 @@ public final class OutputVolumeDucker: VolumeDucking {
     }
     keepsHeadsetVolume = false
     if effect != .lower, existing == nil, isCapturing { return }
-    let reconnectingVolumes: OutputVolumeLowering.Volumes
+    let reconnecting: RecoveredVolumes?
     if existing == nil, let uid = coreAudio.deviceUID(deviceID), disconnectedChanges[uid] != nil {
       let current = coreAudio.outputVolumes(of: deviceID)
       let pending = disconnectedChanges[uid]?[mode(of: current)]
       let wasMutedByKoecho = pending?.shouldUnmute == true
       if effect != .lower, coreAudio.isMuted(deviceID), !wasMutedByKoecho { return }
-      reconnectingVolumes = recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: true)
+      reconnecting = recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: true)
     } else {
       if effect != .lower, existing == nil, coreAudio.isMuted(deviceID) { return }
-      reconnectingVolumes = [:]
+      reconnecting = nil
     }
     let callVolumeRestoration =
       callVolumeRestorations[deviceID]
@@ -342,12 +350,16 @@ public final class OutputVolumeDucker: VolumeDucking {
       let lowering = existing
         ?? OutputVolumeLowering(
           deviceID: deviceID, coreAudio: coreAudio, callVolumeRestoration: callVolumeRestoration,
-          reconnectingVolumes: reconnectingVolumes,
+          reconnectingVolumes: reconnecting?.originals ?? [:],
           recoverCallVolumes: { [weak self] resumingDucking in
             guard let self, let uid = coreAudio.deviceUID(deviceID) else { return [:] }
-            return recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: resumingDucking)
+            return recoverChanges(uid: uid, deviceID: deviceID, resumingDucking: resumingDucking)?
+              .originals ?? [:]
           })
     else {
+      if let reconnecting {
+        remember(reconnecting.changes, mode: reconnecting.mode, uid: reconnecting.uid)
+      }
       logger.info("Output device does not support volume control")
       return
     }

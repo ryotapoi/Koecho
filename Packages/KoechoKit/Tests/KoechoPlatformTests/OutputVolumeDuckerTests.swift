@@ -21,6 +21,7 @@ struct OutputVolumeDuckerTests {
     var readOnlyElements: [AudioDeviceID: Set<AudioObjectPropertyElement>] = [:]
     var writeFailures: [AudioDeviceID: Set<AudioObjectPropertyElement>] = [:]
     var roundedVolumeForNextWrite: [AudioObjectPropertyElement: Float] = [:]
+    var onVolumeRead: ((AudioDeviceID) -> Void)?
     var volumeStep: Float?
     var writes: [(volume: Float, deviceID: AudioDeviceID, element: AudioObjectPropertyElement)] = []
     var mutedDeviceIDs: Set<AudioDeviceID> = []
@@ -95,7 +96,11 @@ struct OutputVolumeDuckerTests {
           self.volumes[deviceID]?[element] != nil
             && self.readOnlyElements[deviceID]?.contains(element) != true
         },
-        readOutputVolume: { deviceID, element in self.volumes[deviceID]?[element] },
+        readOutputVolume: { deviceID, element in
+          let volume = self.volumes[deviceID]?[element]
+          self.onVolumeRead?(deviceID)
+          return volume
+        },
         setOutputVolume: { volume, deviceID, element in
           self.writes.append((volume, deviceID, element))
           guard self.volumes[deviceID]?[element] != nil,
@@ -633,6 +638,53 @@ struct OutputVolumeDuckerTests {
     #expect(coreAudio.volumes[3] == [
       Self.main: readBackBeforeDisconnect ? changedWhileDisconnected : 0.75
     ])
+  }
+
+  @Test(arguments: [1, 2], [false, true])
+  func temporarilyUnreadableReconnectedOutputKeepsOriginalVolume(
+    readableSamples: Int, closesWhileUnreadable: Bool
+  ) async throws {
+    let coreAudio = CoreAudioSpy()
+    coreAudio.deviceUIDs[1] = "output"
+    coreAudio.volumes[1] = [Self.main: 0.75]
+    let ducker = makeDucker(makeSettings(level: 0.3), coreAudio)
+    ducker.openPanel()
+    await waitForVolume(ducker)
+    let lowered = try #require(coreAudio.volumes[1])
+
+    coreAudio.deviceUIDs[1] = nil
+    coreAudio.volumes[1] = nil
+    coreAudio.defaultOutputDeviceID = nil
+    ducker.handleOutputDeviceChanged()
+
+    coreAudio.deviceUIDs[3] = "output"
+    coreAudio.volumes[3] = lowered
+    coreAudio.defaultOutputDeviceID = 3
+    var samples = 0
+    coreAudio.onVolumeRead = { deviceID in
+      guard deviceID == 3 else { return }
+      samples += 1
+      if samples == readableSamples {
+        coreAudio.volumes[3] = nil
+        coreAudio.onVolumeRead = nil
+      }
+    }
+    ducker.handleOutputDeviceChanged()
+    try #require(coreAudio.volumes[3] == nil)
+    if closesWhileUnreadable {
+      ducker.restore()
+      await waitForVolume(ducker)
+    }
+
+    coreAudio.volumes[3] = lowered
+    ducker.handleOutputDeviceChanged()
+    if !closesWhileUnreadable {
+      await waitForVolume(ducker)
+      #expect(coreAudio.volumes[3] == lowered)
+      ducker.restore()
+    }
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[3] == [Self.main: 0.75])
   }
 
   @Test(arguments: [false, true])
