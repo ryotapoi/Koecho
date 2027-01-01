@@ -24,7 +24,7 @@ final class OutputVolumeLowering {
   private var level: Float = 1
   private var effect = Effect.lower
   private var loweredElements: Set<AudioObjectPropertyElement> = []
-  private var isLowered = false
+  private(set) var isLowered = false
   private var isCapturing = false
   private var isMuted = false
   private var userMutedStartingMode = false

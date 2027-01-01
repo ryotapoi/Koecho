@@ -26,7 +26,10 @@ struct OutputVolumeDuckerTests {
     var removedListeners: [OutputVolumeDuckerListenerRegistration] = []
     var onRemoveListener: (() -> Void)?
     var headsetsByMicrophoneUID: [String?: AudioDeviceID] = [:]
-    var anotherProcessUsesMicrophone = false
+    var anotherProcessUsesMicrophone = false {
+      didSet { onMicrophoneUsageChange?() }
+    }
+    private var onMicrophoneUsageChange: (@MainActor () -> Void)?
     var onSleep: ((Duration) -> Void)?
     private var otherModeVolumes: [AudioObjectPropertyElement: Float] = [:]
     private(set) var isMutedInOtherMode = false
@@ -105,6 +108,10 @@ struct OutputVolumeDuckerTests {
         isBluetoothOutput: { self.headsetsByMicrophoneUID.values.contains($0) },
         isHeadsetWithMicrophone: { self.headsetsByMicrophoneUID[$1] == $0 },
         isMicrophoneActiveInAnotherProcess: { self.anotherProcessUsesMicrophone },
+        observeMicrophoneUsage: { onChange in
+          self.onMicrophoneUsageChange = onChange
+          return { self.onMicrophoneUsageChange = nil }
+        },
         sleep: { duration in
           try Task.checkCancellation()
           await Task.yield()
@@ -1179,6 +1186,38 @@ struct OutputVolumeDuckerTests {
     await waitForVolume(ducker)
     #expect(coreAudio.volumes[1] == Self.call)
     #expect(coreAudio.mutedDeviceIDs == [1])
+  }
+
+  @Test(arguments: [false, true])
+  func callStartingWithPanelOpenKeepsVolumeUntilNextOpen(keepsVolume: Bool) async {
+    let settings = makeSettings()
+    settings.keepsVolumeWhileMicrophoneInUse = keepsVolume
+    let coreAudio = CoreAudioSpy()
+    coreAudio.volumes = [1: [Self.main: 0.8], 2: [Self.main: 0.6]]
+    let ducker = makeDucker(settings, coreAudio)
+
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.05])
+
+    coreAudio.anotherProcessUsesMicrophone = true
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: keepsVolume ? 0.8 : 0.05])
+
+    coreAudio.anotherProcessUsesMicrophone = false
+    ducker.duck()
+    coreAudio.defaultOutputDeviceID = 2
+    ducker.handleOutputDeviceChanged()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[1] == [Self.main: 0.8])
+    #expect(coreAudio.volumes[2] == [Self.main: keepsVolume ? 0.6 : 0.05])
+
+    ducker.restore()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[2] == [Self.main: 0.6])
+    ducker.duck()
+    await waitForVolume(ducker)
+    #expect(coreAudio.volumes[2] == [Self.main: 0.05])
   }
 
   @Test(arguments: [false, true])

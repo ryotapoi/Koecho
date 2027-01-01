@@ -15,6 +15,7 @@ struct OutputVolumeDuckerCoreAudio {
   let isBluetoothOutput: @MainActor (AudioDeviceID) -> Bool
   let isHeadsetWithMicrophone: @MainActor (AudioDeviceID, _ selectedMicrophoneUID: String?) -> Bool
   let isMicrophoneActiveInAnotherProcess: @MainActor () -> Bool
+  let observeMicrophoneUsage: @MainActor (@escaping @MainActor () -> Void) -> @MainActor () -> Void
   let sleep: @MainActor (Duration) async throws -> Void
 
   func isHeadsetInCallMode(_ deviceID: AudioDeviceID) -> Bool {
@@ -96,6 +97,10 @@ extension OutputVolumeDuckerCoreAudio {
       return AudioDeviceListing.isSameBluetoothHeadset(deviceID, microphone)
     },
     isMicrophoneActiveInAnotherProcess: MicrophoneUsage.isActiveInAnotherProcess,
+    observeMicrophoneUsage: { onChange in
+      let observation = MicrophoneUsageObservation(onChange: onChange)
+      return { observation.cancel() }
+    },
     sleep: { try await Task.sleep(for: $0) }
   )
 
