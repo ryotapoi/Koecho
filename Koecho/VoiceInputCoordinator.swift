@@ -529,19 +529,23 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
       guard let self, !Task.isCancelled, self.recognition.transition(.startRestart(id)) else {
         return
       }
-      let wasOff = self.appState.voiceReadiness == .off
-      if wasOff || self.isTextAreaEmpty { self.appState.voiceReadiness = .preparing }
+      let previousReadiness = self.appState.voiceReadiness
+      switch previousReadiness {
+      case .off: self.appState.voiceReadiness = .preparing
+      case .ready: self.appState.voiceReadiness = .restarting
+      case .preparing, .restarting: break
+      }
       let succeeded = await restartableEngine.restartTranscriber()
       let finished = self.recognition.transition(
         .finishRestart(
           id, session: restartableEngine.recognitionSessionID, succeeded: succeeded))
-      if finished, succeeded { self.appState.clearVoiceError() }
-      if finished, !succeeded, wasOff { self.appState.voiceReadiness = .off }
+      guard finished else { return }
+      if succeeded {
+        self.appState.clearVoiceError()
+      } else if self.appState.voiceReadiness != .ready {
+        self.appState.voiceReadiness = previousReadiness
+      }
     }
-  }
-
-  private var isTextAreaEmpty: Bool {
-    appState.promptScript == nil && textView?.string.isEmpty != false
   }
 
   private func insertFinalizedText(_ text: String, at insertionPoint: Int) {

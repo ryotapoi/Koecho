@@ -3,6 +3,7 @@ import Foundation
 import KoechoCore
 import KoechoPlatform
 import KoechoTestSupport
+import SwiftUI
 import Testing
 
 @testable import Koecho
@@ -119,14 +120,12 @@ struct VoiceInputCoordinatorTests {
     #expect(appState.voiceReadiness == .off)
   }
 
-  @Test(arguments: [("", VoiceReadiness.preparing), ("typed", .ready)])
-  func reopeningTheMicrophoneShowsPreparationOnlyInTheEmptyTextArea(
-    text: String, readiness: VoiceReadiness
-  ) async {
+  @Test(arguments: ["", "typed"])
+  func reopeningTheMicrophoneTracksRestartRegardlessOfBodyText(text: String) async {
     let (coordinator, appState, _, engine) = makeRestartableCoordinator(inputText: text)
     coordinator.startEngine()
     coordinator.voiceInputDidReceiveFirstSound()
-    engine.onRestart = { #expect(appState.voiceReadiness == readiness) }
+    engine.onRestart = { #expect(appState.voiceReadiness == .restarting) }
 
     coordinator.handleTextChanged()
     await coordinator.restartTranscriberTask?.value
@@ -134,6 +133,48 @@ struct VoiceInputCoordinatorTests {
 
     coordinator.voiceInputDidReceiveFirstSound()
     #expect(appState.voiceReadiness == .ready)
+  }
+
+  @Test func deletingTheRemainingBodyDuringRestartShowsPreparation() async {
+    let (coordinator, appState, textView, engine) = makeRestartableCoordinator(inputText: "ab")
+    coordinator.startEngine()
+    coordinator.voiceInputDidReceiveFirstSound()
+
+    func editBody(_ text: String) {
+      textView.string = text
+      textView.finalizedString = text
+      appState.setInputText(text)
+      coordinator.handleTextChanged()
+    }
+
+    func expectDisplayedPlaceholder(_ placeholder: String) {
+      var editor: VoiceInputTextView?
+      let content = InputPanelContent(
+        appState: appState, onExecuteScript: { _ in }, onConfirm: {}, onSwitchEngine: {},
+        onCancelPrompt: {}, onTextViewCreated: { editor = $0 })
+      let host = NSHostingView(rootView: content)
+      host.frame = NSRect(x: 0, y: 0, width: 350, height: 180)
+      host.layoutSubtreeIfNeeded()
+      #expect(editor?.string == "")
+      #expect(editor?.placeholder == placeholder)
+    }
+
+    engine.onRestart = {
+      let content = InputPanelContent(
+        appState: appState, onExecuteScript: { _ in }, onConfirm: {}, onSwitchEngine: {},
+        onCancelPrompt: {})
+      #expect(!content.toolbar(availableWidth: 350).isAwaitingFirstSound)
+      editBody("")
+      expectDisplayedPlaceholder(String(localized: "Preparing…"))
+    }
+
+    editBody("a")
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == 1)
+    expectDisplayedPlaceholder(String(localized: "Preparing…"))
+
+    coordinator.voiceInputDidReceiveFirstSound()
+    expectDisplayedPlaceholder(String(localized: "Listening…"))
   }
 
   @Test(arguments: [(true, VoiceReadiness.preparing), (false, .off)])

@@ -6,6 +6,7 @@ import os
 public enum VoiceReadiness: Sendable {
   case off
   case preparing
+  case restarting
   case ready
 }
 

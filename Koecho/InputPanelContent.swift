@@ -30,6 +30,14 @@ struct InputPanelContent: View {
     appState.promptScript != nil
   }
 
+  private var showsVoicePreparation: Bool {
+    switch appState.voiceReadiness {
+    case .off, .ready: false
+    case .preparing: true
+    case .restarting: !hasPromptScript && appState.inputText.isEmpty
+    }
+  }
+
   var displayedPasteTarget: NSRunningApplication? {
     appState.inputPanel.confirmationTarget ?? foregroundApplications?.displayedPasteTarget
   }
@@ -38,7 +46,7 @@ struct InputPanelContent: View {
     InputPanelToolbar(
       availableWidth: availableWidth,
       isVoiceInputEnabled: appState.settings.voiceInput.isVoiceInputEnabled,
-      isAwaitingFirstSound: appState.voiceReadiness == .preparing,
+      isAwaitingFirstSound: showsVoicePreparation,
       panelActions: appState.panelActions,
       languages: languages,
       selectedLanguage: appState.settings.voiceInput.speechAnalyzerLocale,
@@ -202,7 +210,7 @@ struct InputPanelContent: View {
     guard !hasPromptScript else { return nil }
     return switch appState.voiceReadiness {
     case .off: nil
-    case .preparing: String(localized: "Preparing…")
+    case .preparing, .restarting: String(localized: "Preparing…")
     case .ready: String(localized: "Listening…")
     }
   }
