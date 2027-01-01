@@ -43,6 +43,7 @@ final class PanelLifecycleManager {
     appState.discardScriptUndo()
     ducker.restore()
     appState.setInputText("")
+    appState.hasMarkedInputText = false
     appState.errorMessage = nil
     appState.voiceInputNotice = nil
     appState.voiceEngineStatus = nil

@@ -23,6 +23,7 @@ public final class AppState {
   public let settings: Settings
 
   public private(set) var inputText: String = ""
+  public var hasMarkedInputText = false
   public private(set) var scriptUndoText: String?
   public private(set) var lastContent: String?
   public private(set) var inputPanel: InputPanelState = .closed

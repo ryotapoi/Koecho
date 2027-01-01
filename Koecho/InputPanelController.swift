@@ -545,8 +545,13 @@ final class InputPanelController {
     view.onVolatileFinalized = { [weak self] in
       self?.voiceCoordinator.recordLocalFinalization()
     }
+    view.onMarkedTextChanged = { [weak self, weak view] hasMarkedText in
+      guard let self, self.textView === view else { return }
+      self.appState.hasMarkedInputText = hasMarkedText
+    }
     view.onCompositionEnded = { [weak self, weak view] in
       guard let self, self.textView === view else { return }
+      self.appState.hasMarkedInputText = false
       self.voiceCoordinator.insertSpeechAfterComposition()
     }
     view.onUnchangedCompositionCommitted = { [weak self, weak view] in

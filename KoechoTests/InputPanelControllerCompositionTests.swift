@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KoechoCore
 import KoechoPlatform
+import SwiftUI
 import Testing
 
 @testable import Koecho
@@ -12,6 +13,43 @@ enum CompositionInputEntry: CaseIterable, Sendable {
 }
 
 extension InputPanelControllerTests {
+  @Test(arguments: [true, false])
+  func restartingVoiceShowsPreparationOnlyWhenTheBodyIsEmpty(composing: Bool) async throws {
+    let engine = MockRestartableVoiceInputEngine()
+    let ctx = makeController(makeEngine: { engine })
+    ctx.appState.settings.voiceInput.isVoiceInputEnabled = true
+    ctx.controller.showPanel()
+    await Task.yield()
+    let editor = try #require(findVoiceInputTextView(in: ctx.controller))
+    let host = try #require(ctx.controller.panel.contentView as? NSHostingView<InputPanelContent>)
+
+    if !composing {
+      editor.insertText("a", replacementRange: editor.selectedRange())
+    }
+    engine.delegate?.voiceInputDidReceiveFirstSound()
+    try #require(!host.rootView.toolbar(availableWidth: 350).isAwaitingFirstSound)
+    var observedPreparation: [Bool] = []
+    engine.onRestart = {
+      observedPreparation.append(host.rootView.toolbar(availableWidth: 350).isAwaitingFirstSound)
+    }
+
+    if composing {
+      editor.setMarkedText(
+        "かな", selectedRange: NSRange(location: 2, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
+    } else {
+      editor.insertText("", replacementRange: NSRange(location: 0, length: 1))
+    }
+    let restart = try #require(ctx.controller.voiceCoordinator.restartTranscriberTask)
+    await restart.value
+
+    #expect(editor.string == (composing ? "かな" : ""))
+    #expect(editor.hasMarkedText() == composing)
+    #expect(ctx.appState.inputText.isEmpty)
+    #expect(observedPreparation == [!composing])
+    #expect(host.rootView.toolbar(availableWidth: 350).isAwaitingFirstSound == !composing)
+  }
+
   @Test(arguments: CompositionInputEntry.allCases)
   func compositionSurvivesInputEntry(_ entry: CompositionInputEntry) async throws {
     let engine = MockVoiceInputEngine()

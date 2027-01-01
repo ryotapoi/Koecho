@@ -34,7 +34,7 @@ struct InputPanelContent: View {
     switch appState.voiceReadiness {
     case .off, .ready: false
     case .preparing: true
-    case .restarting: !hasPromptScript && appState.inputText.isEmpty
+    case .restarting: !hasPromptScript && appState.inputText.isEmpty && !appState.hasMarkedInputText
     }
   }
 

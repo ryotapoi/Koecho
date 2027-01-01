@@ -7,6 +7,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   var onTextChanged: ((String) -> Void)?
   var onUnchangedCompositionCommitted: (() -> Void)?
   var onCompositionEnded: (() -> Void)?
+  var onMarkedTextChanged: ((Bool) -> Void)?
   var onAddReplacementRule: ((String) -> Void)?
   var onCursorMoved: ((Int, Bool) -> Void)?
   var onVolatileFinalized: (() -> Void)?
@@ -412,6 +413,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     editMarkedText {
       super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
     }
+    onMarkedTextChanged?(hasMarkedText() && markedRange().length > 0)
   }
 
   override func unmarkText() {
