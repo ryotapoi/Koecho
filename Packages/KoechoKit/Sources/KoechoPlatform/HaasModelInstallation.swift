@@ -1,5 +1,6 @@
 import CoreML
 import Foundation
+import HaasCoreML
 import KoechoCore
 import Observation
 
@@ -95,4 +96,8 @@ public final class HaasModelInstallation {
     let temporary = try await MLModel.compileModel(at: directory.appending(path: "encoder.mlpackage"))
     try FileManager.default.moveItem(at: temporary, to: compiled)
   }
+}
+
+extension HaasError: @retroactive LocalizedError {
+  public var errorDescription: String? { description }
 }
