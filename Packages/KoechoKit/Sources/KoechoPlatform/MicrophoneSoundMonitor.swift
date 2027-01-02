@@ -30,7 +30,8 @@ final class MicrophoneSoundMonitor: Sendable {
     return state.withLock { state in
       let isFirstSound = !state.hasReceivedSound && powers.contains { $0 > 0 }
       if isFirstSound { state.hasReceivedSound = true }
-      return Observation(isFirstSound: isFirstSound, hearsVoice: state.voice.receive(powers: powers))
+      let powersSinceFirstSound = isFirstSound ? powers.drop { $0 == 0 } : state.hasReceivedSound ? powers[...] : []
+      return Observation(isFirstSound: isFirstSound, hearsVoice: state.voice.receive(powers: powersSinceFirstSound))
     }
   }
 }
@@ -54,7 +55,7 @@ struct SustainedVoiceDetector {
     windowLength = max(1, Int(sampleRate * Self.windowSeconds))
   }
 
-  mutating func receive(powers: [Float]) -> Bool {
+  mutating func receive(powers: ArraySlice<Float>) -> Bool {
     var hearsVoice = false
     for power in powers {
       windowPower += power

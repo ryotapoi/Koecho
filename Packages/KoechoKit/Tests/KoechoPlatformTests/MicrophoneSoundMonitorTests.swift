@@ -30,6 +30,12 @@ struct MicrophoneSoundMonitorTests {
     #expect(try hears(Array(repeating: (quietRoom, 0.1), count: 20)).allSatisfy { !$0 })
   }
 
+  @Test func steadyBackgroundAfterTheMicrophoneStartsSilentIsNotVoice() throws {
+    for startup in [0.1, 0.25, 1] {
+      #expect(try hears([(0, startup)] + Array(repeating: (0.005, 0.1), count: 60)).allSatisfy { !$0 })
+    }
+  }
+
   @Test func voiceIsHeardOnceItLastsAndOnlyWhileItContinues() throws {
     let heard = try hears([
       (quietRoom, 1), (speech, 0.1), (speech, 0.1), (speech, 0.1), (speech, 0.1), (quietRoom, 0.1), (quietRoom, 1),
