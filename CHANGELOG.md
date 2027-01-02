@@ -4,11 +4,19 @@ All notable changes to Koecho are documented here. See [CHANGELOG.ja.md](CHANGEL
 
 Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi/Koecho/releases).
 
-## Unreleased
+## 2.3.0 — 2027-01-02
 
-### New features
+### New Features
 
-- Japanese (Haas) is available for on-device voice input. Download the INT8 model in Manage Languages → Other, then select it from the language list. Use the gear next to License to choose short, standard, or long lookahead for the next listening session.
+- Japanese (Haas) is now available for on-device voice input. Download the model (about 0.7 GB) in Manage Languages → Other, then select it from the language list like any other language. Use the gear next to License to choose short, standard, or long lookahead; the choice takes effect the next time listening starts.
+
+### Changes
+
+- When speech arrives while you are composing Japanese text, the composition is now committed as shown and the speech appears right after it. Previously the speech was held, without any preview, until you finished composing.
+
+### Bug Fixes
+
+- Fixed an issue where extending a selection without moving its start, such as with Shift + Right Arrow, could insert words spoken before the selection that had not appeared yet. They are now discarded, as they already were when moving the cursor.
 
 ## 2.2.13 — 2027-01-01
 
