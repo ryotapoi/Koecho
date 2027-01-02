@@ -467,6 +467,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
       return
     }
     hearingDots.show()
+    if placeholder != nil { needsDisplay = true }
     hearingDotsExpiry?.invalidate()
     let expiry = Timer(timeInterval: Self.secondsHearingDotsOutlastVoice, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { self?.hideHearingDots() }
@@ -479,6 +480,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     hearingDotsExpiry?.invalidate()
     hearingDotsExpiry = nil
     hearingDots.hide()
+    if placeholder != nil { needsDisplay = true }
   }
 
   private func placeHearingDots() -> Bool {
@@ -551,7 +553,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   }
 
   private func drawPlaceholder() {
-    guard let placeholder, string.isEmpty, let font else { return }
+    guard let placeholder, string.isEmpty, !isShowingHearingDots, let font else { return }
     let padding = textContainer?.lineFragmentPadding ?? 0
     placeholder.draw(
       at: NSPoint(x: textContainerOrigin.x + padding, y: textContainerOrigin.y),
