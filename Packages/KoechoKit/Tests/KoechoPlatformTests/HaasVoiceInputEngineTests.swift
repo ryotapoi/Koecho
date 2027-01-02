@@ -83,6 +83,32 @@ struct HaasVoiceInputEngineTests {
     engine.start()
     #expect(await sessions.next()?.lookahead == .long)
   }
+
+  @Test(.timeLimit(.minutes(1)))
+  func voiceIsReportedBeforeTheRecognizerReturnsText() async throws {
+    let recognizer = ControlledHaasRecognizer()
+    let microphone = HaasTestMicrophone()
+    let recorder = SpeechResultRecorder()
+    let engine = HaasVoiceInputEngine(
+      deviceUID: nil, recognizer: recognizer, settings: VoiceInputSettings(defaults: TemporaryDefaultsSuite().open()),
+      audioInputExclusiveAccess: AudioInputExclusiveAccess(),
+      dependencies: .init(
+        permissionAction: { .proceed },
+        audioInput: { _ in .init(microphone: microphone, notice: nil) }))
+    engine.delegate = recorder
+    defer { engine.cancel() }
+
+    var sessions = recognizer.sessions.stream.makeAsyncIterator()
+    engine.start()
+    _ = try #require(await sessions.next())
+    let deliver = try #require(microphone.deliver)
+    deliver(try microphone.buffer(0.1, count: 8000))
+
+    var heardVoices = recorder.heardVoices.stream.makeAsyncIterator()
+    await heardVoices.next()
+    #expect(recorder.firstSoundCount == 1)
+    #expect(recorder.volatileTexts.isEmpty)
+  }
 }
 
 @MainActor
@@ -94,10 +120,10 @@ final class HaasTestMicrophone: SpeechMicrophoneCapturing {
   func stop() { deliver = nil }
   func returnHeadsetToPlayback() {}
 
-  func buffer(_ sample: Float) throws -> AVAudioPCMBuffer {
-    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1))
-    buffer.frameLength = 1
-    buffer.floatChannelData?[0][0] = sample
+  func buffer(_ sample: Float, count: AVAudioFrameCount = 1) throws -> AVAudioPCMBuffer {
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count))
+    buffer.frameLength = count
+    buffer.floatChannelData?[0].update(repeating: sample, count: Int(count))
     return buffer
   }
 }

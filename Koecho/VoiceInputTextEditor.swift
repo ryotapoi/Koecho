@@ -66,3 +66,52 @@ struct VoiceInputTextEditor: NSViewRepresentable {
     var textView: VoiceInputTextView?
   }
 }
+
+#Preview("Hearing Dots") {
+  HearingDotsPreview()
+}
+
+private struct HearingDotsPreview: View {
+  private struct Example: Identifiable {
+    let id: String
+    let text: String
+    let position: Int
+    var placeholder: String?
+  }
+
+  private static let examples = [
+    Example(id: "Empty", text: "", position: 0, placeholder: "聞き取り中…"),
+    Example(id: "End", text: "今日は天気がいい", position: 8),
+    Example(id: "Middle", text: "一行目の途中に入れる文字。二行目は動かない。", position: 5),
+    Example(id: "English", text: "Happy typing on any day, enjoy paging", position: 6),
+    Example(id: "Right edge", text: "右端まで文字が並んでいて次", position: 11),
+    Example(id: "Bottom", text: "一行目\n二行目\n三行目\n四行目", position: 15),
+  ]
+
+  @State private var editors: [String: VoiceInputTextView] = [:]
+
+  var body: some View {
+    VStack(spacing: 8) {
+      ForEach(Self.examples) { example in
+        VoiceInputTextEditor(
+          text: example.text, placeholder: example.placeholder, isDisabled: false, replacementRules: [],
+          isAutoReplacementEnabled: false, onRefreshReplacementCandidates: {}, onTextChanged: { _ in },
+          onAddReplacementRule: { _ in },
+          onViewCreated: { editor in Task { editors[example.id] = editor } }
+        )
+        .frame(width: 170, height: 52)
+        .border(.separator)
+      }
+    }
+    .padding()
+    .task {
+      while !Task.isCancelled {
+        for example in Self.examples {
+          editors[example.id]?.scrollRangeToVisible(NSRange(location: example.position, length: 0))
+          editors[example.id]?.showHearingDots(at: example.position)
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+      }
+    }
+  }
+}

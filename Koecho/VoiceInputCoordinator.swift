@@ -13,6 +13,9 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "VoiceInputCoordinator")
   private let appState: AppState
   private let makeEngine: () -> any VoiceInputEngine
+  private let now: () -> ContinuousClock.Instant
+  private static let gapBetweenSpokenTexts = Duration.milliseconds(500)
+  private var lastSpokenTextAt: ContinuousClock.Instant?
 
   var textView: (any TextViewOperating)?
 
@@ -76,8 +79,10 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   init(
     appState: AppState,
-    makeEngine: @escaping () -> any VoiceInputEngine
+    makeEngine: @escaping () -> any VoiceInputEngine,
+    now: @escaping () -> ContinuousClock.Instant = { .now }
   ) {
+    self.now = now
     self.appState = appState
     self.makeEngine = makeEngine
     self.engine = makeEngine()
@@ -100,6 +105,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   private func beginStop(_ stop: VoiceSessionState.Stop) -> Task<Void, Never> {
     appState.voiceReadiness = .off
+    textView?.hideHearingDots()
     recognition.transition(.stop(stop))
     restartTranscriberTask?.cancel()
     let stoppingEngine = engine
@@ -134,6 +140,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func cancelEngine() {
     appState.voiceInputNotice = nil
     appState.voiceReadiness = .off
+    textView?.hideHearingDots()
     engine.delegate = nil
     onCaptureWillStop?()
     engine.cancel()
@@ -220,6 +227,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func resetState() {
     appState.voiceInputNotice = nil
     appState.clearVoiceError()
+    textView?.hideHearingDots()
+    lastSpokenTextAt = nil
     recognition = VoiceSessionState()
     stopTask = nil
     restartTranscriberTask?.cancel()
@@ -281,6 +290,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   private func captureCurrentSession() {
+    textView?.hideHearingDots()
     recognition.transition(.protectPreview(sessionID))
     (engine as? any TranscriberRestartBoundary)?.discardAudioBeforeRestart()
     restartTranscriberTask?.cancel()
@@ -298,6 +308,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
           "Discarded final result while waiting for recognizer restart (length: \(text.count, privacy: .public))")
         return
       }
+      noteSpokenText(text)
       guard case .field(let target) = consumeSpeechDestination(defaultingTo: currentVoiceTarget) else { return }
       if target == .textEditor { recognition.transition(.receiveFinal(sessionID)) }
       let deletedSwitchPreview = recognition.stop != nil && textView?.hasDeletedVoicePreview == true
@@ -372,6 +383,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
         "Discarded preview result while waiting for recognizer restart (length: \(text.count, privacy: .public))")
       return
     }
+    noteSpokenText(text)
     let destination = pendingSpeechDestination ?? .field(target)
     if !text.isEmpty { pendingSpeechDestination = destination }
 
@@ -424,6 +436,26 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     appState.voiceReadiness = .ready
   }
 
+  func voiceInputDidHearVoice() {
+    guard isHearingVoiceWithoutText, let textView else { return }
+    textView.showHearingDots(at: voiceInsertionPoint)
+  }
+
+  private var isHearingVoiceWithoutText: Bool {
+    guard appState.inputPanel.isEditing, appState.promptScript == nil,
+      currentVoiceTarget == .textEditor, appState.voiceReadiness == .ready,
+      !isStoppingEngine, !recognition.isRestarting, !recognition.isCapturedSession(sessionID),
+      textView?.volatileRange == nil
+    else { return false }
+    return lastSpokenTextAt.map { now() - $0 >= Self.gapBetweenSpokenTexts } ?? true
+  }
+
+  private func noteSpokenText(_ text: String) {
+    guard !text.isEmpty else { return }
+    lastSpokenTextAt = now()
+    textView?.hideHearingDots()
+  }
+
   func voiceInputWillStopCapture() {
     onCaptureWillStop?()
   }
@@ -431,6 +463,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
     guard appState.isInputPanelVisible else { return }
     appState.voiceReadiness = .off
+    textView?.hideHearingDots()
     recognition.transition(.abandonRestart)
     if appState.inputPanel.isEditing { keepShownPreviews() }
     appState.reportVoiceError(displayMessage(for: error))
@@ -521,6 +554,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     else { return }
     let id = UUID()
     guard recognition.transition(.requestRestart(id)) else { return }
+    textView?.hideHearingDots()
     (engine as? any TranscriberRestartBoundary)?.discardAudioBeforeRestart()
     let predecessor = restartTranscriberTask
     restartTranscriberTask = Task { @MainActor [weak self] in

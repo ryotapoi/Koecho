@@ -1,0 +1,217 @@
+import AppKit
+import KoechoCore
+import KoechoPlatform
+import KoechoTestSupport
+import Testing
+
+@testable import Koecho
+
+@MainActor
+@Suite(.failOnUnexpectedAppInput, .serialized, .timeLimit(.minutes(1)))
+struct HearingDotsTests {
+  private final class Clock {
+    var now = ContinuousClock.now
+  }
+
+  @MainActor
+  private struct Session {
+    let clock = Clock()
+    let appState = makeTestAppState()
+    let engine = MockRestartableVoiceInputEngine()
+    let textView = MockTextViewOperating()
+    let coordinator: VoiceInputCoordinator
+
+    init(text: String = "") {
+      appState.settings.voiceInput.isVoiceInputEnabled = true
+      appState.advanceInputPanel(.openWithHotkey(UUID()))
+      appState.setInputText(text)
+      coordinator = VoiceInputCoordinator(
+        appState: appState, makeEngine: { [engine] in engine }, now: { [clock] in clock.now })
+      textView.replaceText(text)
+      coordinator.textView = textView
+      coordinator.moveVoiceInsertionPoint(toEndOf: text)
+      coordinator.startEngine()
+      coordinator.voiceInputDidReceiveFirstSound()
+    }
+  }
+
+  @Test(arguments: ["", "typed"])
+  func voiceWithoutTextShowsDotsWhereSpeechWillGo(text: String) {
+    let session = Session(text: text)
+    #expect(session.textView.hearingDotsPosition == nil)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == text.utf16.count)
+  }
+
+  @Test func previewHidesDotsUntilItIsGone() {
+    let session = Session()
+    session.coordinator.voiceInputDidHearVoice()
+    session.coordinator.voiceInput(didUpdateVolatile: "途中")
+    #expect(session.textView.hearingDotsPosition == nil)
+
+    session.textView.volatileRange = NSRange(location: 0, length: 2)
+    session.clock.now += .seconds(5)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == nil)
+  }
+
+  @Test func dotsReturnAfterFinalTextOnlyOnceTheUsualGapHasPassed() {
+    let session = Session()
+    session.coordinator.voiceInput(didFinalize: "確定")
+    session.clock.now += .milliseconds(300)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == nil)
+
+    session.clock.now += .milliseconds(300)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == 2)
+  }
+
+  @Test func stoppingCancellingAndFailingHideDots() async {
+    let endings: [@MainActor (Session) async -> Void] = [
+      { await $0.coordinator.stopEngine() },
+      { $0.coordinator.cancelEngine() },
+      { $0.coordinator.voiceInput(didEncounterError: .recognitionEnded) },
+    ]
+    for end in endings {
+      let session = Session()
+      session.coordinator.voiceInputDidHearVoice()
+      #expect(session.textView.hearingDotsPosition != nil)
+      await end(session)
+      #expect(session.textView.hearingDotsPosition == nil)
+      session.coordinator.voiceInputDidHearVoice()
+      #expect(session.textView.hearingDotsPosition == nil)
+    }
+  }
+
+  @Test func restartingTheRecognizerHidesDotsUntilTheMicrophoneIsHeardAgain() async {
+    let session = Session(text: "typed")
+    session.coordinator.voiceInputDidHearVoice()
+    session.coordinator.handleTextChanged()
+    #expect(session.textView.hearingDotsPosition == nil)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == nil)
+
+    await session.coordinator.restartTranscriberTask?.value
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == nil)
+    session.coordinator.voiceInputDidReceiveFirstSound()
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == 5)
+  }
+
+  @Test func promptKeepsDotsOutOfTheBody() {
+    let session = Session()
+    session.appState.advanceInputPanel(
+      .showPrompt(Script(name: "AI", scriptPath: "ai.sh", requiresPrompt: true)))
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == nil)
+  }
+
+  private func makeEditor(_ text: String, height: CGFloat = 120) -> (TestWindow, VoiceInputTextView) {
+    let window = TestWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 220, height: height), styleMask: .borderless, backing: .buffered,
+      defer: false)
+    window.isReleasedWhenClosed = false
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 220, height: height))
+    let textView = VoiceInputTextView(frame: scrollView.bounds)
+    textView.font = .systemFont(ofSize: NSFont.systemFontSize)
+    textView.textContainerInset = NSSize(width: 5, height: 8)
+    textView.allowsUndo = true
+    textView.isVerticallyResizable = true
+    textView.isHorizontallyResizable = false
+    scrollView.documentView = textView
+    window.contentView = scrollView
+    textView.replaceText(text)
+    scrollView.layoutSubtreeIfNeeded()
+    return (window, textView)
+  }
+
+  private func caret(_ position: Int, in textView: VoiceInputTextView, _ window: NSWindow) -> NSRect {
+    let screen = textView.firstRect(forCharacterRange: NSRange(location: position, length: 0), actualRange: nil)
+    return textView.convert(window.convertFromScreen(screen), from: nil)
+  }
+
+  @Test(arguments: [("", 0), ("短い文", 3), ("文の途中に入れる", 3), ("一行目\n二行目\n三行目", 2)])
+  func dotsStartAtTheCaretAndTouchTheBottomOfItsLine(text: String, position: Int) {
+    let (window, textView) = makeEditor(text)
+    defer { window.close() }
+    textView.showHearingDots(at: position)
+    let caret = caret(position, in: textView, window)
+    #expect(textView.isShowingHearingDots)
+    #expect(abs(textView.hearingDotsFrame.minX - caret.minX) < 0.5)
+    #expect(textView.hearingDotsFrame.minY < caret.maxY)
+    #expect(textView.hearingDotsFrame.minY > caret.midY)
+  }
+
+  @Test(arguments: [13, 17, 26])
+  func dotsAreAboutAsWideAsOneFullWidthCharacter(fontSize: CGFloat) {
+    let (window, textView) = makeEditor("")
+    defer { window.close() }
+    textView.font = .systemFont(ofSize: fontSize)
+    textView.showHearingDots(at: 0)
+    #expect((fontSize * 0.9...fontSize * 1.1).contains(textView.hearingDotsFrame.width))
+  }
+
+  @Test func dotsStayVisibleAtTheRightEdgeAndMoveAboveWhenThereIsNoRoomBelow() {
+    let (window, textView) = makeEditor("一行目\n二行目\n三行目\n四行目", height: 32)
+    defer { window.close() }
+    textView.scroll(.zero)
+    textView.showHearingDots(at: 5)
+    #expect(textView.hearingDotsFrame.midY < caret(5, in: textView, window).midY)
+    #expect(textView.visibleRect.contains(textView.hearingDotsFrame))
+
+    let (wideWindow, wide) = makeEditor(String(repeating: "あ", count: 15))
+    defer { wideWindow.close() }
+    wide.showHearingDots(at: 15)
+    #expect(wide.visibleRect.contains(wide.hearingDotsFrame))
+  }
+
+  @Test func dotsLeaveTextSelectionUndoAndCompositionUntouched() {
+    let (window, textView) = makeEditor("本文の選択")
+    defer { window.close() }
+    textView.setSelectedRange(NSRange(location: 1, length: 2))
+    var changes = 0
+    textView.onTextChanged = { _ in changes += 1 }
+    textView.showHearingDots(at: 1)
+    textView.hideHearingDots()
+    #expect(textView.string == "本文の選択")
+    #expect(textView.selectedRange() == NSRange(location: 1, length: 2))
+    #expect(textView.undoManager?.canUndo != true)
+
+    textView.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    let marked = textView.markedRange()
+    let changesBeforeDots = changes
+    textView.showHearingDots(at: 1)
+    #expect(textView.isShowingHearingDots)
+    #expect(textView.markedRange() == marked)
+    #expect(changes == changesBeforeDots)
+  }
+
+  @Test func previewAndLockingTheEditorHideDots() {
+    let (window, textView) = makeEditor("")
+    defer { window.close() }
+    textView.showHearingDots(at: 0)
+    textView.setVolatileText("途中", at: 0)
+    #expect(!textView.isShowingHearingDots)
+    textView.showHearingDots(at: 0)
+    #expect(!textView.isShowingHearingDots)
+
+    textView.clearVolatileText()
+    textView.showHearingDots(at: 0)
+    #expect(textView.isShowingHearingDots)
+    textView.isEditable = false
+    #expect(!textView.isShowingHearingDots)
+  }
+
+  @Test func dotsDisappearAfterVoiceEndsWithoutText() async throws {
+    let (window, textView) = makeEditor("")
+    defer { window.close() }
+    textView.showHearingDots(at: 0)
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(textView.isShowingHearingDots)
+    while textView.isShowingHearingDots { try await Task.sleep(for: .milliseconds(50)) }
+  }
+}

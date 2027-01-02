@@ -49,6 +49,10 @@ final class MockTextViewOperating: TextViewOperating {
     setVolatileTextCalls.append((text, position))
   }
 
+  private(set) var hearingDotsPosition: Int?
+  func showHearingDots(at position: Int) { hearingDotsPosition = position }
+  func hideHearingDots() { hearingDotsPosition = nil }
+
   var clearVolatileTextCallCount = 0
   func clearVolatileText() {
     clearVolatileTextCallCount += 1

@@ -63,6 +63,7 @@ public protocol VoiceInputDelegate: AnyObject {
   func voiceInputWillStartCapture() async
   func voiceInputDidStartCapture()
   func voiceInputDidReceiveFirstSound()
+  func voiceInputDidHearVoice()
   func voiceInputWillStopCapture()
   func voiceInput(didEncounterError error: VoiceInputEngineError)
   func voiceInput(didUpdateStatus status: VoiceInputEngineStatus?)

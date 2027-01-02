@@ -49,10 +49,18 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   let caretReplacementPreview = CaretReplacementPreview()
   private var windowObservers: [NSObjectProtocol] = []
 
+  private static let secondsHearingDotsOutlastVoice = 1.5
+  private let hearingDots = HearingDotsView()
+  private var hearingDotsPosition = 0
+  private var hearingDotsExpiry: Timer?
+  var isShowingHearingDots: Bool { hearingDots.isShowing }
+  var hearingDotsFrame: NSRect { hearingDots.frame }
+
   var onDisplayTextChanged: (() -> Void)?
   private var onReplaceCandidate: (([ReplacementMatch]) -> Void)?
 
   isolated deinit {
+    hearingDotsExpiry?.invalidate()
     for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
   }
 
@@ -150,6 +158,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     let adjustedText = removingDuplicateLeadingPunctuation(text, at: clampedPoint)
     guard !adjustedText.isEmpty else { return }
     clearReplacementPreviews()
+    hideHearingDots()
     let nsText = adjustedText as NSString
 
     suppressCallbacks {
@@ -340,7 +349,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   private func refreshCaretReplacementPreview() {
     caretReplacementPreview.update(
       caretPreviewSnapshot(), current: { [weak self] in self?.caretPreviewSnapshot() },
-      onChange: { [weak self] in self?.needsDisplay = true })
+      onChange: { [weak self] in
+        guard let self else { return }
+        needsDisplay = true
+        if isShowingHearingDots { _ = placeHearingDots() }
+      })
   }
 
   override var acceptsFirstResponder: Bool { isEditable && super.acceptsFirstResponder }
@@ -403,6 +416,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
       super.isEditable = newValue
       if !newValue {
         resetCaretReplacementPreview()
+        hideHearingDots()
       }
     }
   }
@@ -444,16 +458,65 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     }
   }
 
-  private func drawCaretReplacementPreview() {
+  func showHearingDots(at position: Int) {
+    guard isEditable, volatileRange == nil else { return }
+    hearingDotsPosition = position
+    if hearingDots.superview == nil { addSubview(hearingDots) }
+    guard placeHearingDots() else {
+      hideHearingDots()
+      return
+    }
+    hearingDots.show()
+    hearingDotsExpiry?.invalidate()
+    let expiry = Timer(timeInterval: Self.secondsHearingDotsOutlastVoice, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.hideHearingDots() }
+    }
+    hearingDotsExpiry = expiry
+    RunLoop.main.add(expiry, forMode: .common)
+  }
+
+  func hideHearingDots() {
+    hearingDotsExpiry?.invalidate()
+    hearingDotsExpiry = nil
+    hearingDots.hide()
+  }
+
+  private func placeHearingDots() -> Bool {
+    let position = hasMarkedText() ? NSMaxRange(markedRange()) : min(hearingDotsPosition, (string as NSString).length)
+    guard let caretRect = caretRect(at: position) else { return false }
+    let fontSize = font?.pointSize ?? NSFont.systemFontSize
+    func placement(isBelow: Bool) -> NSRect {
+      var frame = hearingDots.frame(nextTo: caretRect, fontSize: fontSize, isBelow: isBelow)
+      frame.origin.x = max(visibleRect.minX, min(frame.minX, visibleRect.maxX - frame.width))
+      return frame
+    }
+    let (below, above) = (placement(isBelow: true), placement(isBelow: false))
+    let candidateWindowCoversBelow = hasMarkedText()
+    let placements = candidateWindowCoversBelow ? [above, below] : [below, above]
+    let label = caretReplacementLabelLayout()?.frame
+    let unobstructed = placements.first { placement in
+      visibleRect.contains(placement) && label.map { !$0.intersects(placement) } ?? true
+    }
+    hearingDots.place(at: unobstructed ?? below, fontSize: fontSize)
+    return true
+  }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    if isShowingHearingDots { _ = placeHearingDots() }
+  }
+
+  private func caretRect(at position: Int) -> NSRect? {
+    guard let window else { return nil }
+    let screenRect = firstRect(forCharacterRange: NSRange(location: position, length: 0), actualRange: nil)
+    return convert(window.convertFromScreen(screenRect), from: nil)
+  }
+
+  private func caretReplacementLabelLayout() -> (frame: NSRect, label: NSAttributedString)? {
     guard let snapshot = caretReplacementPreview.displayed,
-      snapshot == caretPreviewSnapshot() else { return }
-    var actualRange = NSRange()
-    let screenRect = firstRect(forCharacterRange: NSRange(location: snapshot.caret, length: 0),
-                               actualRange: &actualRange)
-    guard let window else { return }
-    let caretRect = convert(window.convertFromScreen(screenRect), from: nil)
+      snapshot == caretPreviewSnapshot(), let caretRect = caretRect(at: snapshot.caret) else { return nil }
     // An insertion rectangle can have zero width; give visibility testing a pixel of area.
-    guard visibleRect.intersects(caretRect.insetBy(dx: -1, dy: 0)) else { return }
+    guard visibleRect.intersects(caretRect.insetBy(dx: -1, dy: 0)) else { return nil }
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineBreakMode = .byWordWrapping
     let label = NSAttributedString(string: snapshot.label, attributes: [
@@ -468,7 +531,11 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
     var y = caretRect.maxY + 4
     if y + size.height > visibleRect.maxY - 4 { y = caretRect.minY - size.height - 4 }
     y = max(visibleRect.minY + 4, y)
-    let rect = NSRect(origin: NSPoint(x: x, y: y), size: size)
+    return (NSRect(origin: NSPoint(x: x, y: y), size: size), label)
+  }
+
+  private func drawCaretReplacementPreview() {
+    guard let (rect, label) = caretReplacementLabelLayout() else { return }
     NSColor.controlBackgroundColor.setFill()
     let path = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
     path.fill()

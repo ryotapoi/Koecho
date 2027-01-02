@@ -69,6 +69,8 @@ final class SpeechResultRecorder: VoiceInputDelegate {
     firstSoundCount += 1
     firstSounds.continuation.yield()
   }
+  let heardVoices = AsyncStream.makeStream(of: Void.self)
+  func voiceInputDidHearVoice() { heardVoices.continuation.yield() }
   var onCaptureWillStop: (() -> Void)?
   func voiceInputWillStopCapture() { onCaptureWillStop?() }
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
@@ -839,7 +841,8 @@ extension SpeechAnalyzerEngineTests {
     #expect(!access.isInUse)
   }
 
-  @Test func firstSoundIsReportedOnceAfterTheMicrophoneStopsSendingSilence() async throws {
+  @Test(.timeLimit(.minutes(1)))
+  func firstSoundIsReportedOnceAndVoiceWhenSpeechFollows() async throws {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
     let analyzerFormat = try #require(
       AVAudioFormat(
@@ -878,6 +881,14 @@ extension SpeechAnalyzerEngineTests {
     await firstSounds.next()
     try send(0.001)
     for _ in 0..<20 { await Task.yield() }
+    #expect(delegate.firstSoundCount == 1)
+
+    let speech = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000))
+    speech.frameLength = 8000
+    try #require(speech.floatChannelData?[0]).update(repeating: 0.1, count: 8000)
+    deliver(speech)
+    var heardVoices = delegate.heardVoices.stream.makeAsyncIterator()
+    await heardVoices.next()
     #expect(delegate.firstSoundCount == 1)
   }
 

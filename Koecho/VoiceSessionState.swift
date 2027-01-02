@@ -53,6 +53,11 @@ struct VoiceSessionState {
     }
   }
 
+  var isRestarting: Bool {
+    if case .idle = restart { return false }
+    return true
+  }
+
   func isCapturedSession(_ session: UUID) -> Bool {
     guard case .captured(let capturedSession, _) = preview else { return false }
     return capturedSession == session

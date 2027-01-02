@@ -20,6 +20,8 @@ protocol TextViewOperating: AnyObject {
   func insertFinalizedText(_ text: String, at position: Int) -> String
   func setVolatileText(_ text: String, at position: Int)
   func clearVolatileText()
+  func showHearingDots(at position: Int)
+  func hideHearingDots()
   func finalizeVolatileText()
   func retainVolatileTextForConfirmation() -> Int?
   func forgetFinalizedVoicePreview()

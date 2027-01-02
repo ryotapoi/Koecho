@@ -220,13 +220,11 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
       throw VoiceInputEngineError.noCompatibleAudioFormat
     }
     let converter = try SpeechAudioConverter(input: format, output: monoFormat)
-    let hasReceivedSound = OSAllocatedUnfairLock(initialState: false)
+    let sound = MicrophoneSoundMonitor(format: format)
     return { [weak self] buffer in
-      if buffer.containsSound, !hasReceivedSound.withLock({ received in
-        defer { received = true }
-        return received
-      }) {
-        Task { await self?.reportFirstSound(token) }
+      let heard = sound.observe(buffer)
+      if heard != .init() {
+        Task { await self?.report(heard, token) }
       }
       switch converter.convert(buffer) {
       case .audio(let output):
@@ -240,9 +238,12 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
     }
   }
 
-  private func reportFirstSound(_ token: AsyncOperationToken) {
+  private func report(_ heard: MicrophoneSoundMonitor.Observation, _ token: AsyncOperationToken) {
     guard state == .listening else { return }
-    resultOwner.applyIfCurrent(token) { delegate?.voiceInputDidReceiveFirstSound() }
+    resultOwner.applyIfCurrent(token) {
+      if heard.isFirstSound { delegate?.voiceInputDidReceiveFirstSound() }
+      if heard.hearsVoice { delegate?.voiceInputDidHearVoice() }
+    }
   }
 
   private func startTranscription(

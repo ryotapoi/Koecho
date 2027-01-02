@@ -467,24 +467,23 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     let converter = try SpeechAudioConverter(input: inputFormat, output: analyzerFormat)
     let reportConversionFailure = makeAudioConversionFailureHandler()
     let owner = recognitionOwner.current
-    let hasReceivedSound = OSAllocatedUnfairLock(initialState: false)
+    let sound = MicrophoneSoundMonitor(format: inputFormat)
     return { [weak self] buffer in
-      if buffer.containsSound,
-        !hasReceivedSound.withLock({ received in
-          defer { received = true }
-          return received
-        })
-      {
-        Task { await self?.reportFirstSound(owner: owner) }
+      let heard = sound.observe(buffer)
+      if heard != .init() {
+        Task { await self?.report(heard, owner: owner) }
       }
       Self.deliverAudioConversion(
         converter.convert(buffer), to: continuation, reportFailure: reportConversionFailure)
     }
   }
 
-  private func reportFirstSound(owner: AsyncOperationToken?) {
+  private func report(_ heard: MicrophoneSoundMonitor.Observation, owner: AsyncOperationToken?) {
     guard let owner, state == .listening else { return }
-    recognitionOwner.applyIfCurrent(owner) { delegate?.voiceInputDidReceiveFirstSound() }
+    recognitionOwner.applyIfCurrent(owner) {
+      if heard.isFirstSound { delegate?.voiceInputDidReceiveFirstSound() }
+      if heard.hearsVoice { delegate?.voiceInputDidHearVoice() }
+    }
   }
 
   func makeAudioConversionFailureHandler() -> @Sendable () async -> Void {
