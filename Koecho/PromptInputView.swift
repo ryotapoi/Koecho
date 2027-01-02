@@ -24,6 +24,10 @@ struct PromptInputView: View {
     )
   }
 
+  private var placeholder: Text {
+    showsHearingDots ? Text("Prompt").foregroundStyle(.clear) : Text("Prompt")
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Label {
@@ -37,7 +41,7 @@ struct PromptInputView: View {
       .frame(minHeight: 30)
       .background(Color.primary.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
 
-      TextField("Prompt", text: displayedPromptText)
+      TextField("Prompt", text: displayedPromptText, prompt: placeholder)
         .focused(isFocused)
         .textFieldStyle(.plain)
         .font(.body)

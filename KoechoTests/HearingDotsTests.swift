@@ -2,6 +2,7 @@ import AppKit
 import KoechoCore
 import KoechoPlatform
 import KoechoTestSupport
+import SwiftUI
 import Testing
 
 @testable import Koecho
@@ -227,6 +228,95 @@ struct HearingDotsTests {
     try await Task.sleep(for: .milliseconds(700))
     #expect(session.appState.showsPromptHearingDots)
     while session.appState.showsPromptHearingDots { try await Task.sleep(for: .milliseconds(50)) }
+  }
+
+  private func rendering(of view: NSView) throws -> Data {
+    let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: image)
+    return try #require(image.tiffRepresentation)
+  }
+
+  @Test func placeholderGivesWayToDotsAndReturnsOnlyIfTheTextIsStillEmpty() throws {
+    let (window, textView) = makeEditor("")
+    defer { window.close() }
+    let empty = try rendering(of: textView)
+    textView.placeholder = "Listening"
+    let listening = try rendering(of: textView)
+    #expect(listening != empty)
+
+    textView.showHearingDots(at: 0)
+    let dots = try #require(textView.subviews.first { $0 is HearingDotsView })
+    dots.isHidden = true
+    #expect(try rendering(of: textView) == empty)
+    #expect(textView.accessibilityPlaceholderValue() == "Listening")
+
+    textView.hideHearingDots()
+    #expect(try rendering(of: textView) == listening)
+
+    textView.showHearingDots(at: 0)
+    textView.setVolatileText("Text", at: 0)
+    let withText = try rendering(of: textView)
+    textView.placeholder = nil
+    #expect(try rendering(of: textView) == withText)
+  }
+
+  private struct PromptHost: View {
+    let showsDots: Bool
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+      PromptInputView(
+        promptText: text, volatilePromptText: "", showsHearingDots: showsDots,
+        promptScript: Script(name: "AI", scriptPath: "ai.sh", requiresPrompt: true),
+        panelActions: InputPanelState.closed.availableActions(), onExecuteScript: {}, onCancelPrompt: {},
+        onPromptEdited: { text = $0 }, isFocused: $isFocused)
+    }
+  }
+
+  private func promptField(in view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField, field.isEditable { return field }
+    return view.subviews.lazy.compactMap { self.promptField(in: $0) }.first
+  }
+
+  @Test func promptPlaceholderTurnsInvisibleWhileDotsShowWithoutMovingTheField() throws {
+    let host = NSHostingView(rootView: PromptHost(showsDots: false))
+    host.frame = NSRect(x: 0, y: 0, width: 320, height: 120)
+    let window = TestWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer { window.close() }
+    host.layoutSubtreeIfNeeded()
+    let field = try #require(promptField(in: host))
+    let title = String(localized: "Prompt")
+    func placeholderAlpha() -> CGFloat? {
+      guard let text = field.placeholderAttributedString, text.length > 0 else { return nil }
+      return (text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)?.alphaComponent
+    }
+    func placeholderText() -> String? { field.placeholderAttributedString?.string ?? field.placeholderString }
+    let frame = field.convert(field.bounds, to: host)
+    #expect(placeholderText() == title)
+    #expect(placeholderAlpha() != 0)
+
+    for showsDots in [true, false] {
+      host.rootView = PromptHost(showsDots: showsDots)
+      host.layoutSubtreeIfNeeded()
+      #expect(placeholderText() == title)
+      #expect((placeholderAlpha() == 0) == showsDots)
+      #expect(field.convert(field.bounds, to: host) == frame)
+    }
+
+    #expect(window.makeFirstResponder(field))
+    let editor = try #require(field.currentEditor() as? NSTextView)
+    editor.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    for showsDots in [true, false] {
+      host.rootView = PromptHost(showsDots: showsDots)
+      host.layoutSubtreeIfNeeded()
+      #expect(editor.string == "へんかん")
+      #expect(editor.markedRange() == NSRange(location: 0, length: 4))
+    }
   }
 
   private func makeEditor(_ text: String, height: CGFloat = 120) -> (TestWindow, VoiceInputTextView) {
