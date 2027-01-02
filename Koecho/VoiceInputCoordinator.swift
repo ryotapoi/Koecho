@@ -552,9 +552,9 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     guard appState.inputPanel.isEditing, appState.settings.voiceInput.isVoiceInputEnabled,
       let restartableEngine = engine as? any TranscriberRestartable
     else { return }
+    textView?.hideHearingDots()
     let id = UUID()
     guard recognition.transition(.requestRestart(id)) else { return }
-    textView?.hideHearingDots()
     (engine as? any TranscriberRestartBoundary)?.discardAudioBeforeRestart()
     let predecessor = restartTranscriberTask
     restartTranscriberTask = Task { @MainActor [weak self] in

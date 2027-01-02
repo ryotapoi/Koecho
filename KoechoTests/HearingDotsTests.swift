@@ -100,6 +100,17 @@ struct HearingDotsTests {
     #expect(session.textView.hearingDotsPosition == 5)
   }
 
+  @Test func editingAgainBeforeAnyTextArrivesHidesDots() async {
+    let session = Session(text: "typed")
+    session.coordinator.handleTextChanged()
+    await session.coordinator.restartTranscriberTask?.value
+    session.coordinator.voiceInputDidReceiveFirstSound()
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition != nil)
+    session.coordinator.handleTextChanged()
+    #expect(session.textView.hearingDotsPosition == nil)
+  }
+
   @Test func promptKeepsDotsOutOfTheBody() {
     let session = Session()
     session.appState.advanceInputPanel(
