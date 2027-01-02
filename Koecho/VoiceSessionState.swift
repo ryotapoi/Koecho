@@ -27,6 +27,7 @@ struct VoiceSessionState {
 
   enum Action {
     case protectPreview(UUID)
+    case hearVoice
     case receivePreview
     case receiveFinal(UUID)
     case requestRestart(UUID)
@@ -68,6 +69,8 @@ struct VoiceSessionState {
     switch action {
     case .protectPreview(let session):
       preview = .captured(session: session, .idle)
+    case .hearVoice:
+      if case .restarted = preview { preview = .listening(.idle) }
     case .receivePreview:
       if case .captured = preview { return false }
       if case .restarted = preview { preview = .listening(.idle) }

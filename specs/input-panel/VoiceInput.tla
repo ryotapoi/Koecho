@@ -7,7 +7,7 @@ VARIABLE s
 Words == 1..MaxWords
 NoWord == 0
 Silent == [field |-> "none", round |-> 0, excused |-> FALSE, deleted |-> FALSE,
-           crossed |-> FALSE, withdrawn |-> FALSE, body |-> 0, prompt |-> 0]
+           crossed |-> FALSE, withdrawn |-> FALSE, heard |-> FALSE, body |-> 0, prompt |-> 0]
 
 Init == s =
   [round |-> 0, phase |-> "closed", voice |-> TRUE, prompt |-> FALSE, marked |-> FALSE,
@@ -208,6 +208,11 @@ Speak(w) ==
   /\ s' = [s EXCEPT !.queue = Append(@, w),
              !.words[w] = [Silent EXCEPT !.field = Target(s), !.round = s.round,
                              !.excused = s.preview = "captured"]]
+
+HearVoice ==
+  /\ s.engine = "listening" /\ s.preview = "restarted"
+  /\ s' = [s EXCEPT !.preview = IF Fault = "voice-keeps-restarted" THEN @ ELSE "listening",
+             !.words = [w \in Words |-> IF w \in Unplaced(s) THEN [s.words[w] EXCEPT !.heard = TRUE] ELSE s.words[w]]]
 
 Reachable(skip) ==
   /\ s.engine \in {"listening", "stopping"} /\ Len(s.queue) > (IF skip THEN 1 ELSE 0)
@@ -446,6 +451,7 @@ PanelStep ==
 
 RecognizerStep ==
   \/ \E w \in Words : Speak(w)
+  \/ HearVoice
   \/ \E skip \in BOOLEAN : DeliverPreview(skip)
   \/ \E skip \in BOOLEAN, text \in BOOLEAN : DeliverFinal(skip, text)
   \/ \E engine \in {"failed", "no-model", "retryable"} : Fail(engine)
@@ -489,7 +495,7 @@ TypeOK ==
   /\ Len(s.queue) <= 2 /\ Cardinality(Queued(s)) = Len(s.queue)
   /\ \A w \in Words : s.words[w] \in
        [field : {"none", "body", "prompt"}, round : 0..MaxRounds, excused : BOOLEAN, deleted : BOOLEAN,
-        crossed : BOOLEAN, withdrawn : BOOLEAN, body : 0..2, prompt : 0..2]
+        crossed : BOOLEAN, withdrawn : BOOLEAN, heard : BOOLEAN, body : 0..2, prompt : 0..2]
 
 Copies(w) == s.words[w].body + s.words[w].prompt
              + (IF s.shown = w THEN 1 ELSE 0) + (IF s.shownPrompt = w THEN 1 ELSE 0)
@@ -525,6 +531,12 @@ EditRetries == [][
      \/ EditPrompt
      \/ FinishComposition(TRUE)
   /\ s.voice /\ s.stop = "none" /\ s.voiceError /\ s.restart = "idle"
+  => s'.restart = "requested"]_s
+EditCutsOffHeardSpeech == [][
+  /\ \/ \E kind \in {"key", "cursor", "compose", "marked"} : EditBody(kind)
+     \/ ~s.prompt /\ \E w \in Words : DeleteWord(w)
+     \/ FinishComposition(TRUE)
+  /\ s.voice /\ s.stop = "none" /\ s.engine = "listening" /\ \E w \in Unplaced(s) : s.words[w].heard
   => s'.restart = "requested"]_s
 RetryNeedsUser == [][
   /\ s.restart # "requested" /\ s'.restart = "requested" => s'.ops > s.ops
@@ -573,6 +585,8 @@ SpeechCommitsComposition == [][
   /\ BodyFinalDuringComposition => ~s'.marked /\ (\E w \in Words : s'.words[w].body > s.words[w].body)
   /\ s.marked /\ (Preview \/ Final \/ EmptyFinalDuringComposition)
      /\ ~(BodyPreviewDuringComposition \/ BodyFinalDuringComposition) => s'.marked]_s
+HeardSpeechBeforeAnotherEdit ==
+  s.engine = "listening" /\ s.restart = "idle" /\ (\E w \in Unplaced(s) : s.words[w].heard) /\ EditBody("key")
 SpeechShownAfterRestart == s.preview = "restarted" /\ Preview
 CancelledRestartOverlapsRequest == s.job = "cancelled" /\ s.restart = "requested"
 RetrySucceeds == Editing(s) /\ s.voiceError /\ FinishRestart

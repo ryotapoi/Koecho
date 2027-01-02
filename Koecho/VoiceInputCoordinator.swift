@@ -440,6 +440,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   func voiceInputDidHearVoice() {
+    recognition.transition(.hearVoice)
     guard isHearingVoiceWithoutText, let textView else { return }
     let heardAt = now()
     var since = heardAt

@@ -22,9 +22,9 @@ TypeOK VoiceStateVisible SpokenOnce SpokenField DeletedStaysOut RoundIsolated Mi
 DiscardedStaysOut PreviewReturns
 """.split()
 PROPERTIES = """
-EditRetries RetryNeedsUser DownloadNeedsFreshStart FailedManualKeepsPrompt SpeechCommitsComposition StopEnds MicEventuallyReleased
+EditRetries EditCutsOffHeardSpeech RetryNeedsUser DownloadNeedsFreshStart FailedManualKeepsPrompt SpeechCommitsComposition StopEnds MicEventuallyReleased
 """.split()
-ACTION_RULES = {"EditRetries", "RetryNeedsUser", "DownloadNeedsFreshStart", "FailedManualKeepsPrompt", "SpeechCommitsComposition"}
+ACTION_RULES = {"EditRetries", "EditCutsOffHeardSpeech", "RetryNeedsUser", "DownloadNeedsFreshStart", "FailedManualKeepsPrompt", "SpeechCommitsComposition"}
 
 SAFETY_BOUNDS = ((1, 3, 5), (1, 2, 6), (2, 2, 5))
 PROPERTY_BOUNDS = (1, 2, 3)
@@ -41,6 +41,7 @@ FAULTS = (
     ("cursor-skips-retry", "EditRetries"),
     ("prompt-skips-retry", "EditRetries"),
     ("composition-skips-retry", "EditRetries"),
+    ("voice-keeps-restarted", "EditCutsOffHeardSpeech"),
     ("retry-by-itself", "RetryNeedsUser"),
     ("retry-while-failed", "RetryNeedsUser"),
     ("retry-while-retryable", "RetryNeedsUser"),
@@ -105,7 +106,7 @@ WITNESSES = (
     "NextSpeechArrivesDuringManual", "ManualFailureKeepsPromptSpeech",
     "CapturedSpeechStillArriving", "DeletedSpeechStillArriving",
     "BodyPreviewDuringComposition", "BodyFinalDuringComposition", "EmptyFinalDuringComposition",
-    "SpeechShownAfterRestart", "CancelledRestartOverlapsRequest",
+    "HeardSpeechBeforeAnotherEdit", "SpeechShownAfterRestart", "CancelledRestartOverlapsRequest",
     "RetrySucceeds", "FailureHiddenByOperation", "ModelUnavailable", "SpeechInBothFields",
     "AutoFailureKeepsPromptSpeech", "CancelledWhileSpeaking", "CancelledWhileStopping",
     "FieldChangedBeforePreview",

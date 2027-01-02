@@ -584,6 +584,23 @@ struct VoiceInputCoordinatorTests {
     #expect(engine.restartTranscriberCallCount == 1)
   }
 
+  @Test(arguments: [false, true])
+  func editAfterRestartListensAgainOnlyWhenVoiceWasHeard(hearsVoice: Bool) async {
+    let (coordinator, _, _, engine) = makeRestartableCoordinator()
+    coordinator.handleTextChanged()
+    await coordinator.restartTranscriberTask?.value
+    coordinator.voiceInputDidReceiveFirstSound()
+    if hearsVoice { coordinator.voiceInputDidHearVoice() }
+
+    coordinator.handleTextChanged()
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == (hearsVoice ? 2 : 1))
+
+    coordinator.handleTextChanged()
+    await coordinator.restartTranscriberTask?.value
+    #expect(engine.restartTranscriberCallCount == (hearsVoice ? 2 : 1))
+  }
+
   private func makeEditorCoordinator(
     engines: [MockRestartableVoiceInputEngine]
   ) -> (VoiceInputCoordinator, AppState, VoiceInputTextView) {
