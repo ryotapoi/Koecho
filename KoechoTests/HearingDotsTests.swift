@@ -33,6 +33,13 @@ struct HearingDotsTests {
       coordinator.startEngine()
       coordinator.voiceInputDidReceiveFirstSound()
     }
+
+    func speak(seconds: Double) {
+      for _ in 0..<Int((seconds * 10).rounded()) {
+        coordinator.voiceInputDidHearVoice()
+        clock.now += .milliseconds(100)
+      }
+    }
   }
 
   @Test(arguments: ["", "typed"])
@@ -70,21 +77,14 @@ struct HearingDotsTests {
   @Test func fastRecognizerShowsDotsOnlyWhenTextIsLaterThanUsual() {
     let session = Session()
     session.engine.continuedVoiceBeforeTextIsLate = .seconds(1.2)
-    func speak(seconds: Double) {
-      for _ in 0..<Int((seconds * 10).rounded()) {
-        session.coordinator.voiceInputDidHearVoice()
-        session.clock.now += .milliseconds(100)
-      }
-    }
-
-    speak(seconds: 1.1)
+    session.speak(seconds: 1.1)
     #expect(session.textView.hearingDotsPosition == nil)
     session.coordinator.voiceInput(didFinalize: "確定")
 
     session.clock.now += .milliseconds(500)
-    speak(seconds: 1.1)
+    session.speak(seconds: 1.1)
     #expect(session.textView.hearingDotsPosition == nil)
-    speak(seconds: 0.2)
+    session.speak(seconds: 0.2)
     #expect(session.textView.hearingDotsPosition == 2)
   }
 
@@ -93,8 +93,19 @@ struct HearingDotsTests {
     session.engine.continuedVoiceBeforeTextIsLate = .seconds(1.2)
     for _ in 0..<5 {
       session.coordinator.voiceInputDidHearVoice()
-      session.clock.now += .seconds(2)
+      session.clock.now += .seconds(1.3)
     }
+    #expect(session.textView.hearingDotsPosition == nil)
+  }
+
+  @Test func voiceBeforeAnEditDoesNotCountTowardLateText() async {
+    let session = Session(text: "typed")
+    session.engine.continuedVoiceBeforeTextIsLate = .seconds(1.2)
+    session.speak(seconds: 1.1)
+    session.coordinator.handleTextChanged()
+    await session.coordinator.restartTranscriberTask?.value
+    session.coordinator.voiceInputDidReceiveFirstSound()
+    session.speak(seconds: 0.3)
     #expect(session.textView.hearingDotsPosition == nil)
   }
 

@@ -8,6 +8,16 @@ import Testing
 
 @MainActor
 struct HaasVoiceInputEngineTests {
+  @Test func dotsWaitForLateTextOnlyWithStandardRecognition() {
+    let haas = HaasVoiceInputEngine(
+      deviceUID: nil, recognizer: ControlledHaasRecognizer(),
+      settings: VoiceInputSettings(defaults: TemporaryDefaultsSuite().open()),
+      audioInputExclusiveAccess: AudioInputExclusiveAccess(), dependencies: .init())
+    let standard = SpeechAnalyzerEngine(locale: Locale(identifier: "ja-JP"))
+    #expect(haas.continuedVoiceBeforeTextIsLate == .zero)
+    #expect(standard.continuedVoiceBeforeTextIsLate > .zero)
+  }
+
   @Test(.timeLimit(.minutes(1)))
   func editDiscardsOldAudioAndLateResultsButKeepsNewSpeech() async throws {
     let recognizer = ControlledHaasRecognizer()

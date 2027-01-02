@@ -15,6 +15,8 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private let makeEngine: () -> any VoiceInputEngine
   private let now: () -> ContinuousClock.Instant
   private static let gapBetweenSpokenTexts = Duration.milliseconds(500)
+  private static let longestPauseBeforeDotsShow = Duration.milliseconds(500)
+  private static let longestPauseWhileDotsShow = Duration.seconds(VoiceInputTextView.secondsHearingDotsOutlastVoice)
   private var lastSpokenTextAt: ContinuousClock.Instant?
   private var voiceWaitingForText: (since: ContinuousClock.Instant, lastHeardAt: ContinuousClock.Instant)?
 
@@ -441,10 +443,10 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     guard isHearingVoiceWithoutText, let textView else { return }
     let heardAt = now()
     var since = heardAt
-    if let voice = voiceWaitingForText,
-      heardAt - voice.lastHeardAt <= .seconds(VoiceInputTextView.secondsHearingDotsOutlastVoice)
-    {
-      since = voice.since
+    if let voice = voiceWaitingForText {
+      let dotsAreShown = voice.lastHeardAt - voice.since >= engine.continuedVoiceBeforeTextIsLate
+      let longestPause = dotsAreShown ? Self.longestPauseWhileDotsShow : Self.longestPauseBeforeDotsShow
+      if heardAt - voice.lastHeardAt <= longestPause { since = voice.since }
     }
     voiceWaitingForText = (since, heardAt)
     guard heardAt - since >= engine.continuedVoiceBeforeTextIsLate else { return }
