@@ -36,6 +36,7 @@ public final class HaasModelInstallation {
   private let download: HaasModelDownload
   @ObservationIgnored private var installationOwner = AsyncOperationOwner()
   private var marker: URL { directory.appending(path: "ready") }
+  private var compiledEncoder: URL { directory.appending(path: "encoder.mlmodelc") }
 
   public convenience init(directory: URL) {
     self.init(directory: directory, download: .int8)
@@ -64,13 +65,14 @@ public final class HaasModelInstallation {
         await self?.receivedDownloadProgress(progress, token: token)
       }
       installationOwner.applyIfCurrent(token) { state = .preparing }
-      try await Self.compileEncoder(in: directory)
+      try await compileEncoder()
       try await recognizer.load()
       try Data().write(to: marker, options: .atomic)
       result = .installed
     } catch is CancellationError {
       result = .available
     } catch {
+      try? FileManager.default.removeItem(at: compiledEncoder)
       result = .failed(error.localizedDescription)
     }
     installationOwner.applyIfCurrent(token) {
@@ -90,11 +92,10 @@ public final class HaasModelInstallation {
     installationOwner.applyIfCurrent(token) { state = .downloading(progress) }
   }
 
-  private static func compileEncoder(in directory: URL) async throws {
-    let compiled = directory.appending(path: "encoder.mlmodelc")
-    guard !FileManager.default.fileExists(atPath: compiled.path) else { return }
+  private func compileEncoder() async throws {
+    guard !FileManager.default.fileExists(atPath: compiledEncoder.path) else { return }
     let temporary = try await MLModel.compileModel(at: directory.appending(path: "encoder.mlpackage"))
-    try FileManager.default.moveItem(at: temporary, to: compiled)
+    try FileManager.default.moveItem(at: temporary, to: compiledEncoder)
   }
 }
 
