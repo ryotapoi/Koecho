@@ -160,6 +160,7 @@ struct InputPanelContent: View {
       PromptInputView(
         promptText: appState.promptText,
         volatilePromptText: appState.volatilePromptText,
+        showsHearingDots: appState.showsPromptHearingDots,
         promptScript: promptScript,
         panelActions: panelActions,
         onExecuteScript: {

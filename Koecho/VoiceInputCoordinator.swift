@@ -24,7 +24,12 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   private(set) var engine: any VoiceInputEngine
   private(set) var voiceInsertionPoint: Int = 0
-  var currentVoiceTarget: InputPanelState.SpeechTarget = .textEditor
+  var currentVoiceTarget: InputPanelState.SpeechTarget = .textEditor {
+    didSet {
+      if currentVoiceTarget != oldValue { stopWaitingForText() }
+    }
+  }
+  private var promptHearingDotsExpiry: Task<Void, Never>?
 
   private(set) var recognition = VoiceSessionState()
   private var engineSessionID = UUID()
@@ -441,7 +446,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func voiceInputDidHearVoice() {
     recognition.transition(.hearVoice)
-    guard isHearingVoiceWithoutText, let textView else { return }
+    guard isHearingVoiceWithoutText else { return }
     let heardAt = now()
     var since = heardAt
     if let voice = voiceWaitingForText {
@@ -451,20 +456,43 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     }
     voiceWaitingForText = (since, heardAt)
     guard heardAt - since >= engine.continuedVoiceBeforeTextIsLate else { return }
-    textView.showHearingDots(at: voiceInsertionPoint)
+    switch currentVoiceTarget {
+    case .textEditor: textView?.showHearingDots(at: voiceInsertionPoint)
+    case .prompt: showPromptHearingDots()
+    }
+  }
+
+  private func showPromptHearingDots() {
+    if !appState.showsPromptHearingDots { appState.showsPromptHearingDots = true }
+    promptHearingDotsExpiry?.cancel()
+    promptHearingDotsExpiry = Task { [weak self] in
+      try? await Task.sleep(for: Self.longestPauseWhileDotsShow)
+      guard !Task.isCancelled else { return }
+      self?.hidePromptHearingDots()
+    }
+  }
+
+  private func hidePromptHearingDots() {
+    promptHearingDotsExpiry?.cancel()
+    promptHearingDotsExpiry = nil
+    if appState.showsPromptHearingDots { appState.showsPromptHearingDots = false }
   }
 
   private func stopWaitingForText() {
     voiceWaitingForText = nil
     textView?.hideHearingDots()
+    hidePromptHearingDots()
   }
 
   private var isHearingVoiceWithoutText: Bool {
-    guard appState.inputPanel.isEditing, appState.promptScript == nil,
-      currentVoiceTarget == .textEditor, appState.voiceReadiness == .ready,
-      !isStoppingEngine, !recognition.isRestarting, !recognition.isCapturedSession(sessionID),
-      textView?.volatileRange == nil
+    guard appState.inputPanel.isEditing, appState.voiceReadiness == .ready,
+      !isStoppingEngine, !recognition.isRestarting, !recognition.isCapturedSession(sessionID)
     else { return false }
+    let isFieldWaitingForText = switch currentVoiceTarget {
+    case .textEditor: appState.promptScript == nil && textView?.volatileRange == nil
+    case .prompt: appState.promptScript != nil && appState.volatilePromptText.isEmpty
+    }
+    guard isFieldWaitingForText else { return false }
     return lastSpokenTextAt.map { now() - $0 >= Self.gapBetweenSpokenTexts } ?? true
   }
 

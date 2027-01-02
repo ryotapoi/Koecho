@@ -17,14 +17,19 @@ final class HearingDotsView: NSView {
 
   private var fontSize = NSFont.systemFontSize
 
+  static func size(fontSize: CGFloat) -> NSSize {
+    let count = CGFloat(dotCount)
+    let padding = capsulePaddingPerFontSize
+    return NSSize(
+      width: fontSize * (diameterPerFontSize * count + spacingPerFontSize * (count - 1) + padding.width * 2),
+      height: fontSize * (diameterPerFontSize + padding.height * 2))
+  }
+
+  static func overlapWithText(fontSize: CGFloat) -> CGFloat { fontSize * overlapWithTextPerFontSize }
+
   func frame(nextTo caret: NSRect, fontSize: CGFloat, isBelow: Bool) -> NSRect {
-    let count = CGFloat(Self.dotCount)
-    let padding = Self.capsulePaddingPerFontSize
-    let size = NSSize(
-      width: fontSize
-        * (Self.diameterPerFontSize * count + Self.spacingPerFontSize * (count - 1) + padding.width * 2),
-      height: fontSize * (Self.diameterPerFontSize + padding.height * 2))
-    let overlap = fontSize * Self.overlapWithTextPerFontSize
+    let size = Self.size(fontSize: fontSize)
+    let overlap = Self.overlapWithText(fontSize: fontSize)
     let y = isBelow ? caret.maxY - overlap : caret.minY + overlap - size.height
     return NSRect(origin: NSPoint(x: caret.minX, y: y), size: size)
   }
@@ -32,6 +37,11 @@ final class HearingDotsView: NSView {
   func place(at frame: NSRect, fontSize: CGFloat) {
     self.fontSize = fontSize
     self.frame = frame
+    layOutDots()
+  }
+
+  override func layout() {
+    super.layout()
     layOutDots()
   }
 

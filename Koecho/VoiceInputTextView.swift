@@ -491,10 +491,8 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
       return frame
     }
     let (below, above) = (placement(isBelow: true), placement(isBelow: false))
-    let candidateWindowCoversBelow = hasMarkedText()
-    let placements = candidateWindowCoversBelow ? [above, below] : [below, above]
     let label = caretReplacementLabelLayout()?.frame
-    let unobstructed = placements.first { placement in
+    let unobstructed = [below, above].first { placement in
       visibleRect.contains(placement) && label.map { !$0.intersects(placement) } ?? true
     }
     hearingDots.place(at: unobstructed ?? below, fontSize: fontSize)

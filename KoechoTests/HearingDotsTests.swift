@@ -159,6 +159,74 @@ struct HearingDotsTests {
       .showPrompt(Script(name: "AI", scriptPath: "ai.sh", requiresPrompt: true)))
     session.coordinator.voiceInputDidHearVoice()
     #expect(session.textView.hearingDotsPosition == nil)
+
+    session.coordinator.currentVoiceTarget = .prompt
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.textView.hearingDotsPosition == nil)
+    #expect(session.appState.showsPromptHearingDots)
+  }
+
+  private func makePromptSession() -> Session {
+    let session = Session()
+    session.appState.advanceInputPanel(
+      .showPrompt(Script(name: "AI", scriptPath: "ai.sh", requiresPrompt: true)))
+    session.coordinator.currentVoiceTarget = .prompt
+    return session
+  }
+
+  @Test func promptShowsDotsOnlyWhileItWaitsForText() {
+    let session = makePromptSession()
+    #expect(!session.appState.showsPromptHearingDots)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.appState.showsPromptHearingDots)
+
+    session.coordinator.voiceInput(didUpdateVolatile: "途中")
+    #expect(!session.appState.showsPromptHearingDots)
+    session.clock.now += .seconds(5)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(!session.appState.showsPromptHearingDots)
+
+    session.coordinator.voiceInput(didFinalize: "確定")
+    session.clock.now += .milliseconds(600)
+    session.coordinator.voiceInputDidHearVoice()
+    #expect(session.appState.showsPromptHearingDots)
+  }
+
+  @Test func promptWaitsAsLongAsTheBodyWithAFastRecognizer() {
+    let session = makePromptSession()
+    session.engine.continuedVoiceBeforeTextIsLate = .seconds(1.2)
+    session.speak(seconds: 1.1)
+    #expect(!session.appState.showsPromptHearingDots)
+    session.speak(seconds: 0.2)
+    #expect(session.appState.showsPromptHearingDots)
+  }
+
+  @Test func closingThePromptOrStoppingHidesItsDots() async {
+    let endings: [@MainActor (Session) async -> Void] = [
+      { session in
+        session.appState.advanceInputPanel(.closePrompt)
+        session.coordinator.didClosePrompt()
+      },
+      { await $0.coordinator.stopEngine() },
+      { $0.coordinator.cancelEngine() },
+      { $0.coordinator.voiceInput(didEncounterError: .recognitionEnded) },
+    ]
+    for end in endings {
+      let session = makePromptSession()
+      session.coordinator.voiceInputDidHearVoice()
+      #expect(session.appState.showsPromptHearingDots)
+      await end(session)
+      #expect(!session.appState.showsPromptHearingDots)
+      #expect(session.textView.hearingDotsPosition == nil)
+    }
+  }
+
+  @Test func promptDotsDisappearAfterVoiceEndsWithoutText() async throws {
+    let session = makePromptSession()
+    session.coordinator.voiceInputDidHearVoice()
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(session.appState.showsPromptHearingDots)
+    while session.appState.showsPromptHearingDots { try await Task.sleep(for: .milliseconds(50)) }
   }
 
   private func makeEditor(_ text: String, height: CGFloat = 120) -> (TestWindow, VoiceInputTextView) {
@@ -241,6 +309,9 @@ struct HearingDotsTests {
     #expect(textView.isShowingHearingDots)
     #expect(textView.markedRange() == marked)
     #expect(changes == changesBeforeDots)
+    let caret = caret(NSMaxRange(marked), in: textView, window)
+    #expect(abs(textView.hearingDotsFrame.minX - caret.minX) < 0.5)
+    #expect(textView.hearingDotsFrame.minY > caret.midY)
   }
 
   @Test func previewAndLockingTheEditorHideDots() {

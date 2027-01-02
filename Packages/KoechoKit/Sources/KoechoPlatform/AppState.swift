@@ -55,6 +55,7 @@ public final class AppState {
   }
   public var promptText: String = ""
   public var volatilePromptText: String = ""
+  public var showsPromptHearingDots = false
   public var pendingReplacementPattern: String?
   public var voiceReadiness = VoiceReadiness.off
   public var voiceEngineStatus: String?

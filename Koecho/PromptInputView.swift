@@ -6,6 +6,7 @@ import SwiftUI
 struct PromptInputView: View {
   let promptText: String
   let volatilePromptText: String
+  var showsHearingDots = false
   let promptScript: Script
   let panelActions: InputPanelState.AvailableActions
   var onExecuteScript: () -> Void
@@ -41,6 +42,9 @@ struct PromptInputView: View {
         .textFieldStyle(.plain)
         .font(.body)
         .onSubmit { onExecuteScript() }
+        .overlay(alignment: .bottomLeading) {
+          PromptHearingDots(text: promptText + volatilePromptText, isShowing: showsHearingDots)
+        }
 
       HStack(spacing: 8) {
         Spacer(minLength: 0)
@@ -106,6 +110,33 @@ struct PromptInputView: View {
   }
   return Wrapper()
     .frame(width: 320)
+}
+
+#Preview("Hearing Dots") {
+  struct Wrapper: View {
+    @FocusState var isFocused: Bool
+    let text: String
+    var body: some View {
+      PromptInputView(
+        promptText: text,
+        volatilePromptText: "",
+        showsHearingDots: true,
+        promptScript: Script(name: "AI Rewrite", scriptPath: "ai.sh"),
+        panelActions: InputPanelState.closed.availableActions(),
+        onExecuteScript: {},
+        onCancelPrompt: {},
+        onPromptEdited: { _ in },
+        isFocused: $isFocused
+      )
+    }
+  }
+  return VStack(spacing: 8) {
+    Wrapper(text: "")
+    Wrapper(text: "箇条書きにして")
+    Wrapper(text: "Happy typing ")
+    Wrapper(text: "箇条書きにして、そのあと敬語に直して、最後に全体を三行くらいに短くまとめて")
+  }
+  .frame(width: 320)
 }
 
 #Preview("Run states") {

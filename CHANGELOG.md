@@ -9,7 +9,7 @@ Release artifacts are available on [GitHub Releases](https://github.com/ryotapoi
 ### New features
 
 - Japanese (Haas) is available for on-device voice input. Download the INT8 model in Manage Languages → Other, then select it from the language list. Use the gear next to License to choose short, standard, or long lookahead for the next listening session.
-- While Koecho hears your voice but has no text to show yet, three small moving dots now appear just below the cursor. They disappear as soon as text appears. With standard recognition, which shows text quickly, they appear only when the text is later than usual.
+- While Koecho hears your voice but has no text to show yet, three small moving dots now appear just below the cursor, or at the end of the text in a script's prompt field. They disappear as soon as text appears. With standard recognition, which shows text quickly, they appear only when the text is later than usual.
 
 ### Bug Fixes
 
