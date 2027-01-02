@@ -11,6 +11,7 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
   private let deviceUID: String?
   private let verificationCache: SpeechModelVerificationCache
   private let audioInputExclusiveAccess: AudioInputExclusiveAccess
+  public let continuedVoiceBeforeTextIsLate = Duration.seconds(1.2)
   public private(set) var state: VoiceInputState = .idle
   public var hasActiveRecognitionSession: Bool { resultTask != nil }
   public private(set) var recognitionSessionID = UUID()

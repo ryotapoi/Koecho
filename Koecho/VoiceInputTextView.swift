@@ -49,7 +49,7 @@ final class VoiceInputTextView: NSTextView, TextViewOperating {
   let caretReplacementPreview = CaretReplacementPreview()
   private var windowObservers: [NSObjectProtocol] = []
 
-  private static let secondsHearingDotsOutlastVoice = 1.5
+  static let secondsHearingDotsOutlastVoice = 1.5
   private let hearingDots = HearingDotsView()
   private var hearingDotsPosition = 0
   private var hearingDotsExpiry: Timer?

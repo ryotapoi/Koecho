@@ -12,6 +12,7 @@ public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartabl
   private let recognizer: any HaasRecognizing
   private let settings: VoiceInputSettings
   private let dependencies: Dependencies
+  public let continuedVoiceBeforeTextIsLate = Duration.zero
   public private(set) var state: VoiceInputState = .idle
   public private(set) var recognitionSessionID = UUID()
   public var hasActiveRecognitionSession: Bool { transcriptionTask != nil }

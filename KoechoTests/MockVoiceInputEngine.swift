@@ -5,6 +5,7 @@ import KoechoCore
 
 @MainActor
 final class MockVoiceInputEngine: VoiceInputEngine {
+  var continuedVoiceBeforeTextIsLate = Duration.zero
   private(set) var state: VoiceInputState = .idle
   weak var delegate: (any VoiceInputDelegate)?
 
@@ -42,6 +43,7 @@ final class MockVoiceInputEngine: VoiceInputEngine {
 
 @MainActor
 final class MockRestartableVoiceInputEngine: VoiceInputEngine, TranscriberRestartable {
+  var continuedVoiceBeforeTextIsLate = Duration.zero
   private(set) var state: VoiceInputState = .idle
   weak var delegate: (any VoiceInputDelegate)?
 

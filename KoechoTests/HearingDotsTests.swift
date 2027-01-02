@@ -67,6 +67,37 @@ struct HearingDotsTests {
     #expect(session.textView.hearingDotsPosition == 2)
   }
 
+  @Test func fastRecognizerShowsDotsOnlyWhenTextIsLaterThanUsual() {
+    let session = Session()
+    session.engine.continuedVoiceBeforeTextIsLate = .seconds(1.2)
+    func speak(seconds: Double) {
+      for _ in 0..<Int((seconds * 10).rounded()) {
+        session.coordinator.voiceInputDidHearVoice()
+        session.clock.now += .milliseconds(100)
+      }
+    }
+
+    speak(seconds: 1.1)
+    #expect(session.textView.hearingDotsPosition == nil)
+    session.coordinator.voiceInput(didFinalize: "確定")
+
+    session.clock.now += .milliseconds(500)
+    speak(seconds: 1.1)
+    #expect(session.textView.hearingDotsPosition == nil)
+    speak(seconds: 0.2)
+    #expect(session.textView.hearingDotsPosition == 2)
+  }
+
+  @Test func separateSoundsDoNotAddUpToLateText() {
+    let session = Session()
+    session.engine.continuedVoiceBeforeTextIsLate = .seconds(1.2)
+    for _ in 0..<5 {
+      session.coordinator.voiceInputDidHearVoice()
+      session.clock.now += .seconds(2)
+    }
+    #expect(session.textView.hearingDotsPosition == nil)
+  }
+
   @Test func stoppingCancellingAndFailingHideDots() async {
     let endings: [@MainActor (Session) async -> Void] = [
       { await $0.coordinator.stopEngine() },

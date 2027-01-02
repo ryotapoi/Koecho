@@ -35,6 +35,7 @@ public enum VoiceInputEngineError: Error, Sendable, Equatable {
 @MainActor
 public protocol VoiceInputEngine: AnyObject {
   var state: VoiceInputState { get }
+  var continuedVoiceBeforeTextIsLate: Duration { get }
   var delegate: (any VoiceInputDelegate)? { get set }
   func start()
   func stop() async

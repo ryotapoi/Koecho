@@ -16,6 +16,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private let now: () -> ContinuousClock.Instant
   private static let gapBetweenSpokenTexts = Duration.milliseconds(500)
   private var lastSpokenTextAt: ContinuousClock.Instant?
+  private var voiceWaitingForText: (since: ContinuousClock.Instant, lastHeardAt: ContinuousClock.Instant)?
 
   var textView: (any TextViewOperating)?
 
@@ -105,7 +106,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   private func beginStop(_ stop: VoiceSessionState.Stop) -> Task<Void, Never> {
     appState.voiceReadiness = .off
-    textView?.hideHearingDots()
+    stopWaitingForText()
     recognition.transition(.stop(stop))
     restartTranscriberTask?.cancel()
     let stoppingEngine = engine
@@ -140,7 +141,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func cancelEngine() {
     appState.voiceInputNotice = nil
     appState.voiceReadiness = .off
-    textView?.hideHearingDots()
+    stopWaitingForText()
     engine.delegate = nil
     onCaptureWillStop?()
     engine.cancel()
@@ -227,7 +228,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func resetState() {
     appState.voiceInputNotice = nil
     appState.clearVoiceError()
-    textView?.hideHearingDots()
+    stopWaitingForText()
     lastSpokenTextAt = nil
     recognition = VoiceSessionState()
     stopTask = nil
@@ -290,7 +291,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   }
 
   private func captureCurrentSession() {
-    textView?.hideHearingDots()
+    stopWaitingForText()
     recognition.transition(.protectPreview(sessionID))
     (engine as? any TranscriberRestartable)?.discardAudioBeforeRestart()
     restartTranscriberTask?.cancel()
@@ -438,7 +439,21 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
 
   func voiceInputDidHearVoice() {
     guard isHearingVoiceWithoutText, let textView else { return }
+    let heardAt = now()
+    var since = heardAt
+    if let voice = voiceWaitingForText,
+      heardAt - voice.lastHeardAt <= .seconds(VoiceInputTextView.secondsHearingDotsOutlastVoice)
+    {
+      since = voice.since
+    }
+    voiceWaitingForText = (since, heardAt)
+    guard heardAt - since >= engine.continuedVoiceBeforeTextIsLate else { return }
     textView.showHearingDots(at: voiceInsertionPoint)
+  }
+
+  private func stopWaitingForText() {
+    voiceWaitingForText = nil
+    textView?.hideHearingDots()
   }
 
   private var isHearingVoiceWithoutText: Bool {
@@ -453,7 +468,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private func noteSpokenText(_ text: String) {
     guard !text.isEmpty else { return }
     lastSpokenTextAt = now()
-    textView?.hideHearingDots()
+    stopWaitingForText()
   }
 
   func voiceInputWillStopCapture() {
@@ -463,7 +478,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   func voiceInput(didEncounterError error: VoiceInputEngineError) {
     guard appState.isInputPanelVisible else { return }
     appState.voiceReadiness = .off
-    textView?.hideHearingDots()
+    stopWaitingForText()
     recognition.transition(.abandonRestart)
     if appState.inputPanel.isEditing { keepShownPreviews() }
     appState.reportVoiceError(displayMessage(for: error))
@@ -552,7 +567,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     guard appState.inputPanel.isEditing, appState.settings.voiceInput.isVoiceInputEnabled,
       let restartableEngine = engine as? any TranscriberRestartable
     else { return }
-    textView?.hideHearingDots()
+    stopWaitingForText()
     let id = UUID()
     guard recognition.transition(.requestRestart(id)) else { return }
     restartableEngine.discardAudioBeforeRestart()
