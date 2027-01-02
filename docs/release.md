@@ -20,7 +20,7 @@
 
 ## GitHub Release
 
-本人が出すと決めた版だけで行う。
+本人が公開も頼んだ版だけで行う。版を切る依頼だけなら、公証のスクリプトも実行しない。公開も頼まれたら、タグを push した後に次を行う。
 
 - その版のタグを引数に `scripts/notarize-release.sh v<version>` を実行する。タグの commit からのビルド、署名、Apple の公証、公証済みアプリの取り出しと検査を行い、最後に zip の場所を表示する。Apple への送信には、Xcode の Settings > Accounts でサインイン済みの本人のアカウントが使われる。
 - リリースノートは両 CHANGELOG の対象版を基に用意し、上でできた zip を添付する。前回の公開から今回までに Release を出していない版があれば、その CHANGELOG も含める。
