@@ -84,6 +84,8 @@ final class MockRestartableVoiceInputEngine: VoiceInputEngine, TranscriberRestar
     state = .idle
   }
 
+  func discardAudioBeforeRestart() {}
+
   @discardableResult
   func restartTranscriber() async -> Bool {
     restartTranscriberCallCount += 1

@@ -3,7 +3,7 @@ import KoechoCore
 import os
 
 @MainActor
-public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartable, TranscriberRestartBoundary {
+public final class HaasVoiceInputEngine: VoiceInputEngine, TranscriberRestartable {
   private static let secondsToFinishSpeech = 2.0
 
   private let logger = Logger(subsystem: Logger.koechoSubsystem, category: "HaasVoiceInputEngine")

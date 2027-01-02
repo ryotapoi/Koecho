@@ -517,6 +517,8 @@ public final class SpeechAnalyzerEngine: VoiceInputEngine, TranscriberRestartabl
     }
   }
 
+  public func discardAudioBeforeRestart() {}
+
   @discardableResult
   public func restartTranscriber() async -> Bool {
     guard !Task.isCancelled, !isRestarting, startTask == nil else { return false }

@@ -45,13 +45,9 @@ public protocol VoiceInputEngine: AnyObject {
 public protocol TranscriberRestartable: AnyObject {
   var hasActiveRecognitionSession: Bool { get }
   var recognitionSessionID: UUID { get }
+  func discardAudioBeforeRestart()
   @discardableResult
   func restartTranscriber() async -> Bool
-}
-
-@MainActor
-public protocol TranscriberRestartBoundary: AnyObject {
-  func discardAudioBeforeRestart()
 }
 
 @MainActor

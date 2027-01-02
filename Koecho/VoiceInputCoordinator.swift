@@ -292,7 +292,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
   private func captureCurrentSession() {
     textView?.hideHearingDots()
     recognition.transition(.protectPreview(sessionID))
-    (engine as? any TranscriberRestartBoundary)?.discardAudioBeforeRestart()
+    (engine as? any TranscriberRestartable)?.discardAudioBeforeRestart()
     restartTranscriberTask?.cancel()
   }
 
@@ -555,7 +555,7 @@ final class VoiceInputCoordinator: VoiceInputDelegate {
     textView?.hideHearingDots()
     let id = UUID()
     guard recognition.transition(.requestRestart(id)) else { return }
-    (engine as? any TranscriberRestartBoundary)?.discardAudioBeforeRestart()
+    restartableEngine.discardAudioBeforeRestart()
     let predecessor = restartTranscriberTask
     restartTranscriberTask = Task { @MainActor [weak self] in
       await predecessor?.value
